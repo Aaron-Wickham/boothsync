@@ -218,6 +218,9 @@ def test_a_cameras_own_percent_scales_all_its_motion():
 def test_a_camera_is_held_to_its_own_pixels():
     out = place(fx(zoom_pct=20, direction="in"), caps={"c": 1.05, "d": 1.0})
     assert max(ends(out[0])) == pytest.approx(1.05) and not moves(out[2])
+    # aimed (so drawn from keys), it still moves over its whole length and does not stop on the way
+    e = moves(place(fx(zoom_pct=20, direction="in", aim="dj"), caps={"c": 1.05}, dj={"c-r": (0.7, 0.4)})[0])[0]
+    assert e.keys and all(x.scale < y.scale for x, y in zip(e.keys, e.keys[1:])) and e.keys[-1].scale == pytest.approx(1.05)
 
 
 # ------------------------------------------------------------------ levels

@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-from boothsync.edit import cadence, generate
+from boothsync.edit import cadence, effects, generate, guard
 
 PANEL = (Path(__file__).parents[2] / "ui/src/lib/editPanel.ts").read_text()
 
@@ -24,3 +24,11 @@ def test_the_rates_a_section_type_cuts_at():
 
 def test_how_long_a_verse_and_a_hook_run_against_their_rate():
     assert _js("KIND_LENGTHS") == {kind: average for kind, (_, average) in generate.KIND_LENGTHS.items()}
+
+
+def test_the_small_zoom_a_camera_with_no_spare_pixels_gets():
+    motion = Path(__file__).parents[2] / "ui/src/components/motion"
+    small = re.search(r"SMALL_ZOOM_PCT = ([\d.]+)", (motion / "Cameras.tsx").read_text()).group(1)
+    assert float(small) == round(guard.SMALL_ZOOM * 100, 6)
+    shake = re.search(r"SHAKE_PCT = ([\d.]+)", (motion / "NumberLevels.tsx").read_text()).group(1)
+    assert float(shake) == round(2.2 * effects.SHAKE_MAX, 6)

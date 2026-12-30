@@ -109,7 +109,7 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
     return steps.change(label, async () => ((await run(keeping(change))) ? { undo: swap, redo: swap } : null));
   };
   const dropFile = async () => {
-    if (!(await changeFile("Stop using your color file", (pid, p) => colourApi.setFile(pid, p, null)))) toast("Couldn't change the color file. Try again.");
+    if (!(await changeFile("Use BoothSync's conversion", (pid, p) => colourApi.setFile(pid, p, null)))) toast("Couldn't change the color file. Try again.");
   };
   const who = profile?.maker ?? null;
   const logs = view?.profiles ?? [];
@@ -144,7 +144,13 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
       {looksLog ? "Check: this looks filmed flat (log). Is it?" : "Check: its files don't say how it was filmed. Is the color right?"}
     </Notice>
   );
-  if (closed) return ask || null;
+  // nothing to answer first: the user's file may still be the worse of the two
+  const flat = !ask && !making && state.own_file && state.file_clips && (
+    <Notice tone="warning" action={{ label: "Use BoothSync's conversion", disabled: off, onClick: () => void dropFile() }}>
+      Your color file flattens strong colors.
+    </Notice>
+  );
+  if (closed) return ask || flat || null;
 
   return (
     <div className="cam-colour group" role="group" aria-label={`${label}, color`} data-project={projectId}>
@@ -173,16 +179,17 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
       {byHand && view && <LogChoice name={label} profiles={logs} value={state.profile as LogProfileId} disabled={off} onChange={(p) => void set(p)} />}
       {log && profile && (
         <Row label={state.name ?? "Log"} aligned>
-          <span className="t-label muted" title={profile.own_file ?? (state.approximate ? (who ? `Close to ${who}'s own colors, not exact` : "A general conversion, not matched to one camera") : undefined)}>
-            {state.own_file ? "Your color file" : state.approximate ? "Approximate" : "Exact"}
+          <span className="t-label muted" title={profile.own_file ?? (state.tested ? "BoothSync's own conversion, tested on real clips" : state.approximate ? (who ? `Close to ${who}'s own colors, not exact` : "A general conversion, not matched to one camera") : undefined)}>
+            {state.own_file ? "Your color file" : state.tested ? "Tested" : state.approximate ? "Approximate" : "Exact"}
           </span>
         </Row>
       )}
       {log && profile && !profile.tested && !state.own_file && <p className="t-caption">Not tested with this camera yet</p>}
-      {log && profile && (
+      {flat}
+      {log && profile && !flat && (
         <Button variant="ghost" size="sm" className="cam-colour-file" disabled={off} title="Used for this kind of log in every project" onClick={() => void (state.own_file ? dropFile() : pickFile())}>
           {!state.own_file && <Icon name="folder" />}
-          {state.own_file ? "Stop using your color file" : who ? `Choose ${who}'s color file…` : "Choose a color file…"}
+          {state.own_file ? "Use BoothSync's conversion" : who ? `Choose ${who}'s color file…` : "Choose a color file…"}
         </Button>
       )}
     </div>

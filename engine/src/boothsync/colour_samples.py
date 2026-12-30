@@ -49,6 +49,7 @@ class At:
     path: Path
     at: float  # time in the file
     look: Look  # how a picture read from it becomes normal colour
+    rec: str = ""  # the recording it is from
 
 
 def read_frames(path: Path, t: float) -> np.ndarray | None:
@@ -159,7 +160,7 @@ def places(project: Project, cam: Camera, times: list[float], spans: dict[str, t
             if got is not None:
                 path, at, preview = got
                 own = converted(look_of(rec))
-                out.append(At(t, path, at, (shown_look(rec, own) or Look(was=own.profile)) if preview else own))
+                out.append(At(t, path, at, (shown_look(rec, own) or Look(was=own.profile)) if preview else own, rec.id))
                 break
     return out
 
@@ -178,6 +179,17 @@ def _load(path: Path) -> dict[float, Moment] | None:
             return {float(t): Moment(*(p[a:b] for p, a, b in zip(parts, lo, hi, strict=True))) for t, lo, hi in zip(z["times"], starts, ends, strict=True)}
     except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile):
         return None
+
+
+def kept(folder: Path, camera_id: str, lights: bool) -> dict[float, Moment]:
+    """The camera's moments as they were last read (of each stretch of light, where there are `lights`), without reading
+    any; {} before Auto grade has looked. They are as filmed, so what is done to the colour since doesn't matter."""
+    where = folder / "analysis" / "colour"
+    for kind in ("light-", "") if lights else ("", "light-"):
+        for path in where.glob(f"{kind}{camera_id}-*.npz"):
+            if seen := _load(path):
+                return seen
+    return {}
 
 
 def _keep(path: Path, seen: dict[float, Moment]) -> None:

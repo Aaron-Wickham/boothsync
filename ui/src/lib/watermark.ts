@@ -89,13 +89,15 @@ export function atSpot(b: Box, f: Frame, spot: Spot): Box {
 
 export const spotOf = (b: Box, f: Frame): Spot | null => SPOTS.find((s) => (({ x, y }) => Math.abs(x - b.x) <= 1 && Math.abs(y - b.y) <= 1)(atSpot(b, f, s.id)))?.id ?? null;
 
-/** A new image: one made as a full overlay fills the frame; a logo goes bottom right, never enlarged. */
+/** A new image: one made as a full overlay fills the frame; a logo goes bottom right, never enlarged. On an upright
+ *  video it is placed as on a wide one, and the engine says where that is upright (export/watermark.py): top right. */
 export function added(image: WatermarkImage, view: VideoView): Watermark {
-  const f = view.made;
+  const upright = view.made.w < view.made.h && image.width >= image.height;
+  const f = upright ? { w: 1920, h: 1080 } : view.made;
   const mark: Watermark = { image: image.id, name: image.name, width: image.width, height: image.height, on: true, opacity: 100, places: {} };
   const whole = Math.abs(image.width / image.height / (f.w / f.h) - 1) < 0.01 && image.width >= 1280;
   const w = Math.max(1, Math.round(Math.min(image.width, f.w * 0.3, (f.h * 0.2 * image.width) / image.height)));
-  return withBox(mark, whole ? filled(mark, f) : atSpot(sized({ x: 0, y: 0, w: 0, h: 0 }, w, mark), f, "bottom-right"), f, view.shape);
+  return withBox(mark, whole ? filled(mark, f) : atSpot(sized({ x: 0, y: 0, w: 0, h: 0 }, w, mark), f, "bottom-right"), f, upright ? "1.78" : view.shape);
 }
 
 /** Another image in the place of `mark`: as wide, around the same middle, in every shape. */

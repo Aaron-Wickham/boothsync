@@ -4,8 +4,9 @@ The engine keeps no history of its own: each screen remembers how to take its ch
 its change touched is kept here, as it was before and after. The Timeline hears of each step ("ai_step") and puts it in
 its own undo line; `undo_last_change` is the same for the AI. Kept until BoothSync closes.
 
-Covered: the drops and songs, the cuts of the set and of every clip, Motion, color, clips and the export settings, and a
-camera's name, role, mount and Motion. Not covered: importing, syncing, how a camera was filmed, and saved videos.
+Covered: the drops and songs, the cuts of the set and of every clip, Motion, color, clips and the export settings, a
+camera's name, role, mount and Motion, a room sound's name and distance, the project's name and size, the tracklist, and
+what was taken out of the project. Not covered: importing, syncing, how a camera was filmed, and saved files.
 """
 from __future__ import annotations
 
@@ -29,9 +30,24 @@ T = TypeVar("T")
 MOST = 50  # steps kept for a project
 FIELDS = ("analysis_overrides", "edit_settings", "effect_settings", "export_settings", "clips", "vertical_framing", "clip_crowd",
           "clip_video", "colour_match", "colour_look", "grade", "colour_files")
-CAMERA = ("label", "role", "motion", "zoom", "motion_pct", "full_set")
+MORE = ("name", "settings", "tracklist")  # read only for a step that changes them: the app's own work writes them too
+CAMERA = ("label", "role", "motion", "zoom", "motion_pct", "full_set", "mic_distance_m")
+ROOM = ("label", "mic_distance_m")
 
-State = dict[str, Any]  # "p:<field>", "c:<camera id>", "e:" (the set's cuts) or "e:<clip id>" -> what it holds
+# "p:<field>", "c:<camera id>", "r:<room sound id>", "e:" (the set's cuts) or "e:<clip id>" -> what it holds
+State = dict[str, Any]
+
+
+def gone(detail: str) -> ApiError:
+    return ApiError(404, {"error": "step_gone", "detail": detail})
+
+
+@dataclass
+class Own:
+    """A change with a way back of its own (something taken out and put back), in place of what the project held."""
+
+    undo: Callable[[], None]
+    redo: Callable[[], None]
 
 
 @dataclass
@@ -41,6 +57,7 @@ class Step:
     before: State
     after: State
     undone: bool = False
+    own: Own | None = None
 
     def said(self) -> dict:
         return {"n": self.n, "label": self.label, "undone": self.undone}
@@ -65,24 +82,31 @@ class Steps:
         with self._guard:
             return [s.said() for s in self._kept.get(pid, ())]
 
-    def change(self, pid: str, label: str, run: Callable[[], T]) -> T:
-        with self.recording(pid, label):
+    def change(self, pid: str, label: str, run: Callable[[], T], more: tuple[str, ...] = ()) -> T:
+        """`more`: which of MORE it may change."""
+        with self.recording(pid, label, more):
             return run()
 
+    def add(self, pid: str, label: str, own: Own) -> None:
+        """A change made already, with a way back of its own."""
+        self._keep(pid, Step(next(self._count), label, {}, {}, own=own))
+
+    def _keep(self, pid: str, step: Step) -> None:
+        with self._guard:
+            self._kept.setdefault(pid, deque(maxlen=MOST)).append(step)
+        self._tell(pid, step)
+
     @contextmanager
-    def recording(self, pid: str, label: str):
+    def recording(self, pid: str, label: str, more: tuple[str, ...] = ()):
         with self.lock(pid):
-            before = self._read(pid)
+            before = self._read(pid, more)
             try:
                 yield
             finally:  # one that failed half way may have changed something all the same
-                after = self._read(pid)
+                after = self._read(pid, more)
                 keys = [k for k in {*before, *after} if before.get(k) != after.get(k)]
                 if keys:
-                    step = Step(next(self._count), label, {k: before.get(k) for k in keys}, {k: after.get(k) for k in keys})
-                    with self._guard:
-                        self._kept.setdefault(pid, deque(maxlen=MOST)).append(step)
-                    self._tell(pid, step)
+                    self._keep(pid, Step(next(self._count), label, {k: before.get(k) for k in keys}, {k: after.get(k) for k in keys}))
 
     def last(self, pid: str) -> Step | None:
         with self._guard:
@@ -95,27 +119,34 @@ class Steps:
             with self._guard:
                 step = next((s for s in self._kept.get(pid, ()) if s.n == n), None)
             if step is None or step.undone is undo:
-                raise ApiError(404, {"error": "step_gone", "detail": "That change can't be taken back any more." if undo else "That change can't be made again any more."})
+                raise gone("That change can't be taken back any more." if undo else "That change can't be made again any more.")
+            if step.own is not None:
+                (step.own.undo if undo else step.own.redo)()
+                return self._moved(pid, step, undo)
             have, want = (step.after, step.before) if undo else (step.before, step.after)
             with self.es.project_lock(pid):
-                now = self._read(pid)
+                now = self._read(pid, tuple(f for f in MORE if f"p:{f}" in have))
                 if any(_plain(k, now.get(k)) != _plain(k, have.get(k)) for k in have):
-                    raise ApiError(404, {"error": "step_gone", "detail": f"{step.label}: something it changed was changed again since, so it stays."})
+                    raise gone(f"{step.label}: something it changed was changed again since, so it stays.")
                 self._write(pid, want)
-            step.undone = undo
-            self.es.svc.jobs.publish_project_changed(pid)
-            self._tell(pid, step)
-            return step.said()
+            return self._moved(pid, step, undo)
+
+    def _moved(self, pid: str, step: Step, undo: bool) -> dict:
+        step.undone = undo
+        self.es.svc.jobs.publish_project_changed(pid)
+        self._tell(pid, step)
+        return step.said()
 
     def _tell(self, pid: str, step: Step) -> None:
         self.es.svc.jobs.announce({"type": "ai_step", "project_id": pid, **step.said()})
 
     # -- what a project holds ------------------------------------------------------
 
-    def _read(self, pid: str) -> State:
+    def _read(self, pid: str, more: tuple[str, ...] = ()) -> State:
         p = self.es.svc.load(pid)
-        out: State = {f"p:{f}": p.__dict__[f] if p.__dict__[f] is None else _dump(p.__dict__[f]) for f in FIELDS}
+        out: State = {f"p:{f}": p.__dict__[f] if p.__dict__[f] is None else _dump(p.__dict__[f]) for f in (*FIELDS, *more)}
         out |= {f"c:{c.id}": {f: getattr(c, f) for f in CAMERA} for c in p.cameras}
+        out |= {f"r:{x.id}": {f: getattr(x, f) for f in ROOM} for x in p.room_sounds}
         folder = self.es.svc.store.project_dir(pid)
         for key, path in [("e:", edit_store.edit_path(folder)), *((f"e:{c.id}", edit_store.clip_edit_path(folder, c.id)) for c in p.clips)]:
             text = _text(path)
@@ -140,8 +171,13 @@ class Steps:
             for cam in p.cameras:  # one taken out since is left out
                 for f, v in (state.get(f"c:{cam.id}") or {}).items():
                     setattr(cam, f, v)
+            for room in p.room_sounds:
+                for f, v in (state.get(f"r:{room.id}") or {}).items():
+                    setattr(room, f, v)
 
         self.es.svc.mutate(pid, put)
+        if "name" in fields:
+            self.es.svc.store.rename_in_registry(pid, fields["name"])
         for key, text in state.items():
             if not key.startswith("e:"):
                 continue
@@ -181,4 +217,6 @@ def _plain(key: str, value: Any) -> Any:
         return [{k: v for k, v in c.items() if k != "last_export"} for c in value]
     if key == "p:export_settings":
         return {k: v for k, v in value.items() if not k.startswith("last_")}
+    if key == "p:tracklist":  # where each track plays is found afterwards
+        return [[t.get(k) for k in ("title", "artist")] for t in value["tracks"]]
     return value

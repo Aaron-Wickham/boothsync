@@ -212,6 +212,7 @@ describe("Export panel: a row per setting", () => {
     row("Watermark");
     fireEvent.click(within(panel()).getByRole("switch", { name: "Watermark" }));
     await waitFor(() => expect(within(panel()).getByRole("button", { name: "Watermark" })).toHaveAccessibleDescription("On"));
+    expect(within(panel()).getByText("On the full set. Clips have their own.")).toBeInTheDocument();
     expect(within(panel()).getByRole("button", { name: "Size and place" })).toBeInTheDocument();
   });
 });
@@ -241,7 +242,9 @@ describe("Export panel: start and end", () => {
     expect(radio("Before", "30 s")).toBeDisabled();
     // the 1.5 s picture fade needs 2 s: the end can't go below that
     expect(radio("After", "0 s")).toBeDisabled();
-    expect(radio("After", "0 s")).toHaveAttribute("title", "The fades need at least 2 s.");
+    // the reason is on the screen: a button that is off shows no tooltip
+    expect(within(group("After")).getByText("The fades need at least 2 s.")).toBeInTheDocument();
+    expect(within(group("After")).getByRole("radiogroup")).toHaveAccessibleDescription(/The fades need at least 2 s\./);
   });
 
   it("says when an end stopped early because the room camera's sound starts later", async () => {

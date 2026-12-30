@@ -383,6 +383,41 @@ def _own_cube(profile: str) -> np.ndarray | None:
         return None
 
 
+CLIPS_MORE = 0.25  # this much more of the strong colours cut to the edge than our own maths does
+
+
+def _strong_colours() -> np.ndarray:
+    """(n, 3) log file values of strong coloured light: every hue, from dim to bright, from half to very saturated."""
+    hue = np.arange(24) / 24
+    pure = np.clip(np.abs((hue[:, None] * 6 + np.array([0, 4, 2])) % 6 - 3) - 1, 0.0, 1.0)
+    top = np.linspace(0.35, 0.75, 7)[:, None, None, None]
+    low = np.linspace(0.3, 0.8, 6)[:, None, None]
+    return (top * (low + (1 - low) * pure)).reshape(-1, 3)
+
+
+def cut_off(fn: Callable[[np.ndarray], np.ndarray]) -> float:
+    """How much of strong coloured light (0 to 1) a log conversion pushes to the edge of a channel, where its detail is gone."""
+    out = np.clip(fn(_strong_colours()), 0.0, 1.0)
+    return float(((out <= 0.004) | (out >= 0.996)).any(axis=1).mean())
+
+
+_CLIPS: dict[tuple[str, str, int], bool] = {}
+
+
+def own_file_clips(profile: str) -> bool:
+    """Whether the colour file the user chose for `profile` cuts off much more of strong coloured light than BoothSync's own maths."""
+    if profile not in LOG_PROFILES or (own := _own_cube(profile)) is None:
+        return False
+    path = own_cube_path(profile)
+    try:
+        k = (profile, str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return False
+    if k not in _CLIPS:
+        _CLIPS[k] = cut_off(lambda v: apply_cube(own, v)) > cut_off(lambda v: to_normal(profile, v)) + CLIPS_MORE
+    return _CLIPS[k]
+
+
 def converter(profile: str, full_range: bool = False) -> Callable[[np.ndarray], np.ndarray] | None:
     """(…, 3) picture values as filmed -> normal colour, for a camera filmed in `profile`; None when its
     picture is already normal. A colour file the user chose for the profile is used over our own maths."""

@@ -8,8 +8,9 @@ video free of visible mistakes (boothsync.edit.continuity checks the result agai
 - Shape: a camera whose picture is far from the sequence's shape (a portrait phone in a landscape set:
   the long sides differ by more than ODD_ASPECT) is left out of the full set's automatic edit unless
   the user switched "Use in the full set" on; vertical clips still use it.
-- Sharpness: a camera is never enlarged past its own pixels (`zoom_caps`): one that already has to be
-  scaled up to fill the sequence gets no zoom at all.
+- Sharpness: a camera is never enlarged past its own pixels by more than SMALL_ZOOM (`zoom_caps`), so a 4K
+  camera in a 4K video still moves a little; one that already has to be scaled up to fill the sequence gets
+  no zoom at all.
 - Frame rate: a recording whose rate is neither the project's nor a clean multiple of it.
 - Bad picture (`bad_spans`): the first and last EDGE_S of every recording (start-up and stop frames;
   not where a camera's next file carries straight on) and every stretch the footage check found
@@ -28,6 +29,10 @@ AUTO = frozenset({"ok", "manual"})
 SHORT_S = 5.0  # s: a recording this short goes into the automatic edit only once confirmed
 CHAPTER_GAP = 0.25  # s: a camera's next file starting this close to the last one's end carries straight on
 ODD_ASPECT = 1.6  # a camera whose shape differs from the sequence's by more than this factor is odd-shaped
+# a camera with just enough pixels may still zoom this much: at 4 % one pixel in 25 is made up, which doesn't show in a
+# moving picture, and it is more than the Low strength ever zooms on a cut of 8 beats (3 %). The Motion panel says it
+# (SMALL_ZOOM_PCT in ui/src/components/motion/Cameras.tsx)
+SMALL_ZOOM = 0.04
 SLIVER_BEATS = 2.0  # no shot is shorter than this many beats ...
 SLIVER_S = 0.5  # ... nor this many seconds (the strobe's one-beat shots excepted)
 SEQ_SIZE_CLIP = (1080, 1920)  # a vertical clip's sequence
@@ -80,7 +85,7 @@ def in_full_set(project: Project, cam: Camera) -> bool:
 
 def zoom_caps(project: Project, seq: tuple[int, int] | None = None) -> dict[str, float]:
     """Each camera's largest Motion scale (1 = the picture just filling the sequence) before it would be
-    enlarged past its own pixels; `seq` (w, h) defaults to the project's format."""
+    enlarged past its own pixels, SMALL_ZOOM at least for one that fills it with its own; `seq` (w, h) defaults to the project's format."""
     sw, sh = seq or (project.settings.width, project.settings.height)
     out = {}
     for cam in project.cameras:
@@ -88,7 +93,7 @@ def zoom_caps(project: Project, seq: tuple[int, int] | None = None) -> dict[str,
         if size is None or sw <= 0 or sh <= 0:
             continue
         fill = max(sw / size[0], sh / size[1])
-        out[cam.id] = max(1.0, 1.0 / fill)
+        out[cam.id] = 1.0 if fill > 1 + 1e-6 else max(1.0 + SMALL_ZOOM, 1.0 / fill)
     return out
 
 

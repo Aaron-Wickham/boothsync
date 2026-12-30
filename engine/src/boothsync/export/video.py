@@ -15,7 +15,7 @@ from boothsync.export import recipe as rc
 from boothsync.export.can_encode import can_encode
 from boothsync.export.rate import CHOICES, camera_rates, fps_choice, plain, source_fps
 from boothsync.export.recipe import Spec
-from boothsync.export.watermark import drawn, shape_of
+from boothsync.export.watermark import drawn, first_place_said, shape_of
 from boothsync.media.probe import aspect_label
 from boothsync.media.working import white_of
 from boothsync.project.models import Fps, Project, Recipe
@@ -137,7 +137,14 @@ def mark(project: Project) -> str:
             if r == (was if r.codec != "prores" else was.model_copy(update={"container": "mov", "sound": "pcm24"})):
                 return f"{r.size}:{quality}:{r.codec}"
     said = r.model_dump_json(exclude={"preset"} | ({"watermark"} if r.watermark is None else set()) | ({"shape"} if r.shape == "own" else set()) | (set() if r.fit else {"fit"}) | (set() if r.hdr else {"hdr"}))
-    return said + (framing_said(project) if crops(project, "set") else "")
+    return said + (framing_said(project) if crops(project, "set") else "") + _placed(project, "set", r)
+
+
+def _placed(project: Project, which: str, r: Recipe) -> str:
+    if r.watermark is None:
+        return ""
+    s = rc.resolve(r, frame_of(project, which), rate_of(project, which), 1.0)
+    return first_place_said(r.watermark, s.w, s.h)
 
 
 def framing_said(project: Project) -> str:
@@ -151,7 +158,7 @@ def clip_mark(project: Project) -> str:
         r = r.model_copy(update={"watermark": None})
     if r.old_times is not None and r == Recipe(codec=r.codec, fps=r.fps, old_times=r.old_times):
         return ""
-    return ":" + r.model_dump_json(exclude={"preset"} | (set() if r.hdr else {"hdr"}))
+    return ":" + r.model_dump_json(exclude={"preset"} | (set() if r.hdr else {"hdr"})) + _placed(project, "clip", r)
 
 
 def _enlarged(project: Project, spec: Spec, which: str) -> str | None:

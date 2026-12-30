@@ -97,7 +97,9 @@ afterEach(() => {
 });
 
 const grid = () => screen.getByRole("grid", { name: "Cameras" });
-const rows = () => within(grid()).getAllByRole("row").slice(1);
+/** The cameras' rows (the "All cameras" row above them is allRow). */
+const rows = () => within(grid()).getAllByRole("row").slice(1).filter((r) => r.getAttribute("data-rec") !== "all");
+const allRow = () => within(grid()).getAllByRole("row").find((r) => r.getAttribute("data-rec") === "all")!;
 /** A recording's card, by its camera's name (the list is in camera order, then time: never by urgency). */
 const rowOf = (camera: string) => rows().find((r) => within(r).queryByText(camera))!;
 const inspector = () => screen.getByRole("region", { name: /^Check / });
@@ -139,6 +141,79 @@ const onePrimary = () => expect(document.querySelectorAll(".btn.primary")).toHav
 const longMaster = (p: Project): Project => ({ ...p, master_audio: { ...p.master_audio!, duration_s: 3600 } });
 const allChecked = () => set012({ sync: { r1: cam1Sync, r2: { ...cam2Sync, status: "ok" }, r3: { ...sync("manual", 1), offset_s: -7 } } });
 
+describe("Sync review: all cameras", () => {
+  const allView = () => screen.getByRole("region", { name: "Check all cameras" });
+
+  it("opens on every camera at once when nothing needs a look", async () => {
+    a.getProject.mockResolvedValue(allChecked());
+    renderScreen();
+    await screen.findByRole("grid", { name: "Cameras" });
+    expect(allRow()).toHaveAttribute("aria-selected", "true");
+    expect(within(allRow()).getByText("Play them together")).toBeInTheDocument();
+    expect(within(allView()).getByRole("heading", { name: "All cameras" })).toBeInTheDocument();
+    // one picture for each camera, by name, and one Play
+    for (const name of ["Cam 1", "Cam 2", "Cam 3"]) expect(within(allView()).getByRole("button", { name })).toBeInTheDocument();
+    expect(within(allView()).getByRole("button", { name: "Play to check" })).toBeEnabled();
+    expect(within(allView()).getByText("The hands should match the music.")).toBeInTheDocument();
+    expect(screen.getByTestId("where")).not.toHaveTextContent("rec=");
+  });
+
+  it("plays the music at the start, the middle or the end of what the cameras share", async () => {
+    a.getProject.mockResolvedValue(allChecked());
+    renderScreen();
+    await screen.findByRole("grid", { name: "Cameras" });
+    const from = within(allView()).getByRole("radiogroup", { name: "Play from" });
+    expect(within(from).getByRole("radio", { name: "Middle" })).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(within(allView()).getByRole("button", { name: "Play to check" }));
+    await waitFor(() => expect(player.start).toHaveBeenCalled());
+    const lastUrl = () => (player.start.mock.calls.at(-1) as unknown as [{ masterUrl: string }])[0].masterUrl;
+    const middle = lastUrl();
+    expect(middle).toContain("master");
+    expect(within(allView()).getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    await userEvent.click(within(from).getByRole("radio", { name: "End" }));
+    await waitFor(() => expect(lastUrl()).not.toBe(middle));
+  });
+
+  it("a camera's name on its picture opens that camera alone", async () => {
+    a.getProject.mockResolvedValue(allChecked());
+    renderScreen();
+    await screen.findByRole("grid", { name: "Cameras" });
+    await userEvent.click(within(allView()).getByRole("button", { name: "Cam 2" }));
+    expect(rowOf("Cam 2")).toHaveAttribute("aria-selected", "true");
+    expect(within(inspector()).getByRole("heading", { name: /Cam 2/ })).toBeInTheDocument();
+    expect(screen.getByTestId("where")).toHaveTextContent("rec=r2");
+  });
+
+  it("the row counts the cameras that need a look, and their pictures are marked", async () => {
+    renderScreen();
+    await screen.findByRole("grid", { name: "Cameras" });
+    expect(within(allRow()).getByText("2 need a look")).toBeInTheDocument();
+    // the one that needs you most is open, not the overview
+    expect(allRow()).toHaveAttribute("aria-selected", "false");
+    await userEvent.click(within(allRow()).getByText("All cameras"));
+    expect(within(allView()).getByRole("button", { name: "Cam 2 needs a look" })).toBeInTheDocument();
+    expect(within(allView()).getByRole("button", { name: "Cam 1" })).toBeInTheDocument();
+  });
+
+  it("↑ from the first camera reaches All cameras, ↓ comes back", async () => {
+    a.getProject.mockResolvedValue(allChecked());
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("grid", { name: "Cameras" });
+    await userEvent.keyboard("{ArrowUp}");
+    expect(allRow()).toHaveAttribute("aria-selected", "true");
+    await userEvent.keyboard("{ArrowDown}");
+    expect(rows()[0]).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("one camera has no All cameras row", async () => {
+    a.getProject.mockResolvedValue(project({ cameras: [cam("Cam 1", [rec("r1", { files: ["/x/a.MP4"] })], "c1")], sync: { r1: cam1Sync } }));
+    renderScreen();
+    await screen.findByRole("grid", { name: "Cameras" });
+    expect(within(grid()).getAllByRole("row").some((r) => r.getAttribute("data-rec") === "all")).toBe(false);
+    expect(within(inspector()).getByRole("heading", { name: /Cam 1/ })).toBeInTheDocument();
+  });
+});
+
 describe("Sync review: table", () => {
   it("lists the cameras in their own order and opens the one that needs you most", async () => {
     renderScreen();
@@ -159,8 +234,10 @@ describe("Sync review: table", () => {
     a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r2: { ...cam2Sync, reasons: [{ code: "low_agreement", short: "Weak match", detail: "d", level: "warn" }] } } }));
     renderScreen();
     await screen.findByRole("grid", { name: "Cameras" });
-    // no numbers, file names or start times in the list
-    expect(grid().textContent).not.toMatch(/ppm|%|windows|GX01|the music|Weak match/);
+    // no file names or start times in the list; the one number is how sure a match by sound is
+    expect(grid().textContent).not.toMatch(/ppm|windows|GX01|the music|Weak match/);
+    expect(within(rowOf("Cam 1")).getByText("97% sure")).toBeInTheDocument();
+    expect(rowOf("Cam 2").textContent).not.toMatch(/%/);
     expect(within(rowOf("Cam 1")).getByRole("button", { name: "Cam 1 looks off?" })).toHaveAttribute("aria-expanded", "false");
     expect(within(rowOf("Cam 2")).queryByRole("button")).toBeNull();
     expect(within(rowOf("Cam 3")).queryByRole("button")).toBeNull();
@@ -1440,7 +1517,7 @@ describe("Sync review: reasons", () => {
         sync: { a: sync("ok"), b: sync("ok"), c: sync("ok") },
       }),
     );
-    renderScreen();
+    renderScreen("/p/p1/sync?rec=a");
     await screen.findByRole("grid", { name: "Cameras" });
     const titles = within(inspector()).getAllByRole("radio").map((r) => r.getAttribute("title"));
     expect(titles).toEqual([expect.stringContaining("Card A"), expect.stringContaining("Card B")]);

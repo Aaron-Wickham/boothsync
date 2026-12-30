@@ -36,7 +36,9 @@ Most footage plays as soon as it's imported. BoothSync also makes a light previe
 
 BoothSync lines every camera up with the music. A green dot and **In time** mean it is done.
 
-Pick a camera and press **Play to check**. Watch the hands match the music.
+With two or more cameras, Sync opens on **All cameras**: every camera at once. Press **Play to check** and watch the hands match the music. **Play from** Start, Middle or End moves the spot, and a camera that slips shows at the end. A camera's name on its picture opens that camera alone. Beside "In time", "96% sure" is how sure the match by sound is.
+
+When every camera is in time, Import's button reads **Next: Drops** and skips this step. Sync stays in the steps at the top.
 
 | If you see | Do this |
 |---|---|
@@ -172,7 +174,7 @@ Changes to a clip's cuts and length never touch your full set. Framing counts fo
 
 ## Connect an AI
 
-An AI app on your Mac can work in BoothSync for you: set up a project, bring in the files, make the cuts, grade the color, add clips and save the videos. It is off until you turn it on.
+An AI app on your Mac can work in BoothSync for you: set up a project, bring in the files, fix song names, sections and drops, make the cuts, set motion, grade the color, add clips, set every export option and save the videos. It is off until you turn it on.
 
 1. Open **Settings** and turn on **Let an AI work in BoothSync**.
 2. Pick your AI and press **Copy**.
@@ -190,8 +192,9 @@ Then ask in your own words: "Set up a project from this folder, then stop so I c
 
 - **BoothSync has to be open.** If it is closed, the AI is told so.
 - **You check the drops.** The AI is told to stop there and wait for you.
-- **Undo** works on what the AI changed: `⌘Z` on the timeline, until you close BoothSync. It doesn't cover imports, sync, how a camera was filmed, or saved videos.
-- **It can't** delete a project or change your recordings. It can take a clip off the list, which you can undo.
+- **Undo** works on what the AI changed: `⌘Z` on the timeline, until you close BoothSync. It doesn't cover imports, sync, how a camera was filmed, moved or replaced files, or saved videos.
+- **It can't** delete a file or change your recordings. It can take a project off your list or footage out of a project: the files stay where they are.
+- **A maker's color file is for every project.** Choosing or removing one changes every camera filmed that way, so the AI is told to ask you first.
 - **To stop it**, turn the switch off. **New key…** shuts out every app you connected before. The key is kept in the AI app's own settings file, so don't share that file.
 - **What it sees.** Names, times, settings and still pictures from your set go to the company that makes the AI.
 - **Folders.** To import, it can look in any folder you can open, by its path, and see the names of the video and sound files there.
@@ -200,7 +203,7 @@ Then ask in your own words: "Set up a project from this folder, then stop so I c
 
 Any camera that records sound, because that sound is what BoothSync lines up. It has been tested on sets filmed with two and three cameras: GoPro HERO13 Black and DJI Osmo Pocket 3.
 
-Log footage from Sony, Canon, Nikon, Panasonic, Fujifilm, Blackmagic, Apple, Samsung and Insta360 cameras can be turned into normal color too. Those haven't been checked on real clips yet. If the color looks wrong, choose the camera maker's own color file in that camera's **Details** on Import.
+Log footage from Sony, Canon, Nikon, Panasonic, Fujifilm, Blackmagic, Apple, Samsung and Insta360 cameras can be turned into normal color too. Those haven't been checked on real clips yet. If the color looks wrong, choose the camera maker's own color file in that camera's **Details** on Import. **Use BoothSync's conversion** takes it off again.
 
 360 and RAW files have to be converted first.
 

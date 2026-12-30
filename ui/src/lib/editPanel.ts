@@ -28,8 +28,8 @@ export const KIND_RATE: Record<PartKind, number> = { intro: 16, verse: 8, hook: 
 /** A verse's shots average a little over that rate and a hook's a little under it (generate.KIND_LENGTHS): only at the
  * app's own rate, never at one the user set. */
 export const KIND_LENGTHS: Partial<Record<PartKind, number>> = { verse: 1.15, hook: 0.85 };
-/** What a section type's shots average, in beats, when nothing sets their rate. */
-export const autoBeats = (kind: PartKind, energy: number) => Math.round(scaleRate(KIND_RATE[kind], energy) * (KIND_LENGTHS[kind] ?? 1));
+/** Whether a section type's shots only average near their rate when nothing sets it: "About 8 beats". */
+export const isAboutRate = (kind: PartKind) => KIND_LENGTHS[kind] != null;
 /** Beats per shot outside any section, at Normal (cadence.RATE["outside"]). */
 export const OUTSIDE_RATE = 16;
 /** A build's default quarters, earliest first (cadence.BUILD_STEPS): the ramp 16 → 2. */
@@ -93,7 +93,7 @@ export function autoRateText(kind: PartKind, energy: number): string {
     const [a, , , z] = BUILD_STEPS.map((n) => clampBeats(n / energy));
     return `Auto: ${a} to ${z}, faster toward the drop.`;
   }
-  return `Auto: ${KIND_LENGTHS[kind] ? "about " : ""}${autoBeats(kind, energy)} beats at ${energyWord(energy)}.`;
+  return `Auto: ${isAboutRate(kind) ? "about " : ""}${scaleRate(KIND_RATE[kind], energy)} beats at ${energyWord(energy)}.`;
 }
 
 export const PART_RATES: PartRate[] = [2, 4, 8, 16, 32];

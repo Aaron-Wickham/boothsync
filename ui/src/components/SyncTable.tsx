@@ -1,6 +1,7 @@
 import type { KeyboardEvent } from "react";
 import type { Camera, Job, Project, Recording, SyncResult } from "../api/types";
 import { cameraCheck } from "../lib/syncReview";
+import { ALL, sureText } from "../lib/syncAll";
 import { ProgressBar } from "./JobProgress";
 import { useLiveJob } from "./LiveJobs";
 import { CamPicture } from "./CameraCard";
@@ -29,6 +30,8 @@ interface Props {
   /** ↵ on a row: select it and move focus to the picture's panel. */
   onOpen: (recId: string) => void;
   onLooksOff: (recId: string) => void;
+  /** The "All cameras" row, first, when the cameras can be played together. */
+  all?: boolean;
 }
 
 /** A camera's recordings, together. */
@@ -42,11 +45,13 @@ export function byCamera(rows: SyncRow[]): SyncRow[][] {
 function CheckLine({ rows }: { rows: SyncRow[] }) {
   const live = useLiveJob();
   const check = cameraCheck(rows.map((r) => ({ ...r, syncJob: r.syncJob && live(r.syncJob) })));
+  const sure = sureText(rows);
   return (
     <>
       <span className="sync-row-line t-label">
         <StatusDot kind={check.dot} />
         <span>{check.text}</span>
+        {check.text === "In time" && sure && <span className="sync-sure">{sure}</span>}
         {rows.some((r) => r.recording.offline) && check.text !== "File missing" && <Badge tone="offline">Offline</Badge>}
       </span>
       {check.progress !== null && <ProgressBar pct={check.progress} label={`Sync progress for ${rows[0].camera.label}`} />}
@@ -58,9 +63,12 @@ function CheckLine({ rows }: { rows: SyncRow[] }) {
  * The cameras, in Import's order: picture, name, a dot and whether it is in time. A real table inside
  * role="grid" (headers for screen readers) with a roving tabindex.
  */
-export default function SyncTable({ rows, project, selected, fixing, onSelect, onOpen, onLooksOff }: Props) {
+export default function SyncTable({ rows, project, selected, fixing, onSelect, onOpen, onLooksOff, all = false }: Props) {
   const cams = byCamera(rows);
-  const focusIdx = Math.max(0, cams.findIndex((rs) => rs.some((r) => r.recording.id === selected)));
+  const allSel = all && selected === ALL;
+  const focusIdx = allSel ? -1 : Math.max(0, cams.findIndex((rs) => rs.some((r) => r.recording.id === selected)));
+  const needLook = cams.filter((rs) => cameraCheck(rs).dot === "review" || cameraCheck(rs).dot === "failed").length;
+  const pictures = cams.filter((rs) => !findRoom(project, rs[0].camera.id)).slice(0, 4);
   return (
     <table className="sync-table sync-list" role="grid" aria-label={project.room_sounds?.length ? "Cameras and room sound" : "Cameras"}>
       <thead className="sr-only">
@@ -70,6 +78,35 @@ export default function SyncTable({ rows, project, selected, fixing, onSelect, o
         </tr>
       </thead>
       <tbody>
+        {all && (
+          <tr
+            data-rec={ALL}
+            aria-selected={allSel}
+            tabIndex={allSel ? 0 : -1}
+            className={allSel ? "selected" : ""}
+            onClick={() => onSelect(ALL)}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget || e.key !== "Enter" || e.shiftKey || e.metaKey || e.ctrlKey) return;
+              e.preventDefault();
+              onOpen(ALL);
+            }}
+          >
+            <td className="sync-row-pic">
+              <div className="sync-row-quad" aria-hidden="true">
+                {pictures.map((rs) => (
+                  <CamPicture key={rs[0].camera.id} project={project} camera={rs[0].camera} />
+                ))}
+              </div>
+            </td>
+            <td className="sync-row-main">
+              <span className="t-heading sync-row-name">All cameras</span>
+              <span className="sync-row-line t-label">
+                <StatusDot kind={needLook ? "review" : "ok"} />
+                <span>{needLook ? `${needLook} ${needLook === 1 ? "needs" : "need"} a look` : "Play them together"}</span>
+              </span>
+            </td>
+          </tr>
+        )}
         {cams.map((rs, i) => {
           const { camera } = rs[0];
           const check = cameraCheck(rs);
@@ -88,7 +125,7 @@ export default function SyncTable({ rows, project, selected, fixing, onSelect, o
               key={camera.id}
               data-rec={id}
               aria-selected={isSel}
-              tabIndex={i === focusIdx ? 0 : -1}
+              tabIndex={i === focusIdx || (focusIdx < 0 && !all && i === 0) ? 0 : -1}
               className={isSel ? "selected" : ""}
               onClick={() => onSelect(id)}
               onKeyDown={onKey}

@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { listOrder } from "../components/syncOrder";
 import { LiveJobs, LiveText } from "../components/LiveJobs";
+import SyncAll from "../components/SyncAll";
 import SyncInspector from "../components/SyncInspector";
 import SyncTable, { byCamera, type SyncRow } from "../components/SyncTable";
 import { failedSyncTargets } from "../lib/attention";
@@ -30,6 +31,7 @@ import { Tour, useTour } from "../ui/Tour";
 import { SYNC_TOUR } from "./syncTour";
 import { musicOfflineText } from "../lib/missing";
 import { soundRows } from "../lib/roomSound";
+import { ALL } from "../lib/syncAll";
 
 export default function SyncReview() {
   const { project, jobs, refetch, upsertJob, readOnly, offline } = useProjectCore();
@@ -66,14 +68,18 @@ export default function SyncReview() {
 
   // ---- selection (?rec= preselects; the first, most urgent row otherwise) ----
   const requested = params.get("rec");
-  // the list is in the set's own order, so the row opened first is the one that needs you most (else the first)
+  // "All cameras": offered once two or more have a place against the music, so there is something to play together
+  const placedCams = byCamera(rows).filter((rs) => rs.some((r) => ["ok", "manual", "needs_review"].includes(project.sync[r.recording.id]?.status ?? ""))).length;
+  const allOffered = !!project.master_audio && placedCams >= 2;
+  // the row opened first is the one that needs you most; with nothing to settle, all of them together
   const firstToOpen = () => {
     const urgent = reviewOrder(project, failed)[0];
-    return urgent && order.includes(urgent) && needsAttention(project.sync[urgent], failed.has(urgent)) ? urgent : (order[0] ?? null);
+    if (urgent && order.includes(urgent) && needsAttention(project.sync[urgent], failed.has(urgent))) return urgent;
+    return allOffered ? ALL : (order[0] ?? null);
   };
   const [selected, setSelected] = useState<string | null>(() => (requested && order.includes(requested) ? requested : firstToOpen()));
-  const selectedStatus = selected ? rowStatus(project.sync[selected], latestJob(jobs, "sync", selected)) : null;
-  const selectedPlayable = selectedStatus === "ok" || selectedStatus === "manual" || selectedStatus === "needs_review";
+  const selectedStatus = selected && selected !== ALL ? rowStatus(project.sync[selected], latestJob(jobs, "sync", selected)) : null;
+  const selectedPlayable = selected === ALL || selectedStatus === "ok" || selectedStatus === "manual" || selectedStatus === "needs_review";
   // the first-run tour points at Play: open it on its own once the camera shown has a result to play
   const tour = useTour("sync", selectedPlayable);
   useHelpTour("Show the Sync tour", tour.start);
@@ -83,11 +89,11 @@ export default function SyncReview() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requested]);
   useEffect(() => {
-    if (selected && !order.includes(selected)) setSelected(firstToOpen());
+    if (selected === ALL ? !allOffered : selected && !order.includes(selected)) setSelected(firstToOpen());
     else if (!selected && order.length) setSelected(firstToOpen());
     // firstToOpen reads the project as it is when the list or the selection changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [order, selected]);
+  }, [order, selected, allOffered]);
   /** "Looks off?": the recording whose guided fix is open; another camera closes it. */
   const [fixing, setFixing] = useState<string | null>(null);
   const select = useCallback(
@@ -96,7 +102,8 @@ export default function SyncReview() {
       setFixing((cur) => (cur === id ? cur : null));
       setParams((p) => {
         const next = new URLSearchParams(p);
-        next.set("rec", id);
+        if (id === ALL) next.delete("rec");
+        else next.set("rec", id);
         return next;
       }, { replace: true });
     },
@@ -230,8 +237,8 @@ export default function SyncReview() {
   const rerunWhyId = useId();
 
   // ---- screen keys: ↑ ↓ ⇧N ⌘↵ (inspector keys live in the inspector) ----
-  const live = useRef({ rows, selected, select, tryContinue, attentionRows });
-  live.current = { rows, selected, select, tryContinue, attentionRows };
+  const live = useRef({ rows, selected, select, tryContinue, attentionRows, allOffered });
+  live.current = { rows, selected, select, tryContinue, attentionRows, allOffered };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // nothing acts behind an open menu, popover, dialog or tour (Esc is the layer stack's)
@@ -247,11 +254,14 @@ export default function SyncReview() {
       if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey) {
         if (e.target instanceof HTMLElement && e.target.closest('[role="listbox"], [role="slider"], [role="separator"], [role="radiogroup"]')) return;
         e.preventDefault();
-        const next = k.rows[Math.max(0, Math.min(k.rows.length - 1, idx + (e.key === "ArrowDown" ? 1 : -1)))];
+        // "All cameras" is the row above the first
+        const ids = [...(k.allOffered ? [ALL] : []), ...k.rows.map((r) => r.recording.id)];
+        const at = ids.indexOf(k.selected ?? "");
+        const next = ids[Math.max(0, Math.min(ids.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))];
         if (next) {
           // the inspector remounts for the new row: keep focus on the list instead of dropping it to <body>
           if (e.target instanceof Element && e.target.closest(".inspector")) focusRowNext.current = true;
-          k.select(next.recording.id);
+          k.select(next);
         }
       } else if (e.shiftKey && e.code === "KeyN") {
         const att = k.attentionRows;
@@ -350,6 +360,9 @@ export default function SyncReview() {
       ) : (
         <LiveColourContext.Provider value={liveColour}>
         <div className="sync-split">
+          {selected === ALL && allOffered && (
+            <SyncAll project={project} groups={cams} attention={new Set(attentionRows.map((r) => r.recording.id))} away={offline} headingRef={headingRef} onOpen={open} />
+          )}
           {sel && (
             <SyncInspector
               key={sel.recording.id}
@@ -376,7 +389,7 @@ export default function SyncReview() {
             />
           )}
           <Panel className="sync-pane" title={hasRooms ? "Cameras and room sound" : "Cameras"}>
-            <SyncTable rows={rows} project={project} selected={selected} fixing={fixing} onSelect={select} onOpen={open} onLooksOff={looksOff} />
+            <SyncTable rows={rows} project={project} selected={selected} fixing={fixing} onSelect={select} onOpen={open} onLooksOff={looksOff} all={allOffered} />
           </Panel>
         </div>
         </LiveColourContext.Provider>

@@ -33,7 +33,7 @@ follow the song map at once. The engine stores events, the UI evaluates their sh
 
 Motion styles (the effect settings), each an event with `style` and, when it is more than one straight zoom
 about the middle, `keys` (time, scale, window centre x / y): `aim_at_dj` zooms toward where the DJ stands in that
-recording (`anchors_of`, from the people check: that spot stays put on screen); `pan_wides` turns a wide's
+recording (`anchors_of`, from the people check: that spot stays put on screen, and is one that keeps the whole head in the picture); `pan_wides` turns a wide's
 zoom into a slow sideways drift (PAN_SPEED) at a little zoom, away from the drops (and never on a cut with a
 drop inside it); `snap_on_drop` starts the
 drop's cut SNAP_ZOOM tighter and eases back over half a beat; `beat_pulse` pushes in PULSE on every beat of a
@@ -97,6 +97,7 @@ MAX_SCALE = 2.0  # zoom, punch, pulse and whip together (ui/src/lib/effects.ts K
 SHAKE_MAX = 0.03  # a shake of 100 sways this share of the picture each way
 FLASH_GAP = 1 / 3  # s: a strobe never flashes faster than three times a second
 SPLIT_BEATS = 1.0  # the colour split closes over this
+HEAD_SHARE = 0.3  # of the DJ's box, from its top: their head, when the people check found the person and not the head
 DJ_Y = 0.4  # where the DJ's centre sits down the picture when the people check did not say
 
 
@@ -282,8 +283,9 @@ def _pinned(shot: Shot) -> bool:
 class _Placer:
     def __init__(self, shots: list[Shot], a: EffectiveAnalysis, fx: EffectSettings, cams: Mapping[str, float],
                  bars: list[BarFeatures] = (), dj: Mapping[str, tuple[float, float]] | None = None,
-                 roles: Mapping[str, str] | None = None):
+                 roles: Mapping[str, str] | None = None, caps: Mapping[str, float] | None = None):
         self.a, self.fx, self.cams = a, fx, cams
+        self.caps = caps or {}
         self.dj, self.roles = dj or {}, roles or {}
         self.src = shots
         self.out = [s.model_copy(update={"effects": []}, deep=True) for s in shots]
@@ -480,6 +482,7 @@ class _Placer:
             if shot.camera_id is None or shot.hold is not None or "held_frame" in shot.flags:
                 continue
             cam = self.cams.get(shot.camera_id, 1.0)
+            most = self.caps.get(shot.camera_id, math.inf) - 1.0  # a zoom goes this far over its whole length, not further and then stops
             # t0, t1, from, to, setting, z, the numbers (None: placed as before there were any)
             segs: list[tuple[float, float, float, float, EffectSetting, float, Resolved | None]] = []
             if self.moves[i] and cam > 0:
@@ -506,6 +509,7 @@ class _Placer:
                     elif _active(ms):
                         z = (ms.intensity / 100 * MOTION_MAX * f * cam * min(beats / REF_BEATS, LONG_MAX)
                              * self.energy_factor(t0, t1, (t0 + t1) / 2 if len(edges) == 2 else at))
+                    z = min(z, most)
                     if j == 0:
                         if z <= 0 and not extra:
                             continue
@@ -646,7 +650,7 @@ class _Placer:
             return
 
         if pan > 0:  # a pan holds one zoom, with room for a faster one to travel
-            wide = max(a0, a1, 1 + min(PAN_ZOOM * max(1.0, pan / PAN_SPEED), 0.25))
+            wide = min(max(a0, a1, 1 + min(PAN_ZOOM * max(1.0, pan / PAN_SPEED), 0.25)), self.caps.get(shot.camera_id, math.inf))
             travel = min((0.5 - 0.5 / wide) * PAN_ROOM, pan * length / 2)
             if (shot.zoom_dir or ("in" if i % 2 == 0 else "out")) != "in":
                 travel = -travel
@@ -748,7 +752,7 @@ class _Placer:
             times |= {t0 + (t1 - t0) * k / 4 for k in (1, 2, 3)}  # the aim is no straight line in scale: a few more keys
         pan = None
         if style == "pan":
-            sp = max(a0, a1, 1.0 + PAN_ZOOM)
+            sp = min(max(a0, a1, 1.0 + PAN_ZOOM), self.caps.get(shot.camera_id, math.inf))
             room = 0.5 - 0.5 / sp
             d = min(room * PAN_ROOM, PAN_SPEED * (t1 - t0) / 2)
             left = (shot.zoom_dir or ("in" if i % 2 == 0 else "out")) == "in"
@@ -788,12 +792,13 @@ class _Placer:
 
 def anchors_of(people: Mapping[str, object], followed: Mapping[str, list] | None = None) -> dict[str, tuple[float, float]]:
     """Recording id -> where the DJ stands in it (centre across, centre down; footage.dj_spot), from the
-    people checks (`PeopleAnalysis` by recording id); a box without its centre down takes the upper third.
+    people checks (`PeopleAnalysis` by recording id); a box without its centre down takes the upper third. The spot is
+    moved as little as it takes to keep their whole head in the picture however far a zoom goes (`_in_frame`).
     `followed`: recording id -> who is followed in each sample (dj_track), where the user said who the DJ is; else the
     DJ is the largest person."""
     out = {}
     for rid, pa in people.items():
-        xs, ys = [], []
+        xs, ys, heads = [], [], []
         track = (followed or {}).get(rid)
         for i, smp in enumerate(getattr(pa, "samples", [])):
             sure = [b for b in smp if b.conf >= PRESENT_CONF]
@@ -804,9 +809,37 @@ def anchors_of(people: Mapping[str, object], followed: Mapping[str, list] | None
                      else min(sure, key=lambda b: abs(b.x - track[i].x)))
                 xs.append(b.x)
                 ys.append(b.y if getattr(b, "y", None) is not None else DJ_Y)
+                if getattr(b, "y", None) is not None:
+                    heads.append(_head(b))
         if xs:
-            out[rid] = (float(np.median(xs)), float(np.median(ys)))
+            x, y = float(np.median(xs)), float(np.median(ys))
+            if heads:  # where the head is nearly all the time: they lean and step
+                left, top = np.percentile([h[:2] for h in heads], 5, axis=0)
+                right, bottom = np.percentile([h[2:] for h in heads], 95, axis=0)
+                x, y = _in_frame(x, float(left), float(right), first=False), _in_frame(y, float(top), float(bottom), first=True)
+            out[rid] = (x, y)
     return out
+
+
+def _head(b) -> tuple[float, float, float, float]:
+    """The DJ's head in their box (left, top, right, bottom): around the head's centre where that was found, up to the
+    top of the box (a hat is in it); else the top of the box."""
+    top = max(b.y - b.h / 2, 0.0)
+    if b.fy is None or b.fx is None:
+        return b.x - b.w / 4, top, b.x + b.w / 4, top + HEAD_SHARE * b.h
+    half = min(max(b.fy - top, 0.0), HEAD_SHARE * b.h)
+    return b.fx - b.w / 4, min(top, b.fy), b.fx + b.w / 4, b.fy + half
+
+
+def _in_frame(a: float, lo: float, hi: float, *, first: bool) -> float:
+    """The aim nearest `a` (one axis, 0-1) that keeps [lo, hi] in the picture at every scale up to MAX_SCALE: a zoom of
+    s about `a` shows from a * (1 - 1 / s) on, 1 / s of the picture. No room for all of it: `lo` is kept (`first`), else
+    its middle."""
+    out = 1 - 1 / MAX_SCALE
+    least, most = (hi - 1 / MAX_SCALE) / out, lo / out
+    if least > most:
+        return min(max(most if first else (least + most) / 2, 0.0), 1.0)
+    return min(max(a, least, 0.0), most, 1.0)
 
 
 def place_effects(shots: list[Shot], a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettings,
@@ -819,7 +852,7 @@ def place_effects(shots: list[Shot], a: EffectiveAnalysis, bars: list[BarFeature
     zoom at all is dropped. A camera not in it has no cap."""
     runs = _runs(shots)
     whole = [shots[k].model_copy(update={"end": shots[k + n - 1].end}) for k, n in runs]
-    p = _Placer(whole, a, fx, cams or {}, bars, dj or {}, roles or {})
+    p = _Placer(whole, a, fx, cams or {}, bars, dj or {}, roles or {}, caps)
     if p.out:
         p.motion()
         for s in p.out:
@@ -912,10 +945,10 @@ def effects_hash(a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettin
     frame, whether it is a later piece of a split cut and whether it carries on the shot before ("continue"). Taken over the shots as placed (the
     kept direction is set by placement)."""
     h = hashlib.sha256()
-    # v11: where each bar starts (beat pulses follow it); v10: Motion's numbers (settings without any place exactly as v9); v9: no punch-ins, no jump inside a shot (a drop inside a cut, a camera's next file); v8: punch-ins, the aim at the DJ, pans on wides, snap, beat pulse, whip and flash into drops
+    # v12: a zoom held by its camera's cap runs its whole length; v11: where each bar starts (beat pulses follow it); v10: Motion's numbers (settings without any place exactly as v9); v9: no punch-ins, no jump inside a shot (a drop inside a cut, a camera's next file); v8: punch-ins, the aim at the DJ, pans on wides, snap, beat pulse, whip and flash into drops
     # (v7: a preset sets the zoom's speed, bar energy, builds push in, no Motion on slivers and held frames;
     # v6: linear Motion, presets scaled at every level, camera zoom, drops inside cuts, kept directions; v5: Flash removed; v4: drop-anchored direction; v3: Motion replaces four effects), so edits placed before it re-place on next view
-    h.update(b"effects-v11|")
+    h.update(b"effects-v12|")
 
     def feed(x) -> None:
         h.update(np.ascontiguousarray(x, dtype=np.float64).tobytes())

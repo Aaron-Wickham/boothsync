@@ -11,6 +11,7 @@ import threading
 import uuid
 from pathlib import Path
 
+import numpy as np
 from pydantic import ValidationError
 
 from boothsync.media.ffmpeg import one_shot
@@ -91,6 +92,31 @@ def add(source: Path) -> dict:
         part.write_bytes(body)
         part.replace(dest)
     return {"id": image, "name": source.name, "width": size[0], "height": size[1]}
+
+
+_SEEN: dict[str, tuple[float, float, float, float]] = {}
+
+
+def seen_box(image: str) -> tuple[float, float, float, float]:
+    """(left, top, right, bottom) of what can be seen of the image, as shares of it: a full overlay is mostly
+    see-through. The whole of it when it can't be read, or nothing in it shows."""
+    whole = (0.0, 0.0, 1.0, 1.0)
+    if image in _SEEN:
+        return _SEEN[image]
+    path = path_of(image)
+    if not path.is_file():
+        return whole
+    done = one_shot(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-i", str(path), "-frames:v", "1",
+                     "-vf", "format=rgba,extractplanes=a", "-f", "rawvideo", "-pix_fmt", "gray", "-"])
+    head = path.read_bytes()[16:24]
+    w, h = int.from_bytes(head[:4], "big"), int.from_bytes(head[4:], "big")
+    if done.returncode != 0 or len(done.stdout) != w * h:
+        return whole
+    shows = np.frombuffer(done.stdout, dtype=np.uint8).reshape(h, w) > 12  # (fainter than a twentieth: a stray edge)
+    across, down = np.flatnonzero(shows.any(axis=0)), np.flatnonzero(shows.any(axis=1))
+    box = (across[0] / w, down[0] / h, (across[-1] + 1) / w, (down[-1] + 1) / h) if len(across) else whole
+    _SEEN[image] = tuple(float(v) for v in box)
+    return _SEEN[image]
 
 
 def _last() -> Path:

@@ -27,7 +27,7 @@ import { Note } from "../Note";
 import { Asked } from "../cuts/Ask";
 import { Refused, RowReset, rowsKey, Source, useLadderScope } from "../cuts/controls";
 import { LevelFacts } from "../cuts/levels";
-import { EachCamera, KeepSharp, StillCameras } from "./Cameras";
+import { EachCamera, KeepSharp, SHARP_TIP, StillCameras } from "./Cameras";
 import type { MotionCtx } from "./levels";
 import { AmountRow, NumberGroups, NumberRow, type NumbersProps } from "./Numbers";
 import { PresetTiles, SavePreset } from "./Presets";
@@ -38,6 +38,8 @@ const DROP_SNAP = 0.04; // a drop this close to a cut's start is on it (edit/eff
 const span = (x: { start: number; end: number }): EditRange => ({ start: x.start, end: x.end });
 const mid = (x: { start: number; end: number }) => (x.start + x.end) / 2;
 const inside = (t: number, x: EditRange) => t >= x.start - DROP_SNAP && t < x.end - EPS;
+/** What a shake zooms in to have room to sway, in % for each % of it (edit/effects.py: 2.2 x SHAKE_MAX). */
+const SHAKE_PCT = 0.066;
 /** The most settings of their own listed before "and 12 more". */
 const OWN_MAX = 5;
 
@@ -109,6 +111,8 @@ function Place({ c, level, places, write, writePreset, zooms, drop, source, rese
   const custom = !!cat.data && !mixed && !found[0];
   const shown = c.asker.shown<string | null>(ASK_ID, mixed ? null : (found[0]?.id ?? null));
   const on = numbers.some((n) => Object.values(n.zoom).some((z) => z > 0) || n.punch_pct > 0 || n.pulse_pct > 0 || n.shake > 0 || n.pan_pct > 0);
+  // the most any of it zooms at once: a camera Keep sharp holds to less is said
+  const asked = Math.max(...numbers.map((n) => Math.max(...Object.values(n.zoom)) + n.punch_pct + n.pulse_pct + n.shake * SHAKE_PCT));
   const sharp = fx.keep_sharp ?? true;
   const lost = c.view.motion?.not_carried ?? [];
 
@@ -146,6 +150,7 @@ function Place({ c, level, places, write, writePreset, zooms, drop, source, rese
   return (
     <Rows className="motion-numbers" first="Preset" storageKey={rowsKey("motion", level.kind === "set", scope)}>
       <Section title="Preset" value={cat.data && (mixed ? "Mixed" : (found[0]?.name ?? "Custom"))} reset={reset} hold={c.asker.pending?.id === ASK_ID}>
+        {sharp && on && <StillCameras cameras={c.view.motion?.cameras ?? []} asked={asked} only={camera} project={c.project ?? null} actions={a} disabled={c.disabled} />}
         {cat.data ? (
           <Asked id={ASK_ID} asker={c.asker}>
             <PresetTiles cat={cat} value={shown} onPick={pick} say={a.say} disabled={c.disabled} describedBy={c.describedBy} />
@@ -162,7 +167,6 @@ function Place({ c, level, places, write, writePreset, zooms, drop, source, rese
         )}
         {custom && <SavePreset cat={cat} setting={() => savedSetting(top, fx)} say={a.say} disabled={c.disabled} />}
         {source}
-        {sharp && on && <StillCameras cameras={c.view.motion?.cameras ?? []} only={camera} project={c.project ?? null} actions={a} disabled={c.disabled} />}
         {lost.map((x) => (
           <p key={x.effect} className="t-caption">{`${x.name} shows only in the saved MP4.`}</p>
         ))}
@@ -250,7 +254,7 @@ export function SetPlace({ c, defaults, noEdit }: { c: MotionCtx; defaults?: Sav
         last={
           <>
             {!clip && c.project && <EachCamera project={c.project} cameras={cameras} sharp={fx.keep_sharp ?? true} disabled={!!c.readOnly} say={a.say} />}
-            <Section title="Keep sharp" value={(fx.keep_sharp ?? true) ? "On" : "Off"} tip="Never zooms a camera past its own pixels">
+            <Section title="Keep sharp" value={(fx.keep_sharp ?? true) ? "On" : "Off"} tip={SHARP_TIP}>
               <KeepSharp on={fx.keep_sharp ?? true} actions={a} {...row} />
             </Section>
             {c.edit && <OwnSettings c={c} />}

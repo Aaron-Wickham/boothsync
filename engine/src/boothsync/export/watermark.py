@@ -3,7 +3,8 @@ in All settings.
 
 A place is kept as shares, so the mark covers the same part of the picture at every size: its center across and down the
 frame, and its width as a share of the frame's shorter side. Its percent (100: one of its pixels is one of the export's) is
-worked out from that. Each shape of frame has its own place; a new one starts from the last one set, in the same corner."""
+worked out from that. Each shape of frame has its own place; a new one starts from the last one set: what can be seen of the
+mark is in the same corner, and top right on an upright video, clear of what phone apps draw over it."""
 from __future__ import annotations
 
 import math
@@ -58,12 +59,61 @@ def _carried(p: WatermarkPlace, was: float, now: float, tall: float) -> Watermar
                           y=min(4, max(-3, along(p.y, h0, h1, p.size * tall / 2, size * tall / 2))), size=size)
 
 
+UPRIGHT_W = 0.3  # at most this much of an upright frame's width, to begin with
+PHONE = 0.6  # a frame narrower than this for its height fills a phone, with the app's own things on it
+PHONE_TOP, PHONE_SIDE, EDGE = 0.14, 0.06, 0.04  # the room left there at the top and the side, and at the edges of others
+
+
+def _first_upright(size: float, w: int, h: int) -> WatermarkPlace:
+    """Top right on an upright frame: apps have their buttons down the right side's lower half, and words along the bottom."""
+    size = min(max(size, 0.001), UPRIGHT_W)
+    top, side = (PHONE_TOP * h / w, PHONE_SIDE) if w / h < PHONE else (EDGE, EDGE)  # of the width, the shorter side
+    return WatermarkPlace(x=1 - side - size / 2, y=top * w / h, size=size)  # (its top edge: the caller knows how tall it is)
+
+
 def place_for(mark: Watermark, w: int, h: int) -> WatermarkPlace:
     own = mark.places.get(shape_of(w, h))
     if own is not None:
         return own
     was, p = list(mark.places.items())[-1]  # the one set last
-    return _carried(p, float(was), w / h, mark.height / mark.width)
+    return _first(mark, p, float(was), w, h)
+
+
+def _first(mark: Watermark, p: WatermarkPlace, was: float, w: int, h: int) -> WatermarkPlace:
+    """The place on a frame `w` x `h` that has none yet, by the one (`p`) on a frame `was` wide for its height. It goes by
+    the part of the image that shows."""
+    from boothsync.watermarks import seen_box
+
+    left, top, right, bottom = seen_box(mark.image)
+    wide, high, tall = right - left, bottom - top, mark.height / mark.width
+    off_x, off_y = (left + right) / 2 - 0.5, (top + bottom) / 2 - 0.5  # from the image's center to that part's
+    seen_tall = tall * high / wide
+
+    def shift(size: float, r: float) -> tuple[float, float]:  # the same in shares of a frame `r` wide for its height
+        return off_x * size / max(r, 1.0), off_y * size * tall * min(r, 1.0)
+
+    dx, dy = shift(p.size, was)
+    seen = WatermarkPlace.model_construct(x=p.x + dx, y=p.y + dy, size=p.size * wide)
+    if w < h and was >= 1 and seen.size < 0.95 * was:
+        at = _first_upright(seen.size, w, h)
+        at.y += at.size * seen_tall * w / h / 2
+    else:
+        at = _carried(seen, was, w / h, seen_tall)
+    size = min(8.0, max(0.001, at.size / wide))
+    dx, dy = shift(size, w / h)
+    return WatermarkPlace(x=min(4, max(-3, at.x - dx)), y=min(4, max(-3, at.y - dy)), size=size)
+
+
+def first_place_said(mark: Watermark | None, w: int, h: int) -> str:
+    """For a saved video's fingerprint: where it goes on a shape without a place of its own, when that isn't where videos
+    saved before went by the whole image have it."""
+    if mark is None or not mark.on or shape_of(w, h) in mark.places:
+        return ""
+    was, p = list(mark.places.items())[-1]
+    now, before = place_for(mark, w, h), _carried(p, float(was), w / h, mark.height / mark.width)
+    if max(abs(now.x - before.x), abs(now.y - before.y), abs(now.size - before.size)) < 0.002:
+        return ""
+    return f"@{now.x:.4f},{now.y:.4f},{now.size:.4f}"
 
 
 def _in_sight(at: int, size: int, side: int) -> int:

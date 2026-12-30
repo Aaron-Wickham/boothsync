@@ -29,6 +29,7 @@ import numpy as np
 
 from boothsync import trackfiles
 from boothsync.paths import app_dir
+from boothsync.tracklist import clean_name
 
 log = logging.getLogger(__name__)
 
@@ -276,7 +277,9 @@ def find_in_set(master: Path, folder: str | None = None, progress=None, set_feat
             continue
         score, other, off, k = coarse_score(sf, feats)
         if score >= COARSE_MIN and score - other >= COARSE_MARGIN and Path(p).is_file():
-            out.append({"path": p, "artist": e.get("artist"), "title": e.get("title"), "score": round(score, 3),
+            # (an index made before names were cleaned holds them as the upload had them)
+            artist, title = clean_name(e.get("artist"), e.get("title") or Path(p).stem)
+            out.append({"path": p, "artist": artist, "title": title, "score": round(score, 3),
                         "margin": round(score - other, 3), "at": round(off * STEP_S, 1), "speed": round(1 / k, 3)})
     out.sort(key=lambda r: -r["margin"])
     say(1.0, "Listened")

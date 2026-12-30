@@ -205,6 +205,51 @@ def test_hero_drops_open_on_the_dj_whatever_the_plan_favours_in_drops(plan):
     assert seen.count("b") / len(seen) >= 0.75, seen
 
 
+def _two_drops_a_song():
+    parts, drops, songs = [], [], []
+    for k in range(0, 1024, 256):
+        for j in (k, k + 128):
+            parts += [("build", j, j + 32), ("drop", j + 32, j + 128)]
+            drops.append(dict(beat=j + 32))
+        songs.append((k, k + 256))
+    return make(1024, parts=parts, drops=drops, songs=songs)
+
+
+def _openers(a, cams, **kw):
+    """Per song and seed: the cameras its two drops open on."""
+    tracks, recs = rig(a, cams)
+    out = []
+    for seed in range(1, 6):
+        got = [x.camera_id for x in gen(a, tracks, recs, EditSettings(**kw), seed).shots if x.cut == "drop"]
+        assert len(got) == 8
+        out += zip(got[::2], got[1::2])
+    return out
+
+
+@pytest.mark.parametrize("cams", [
+    [("a", "crowd", FULL), ("b", "dj_face", FULL), ("c", "wide", FULL)],
+    [("a", "booth", FULL), ("b", "dj_face", FULL), ("c", "wide", FULL)],  # the booth only stands in
+    [("a", "crowd", FULL), ("b", "booth", FULL), ("c", "wide", FULL)],  # ... as here
+], ids=["dj", "dj-and-booth", "booth"])
+def test_with_one_dj_camera_a_songs_second_drop_opens_on_it_too(cams):
+    for plan in ("club", "dj"):
+        got = [c for pair in _openers(_two_drops_a_song(), cams, plan=plan) for c in pair]
+        assert set(got) == {"b"}, (plan, got)
+
+
+def test_with_two_cameras_a_songs_second_drop_mostly_opens_on_the_dj():
+    # they only take turns, and a build cuts on every step: now and then the DJ is on just before the drop
+    cams = [("b", "decks", FULL), ("c", "wide", FULL)]
+    got = [second for plan in ("club", "dj") for _, second in _openers(_two_drops_a_song(), cams, plan=plan)]
+    assert got.count("b") / len(got) >= 0.7, got
+
+
+def test_two_dj_cameras_take_turns_opening_a_songs_drops():
+    cams = [("a", "decks", FULL), ("b", "dj_face", FULL), ("c", "wide", FULL)]
+    got = _openers(_two_drops_a_song(), cams, plan="club")
+    assert all(x != y for x, y in got) and sum({x, y} == {"a", "b"} for x, y in got) / len(got) >= 0.9, got
+
+
 def test_before_any_role_is_set_the_people_check_tells_the_plan_which_camera_is_the_djs():
     a = make(1600, parts=[("build", 0, 400), ("drop", 400, 1600)], drops=[dict(beat=400)])
     tracks, recs = rig(a, [("a", "other", FULL), ("b", "other", FULL), ("c", "other", FULL)])

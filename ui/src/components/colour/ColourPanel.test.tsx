@@ -54,6 +54,7 @@ beforeEach(() => {
   cuts = SHOTS;
   colour = { on: false, reference_id: "c1", cameras: [] };
   vi.spyOn(colourApi, "get").mockImplementation(async () => view);
+  vi.spyOn(colourApi, "flat").mockResolvedValue([]);
   vi.spyOn(api, "getExport").mockImplementation(async () => exportView());
   a.patchColour = vi.spyOn(api, "patchColour") as never;
   setGrade = vi.spyOn(colourApi, "setGrade").mockImplementation(async (_p, level, g0: Grade | null) => {
@@ -696,6 +697,14 @@ describe("the Color panel: looks", () => {
     expect(await screen.findByText("The file doesn't say, so this is a guess")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("radio", { name: "Log footage" }));
     await waitFor(() => expect(made).toHaveBeenCalledWith("p1", "f1", "log"));
+  });
+
+  it("says which camera loses detail in strong light, and shows it", async () => {
+    vi.spyOn(colourApi, "flat").mockResolvedValue([{ camera_id: "c2", color: "blue", t: 292 }]);
+    show();
+    expect(await screen.findByText("GOPRO 2 loses detail in strong blue light around 4:52.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    expect(playhead.get()).toBe(292);
   });
 
   it("a file gone from the project says so", async () => {

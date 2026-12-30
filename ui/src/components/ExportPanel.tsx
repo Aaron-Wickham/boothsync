@@ -244,7 +244,7 @@ function MusicLine({ view, music }: { view: ExportView; music: MusicEdges }) {
 /** The start and end presets (whole seconds from the music; the engine takes 0–600). */
 const ENDS_PRESETS = [0, 5, 10, 15, 30];
 
-/** One end as a row of presets; the value in use is always a choice, and one the limits rule out says why in its tooltip. */
+/** One end as a row of presets; the value in use is always a choice, and one the limits rule out has its reason under them. */
 function EndRow({ view, edge, patch }: { view: ExportView; edge: "start" | "end"; patch: ExportHook["patch"] }) {
   const id = useId();
   const eff = view.effective!;
@@ -270,15 +270,20 @@ function EndRow({ view, edge, patch }: { view: ExportView; edge: "start" | "end"
   });
   // the engine moved the value from the one asked for: say why (that one stays visible)
   const moved = view.settings[key] !== got ? (got < view.settings[key] ? why.more : why.less) : null;
+  const reasons = [...new Set([moved, ...options.filter((o) => o.disabled).map((o) => o.title)].filter((x): x is string => !!x))];
   return (
     <div className="group" role="group" aria-label={name}>
       <Row label={name} aligned>
-        <Segmented label={`${name}, seconds ${where}`} options={options} value={got} onChange={(v) => void patch({ [key]: v })} describedBy={moved ? id : undefined} />
+        <Segmented label={`${name}, seconds ${where}`} options={options} value={got} onChange={(v) => void patch({ [key]: v })} describedBy={reasons.length ? id : undefined} />
       </Row>
-      {moved && (
-        <p id={id} className="t-caption disabled-reason">
-          {moved}
-        </p>
+      {reasons.length > 0 && (
+        <div id={id}>
+          {reasons.map((r) => (
+            <p key={r} className="t-caption disabled-reason">
+              {r}
+            </p>
+          ))}
+        </div>
       )}
     </div>
   );

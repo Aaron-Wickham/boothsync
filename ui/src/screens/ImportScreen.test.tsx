@@ -895,6 +895,16 @@ describe("Import screen", () => {
       expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/sync");
     });
 
+    it("with every recording in time and nothing to look at, Next goes straight to Drops", async () => {
+      const p = set012();
+      a.getProject.mockResolvedValue({ ...p, sync: Object.fromEntries(Object.keys(p.sync).map((id) => [id, { ...sync("ok"), windows: [{ rec_t: 10, offset_s: 0, score: 0.9, inlier: true }] }])) } as typeof p);
+      renderScreen();
+      const btn = await screen.findByRole("button", { name: "Next: Drops" });
+      expect(btn).toBeEnabled();
+      await userEvent.click(btn);
+      expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/drops");
+    });
+
     it("Cmd+Enter continues when enabled", async () => {
       renderScreen();
       await screen.findByRole("region", { name: "Cam 2" });

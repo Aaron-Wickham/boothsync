@@ -21,6 +21,7 @@ Routes under /api/projects/{project_id}/colour:
 - GET  /export.cube            the grade as a colour file
 - POST /file                   {profile, path | null}: the maker's own .cube for a log curve (null: BoothSync's); {profile, replaced}: back to
                                   the one an earlier answer says it replaced, kept until the engine next starts
+- GET  /flat                   -> [{camera_id, color, t}]: the cameras whose strong coloured light comes out flat (boothsync.colour_flat)
 - GET  /cube/{rec_id}          -> the table the app draws the recording with (boothsync.grade.packed): its colour, match and
                                   look. ?of=preview (its proxy) or original (its own files); ?v= is its key (a camera's
                                   `live`), so it may be kept; ?before=true for its own colour alone
@@ -45,6 +46,7 @@ from boothsync.api import auto_colour, export as ex
 from boothsync.api.edit_service import EditService, SetColourOp
 from boothsync.api.services import ApiError, Services, find_recording, get_services
 from boothsync.camera_colour import camera_state, log_cameras, picture_at, profile_of
+from boothsync.colour_flat import flat_cameras
 from boothsync.colour_files import choose_file, own_names, use_again
 from boothsync.colour_match import apply as apply_match, decode_frame
 from boothsync.edit.footage import recording_spans
@@ -678,6 +680,12 @@ def looks_now(es: EditService, project_id: str, project: Project, folder: Path |
             lum = ex.colour_lumetri(project, set_shots(es, project_id) if shots is None else shots, c.a.music_span)
     folder = folder or es.svc.store.project_dir(project_id)
     return {rec.id: camera_look(project, folder, cam.id, rec, lum.get(cam.id)) for cam in project.cameras for rec in cam.recordings}
+
+
+@router.get("/flat")
+def get_flat(project_id: str, es: EditService = Depends(ex.get_edit_service), svc: Services = Depends(get_services)) -> list[dict]:
+    p = svc.load(project_id)
+    return flat_cameras(p, svc.store.project_dir(project_id), _parts(es, project_id), recording_spans(p), looks_now(es, project_id, p))
 
 
 def _shown(rec: Recording, look: Look) -> dict[str, str | None]:

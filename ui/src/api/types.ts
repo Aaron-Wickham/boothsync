@@ -1855,6 +1855,13 @@ export interface LiveTags {
   original: string | null;
 }
 
+export interface FlatColour {
+  camera_id: string;
+  color: string;
+  /** the first moment it does, on the set's timeline */
+  t: number;
+}
+
 export interface CameraColour {
   camera_id: string;
   /** what was picked; null = Auto */
@@ -1869,6 +1876,10 @@ export interface CameraColour {
   approximate: boolean;
   /** converted with the maker's own file */
   own_file: boolean;
+  /** converted with BoothSync's own maths, looked at on real clips */
+  tested?: boolean;
+  /** the user's file cuts off strong colored light that BoothSync's own conversion keeps */
+  file_clips?: boolean;
   /** the likely answer when a clip's file doesn't say how it was filmed, for the user to check; null = settled */
   ask?: ColorProfile | null;
   /** a log curve or wide colour its file names that this project doesn't use yet (added before BoothSync read it) */

@@ -87,6 +87,44 @@ def parse_line(line: str, place: int | None = None) -> Track | None:
     return Track(artist=None, title=s[:200], t=t)
 
 
+# what an upload adds to a song's name, and no mix is called
+_PROMO = (r"(?:(?:out\s+now|free\s+(?:download|dl)|buy\s*=\s*free(?:\s+(?:download|dl))?|premiere|exclusive|remapped|"
+          r"(?:full\s+)?preview|snippet|official\s+(?:audio|video|visuali[sz]er))(?:\s+(?:on|via|at|from)\s+[^\[\]()]+)?)")
+_LABEL = r"(?:records|recordings|music\s+group|label)"
+# in brackets at the end: "[FREE DL]", "(Out Now)", a label's name or number ("[Cold Plate Records]", "[CPR012]")
+_PROMO_TAG = re.compile(rf"\s*(?:\[\s*(?:{_PROMO}|[^\[\]]*\b{_LABEL}|(?-i:[A-Z]{{2,8}}-?\d{{2,4}}))\s*[!.*]*\s*\]|\(\s*{_PROMO}\s*[!.*]*\s*\))\s*$", re.I)
+# on its own at the end: after a bracket or a mark. After a plain word it can be the song's ("Get Out Now")
+_PROMO_END = re.compile(rf"(?:(?<=[\])])\s*|\s+[-–—|/*•~:]+\s*|\s*[|*•]+\s*){_PROMO}[\s!.*]*$", re.I)
+_PROMO_ONLY = re.compile(rf"{_PROMO}[\s!.*]*", re.I)
+_FREE_END = re.compile(r"\s+free\s+(?:download|dl)[\s!.*]*$", re.I)
+_MIX_WORD = re.compile(r"\b(?:(?:re)?mix(?:ed)?|edit|dub|version|live|rework|bootleg|vip|instrumental|acapella|remaster(?:ed)?|"
+                       r"original|extended|radio|club|intro|outro|interlude|reprise|part|pt|vol|flip|mashup)\b", re.I)
+_SEVERAL = re.compile(r"\s(?:&|x|vs\.?|feat\.?|ft\.?)\s|,\s", re.I)
+_IS_LABEL = re.compile(rf"\b{_LABEL}$", re.I)
+
+
+def clean_name(artist: str | None, title: str) -> tuple[str | None, str]:
+    """A track file's artist and title without what its upload added: words like "Out Now" and "[FREE DL]" at the
+    end, double spaces, and a label where the artist goes ("Cold Plate Records" / "Perry Nolan - Turn It Down").
+    What could be the song's own stays: a mix in brackets, and any other artist whose title has a dash in it."""
+    title = " ".join(title.split())
+    artist = " ".join(artist.split()) or None if artist else None
+    while True:
+        shorter = title
+        for ends in (_PROMO_TAG, _PROMO_END, _FREE_END):
+            shorter = ends.sub("", shorter).rstrip()
+        if shorter == title or not re.search(r"\w", shorter):
+            break
+        title = shorter
+    if artist:
+        head, tail = (*_SEP.split(title, maxsplit=1), "")[:2]
+        # a label by its name, or in capitals over a title that starts with several people's names
+        label = _IS_LABEL.search(artist) or (artist.isupper() and not head.isupper() and _SEVERAL.search(head))
+        if label and head and tail and not _MIX_WORD.search(re.sub(r"[\[(].*", "", tail)) and not _PROMO_ONLY.fullmatch(tail):
+            return head, tail
+    return artist, title
+
+
 def parse_text(text: str) -> list[Track]:
     if len(text) > MAX_TEXT:
         raise TracklistError("That list is too long. Paste one track per line.")

@@ -17,6 +17,8 @@ import { useHelpTour } from "../lib/help";
 import { baseName } from "../lib/mediaWarnings";
 import { nextStep, readiness, type NextStep } from "../lib/readiness";
 import { isAudioPath, soundRows } from "../lib/roomSound";
+import { failedSyncTargets } from "../lib/attention";
+import { placedByClock } from "../lib/reasons";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { Notice } from "../ui/Notice";
@@ -246,7 +248,13 @@ export default function ImportScreen() {
       {soundBusy ? "Adding…" : <><Icon name="add" />Add room sound</>}
     </button>
   );
-  const goSync = () => navigate(`/p/${project.id}/sync`);
+  // Sync is a check: with every recording matched by sound and nothing to look at, the way on is Drops (Sync stays in the steps)
+  const syncFailed = failedSyncTargets(jobs);
+  const syncSettled = soundRows(project).flatMap((c) => c.recordings).every((x) => {
+    const s = project.sync[x.id];
+    return !x.offline && !syncFailed.has(x.id) && (s?.status === "ok" || s?.status === "manual") && !(placedByClock(s) && (s.decision_rev ?? 0) === 0);
+  });
+  const goSync = () => navigate(`/p/${project.id}/${syncSettled ? "drops" : "sync"}`);
 
   function stripAction(s: NextStep) {
     switch (s.action) {
@@ -306,7 +314,7 @@ export default function ImportScreen() {
         {said}
       </p>
       {/* white once it can be pressed; while the set-folder list is open its Start import is */}
-      <NextStepButton name="Sync" primary={!planShown} disabled={!allIn} reason={step.action === "continue" ? step.reason : step.title} onClick={goSync} />
+      <NextStepButton name={allIn && syncSettled ? "Drops" : "Sync"} primary={!planShown} disabled={!allIn} reason={step.action === "continue" ? step.reason : step.title} onClick={goSync} />
       <PageHeader
         className="import-header"
         status={planShown ? "Check the list, then Start import" : allIn ? readyText : <LiveText of={(s) => nextStep(project, jobs, s.importMin).title} />}

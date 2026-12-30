@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from boothsync.media.as_filmed import HDR, browser_converts
-from boothsync.media.color import converter, lut_for, named_log_profile, own_cube_path, profile_named, wide_profile
+from boothsync.media.color import converter, lut_for, named_log_profile, own_cube_path, own_file_clips, profile_named, wide_profile
 from boothsync.media.log_curves import LOG_PROFILES
 from boothsync.project.models import Camera, ColorProfile, Project, Recording
 
@@ -151,7 +151,8 @@ def asked(rec: Recording) -> ColorProfile | None:
 def camera_state(cam: Camera) -> dict:
     """The camera's colour for the screens: `choice` what was picked (null: Auto), `profile` what it is
     treated as, `auto` what its file says, `found` a log curve its file names that isn't used yet,
-    `ask` the likely answer when nothing says how a clip was filmed, `stale` when its preview was made with other colour, `approximate` / `own_file` how it is converted."""
+    `ask` the likely answer when nothing says how a clip was filmed, `stale` when its preview was made with other colour, `approximate` / `own_file` how it is converted, `tested`
+    BoothSync's own conversion has been looked at on real clips, `file_clips` the user's file cuts off strong colours ours keeps."""
     recs = [r for r in cam.recordings if r.media]
     first = recs[0] if recs else None
     profile = profile_of(first) if first else "standard"
@@ -166,6 +167,8 @@ def camera_state(cam: Camera) -> dict:
         "name": log.name if log else None,
         "approximate": bool(log and log.approximate and not own),
         "own_file": own,
+        "tested": bool(log and log.tested and not own),
+        "file_clips": own and own_file_clips(profile),
         "found": found,
         "ask": next((a for a in (asked(r) for r in recs) if a), None),
         # its files away: nothing to make another from

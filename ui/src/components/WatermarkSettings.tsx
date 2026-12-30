@@ -77,6 +77,7 @@ function ImagePath({ image }: { image: Image }) {
 /** On and off. With none yet, on offers the one used last, or asks for an image. */
 export function WatermarkSwitch({ video, disabled }: { video: ExportVideo; disabled?: boolean }) {
   const image = useImage(video);
+  const id = useId();
   const mark = video.recipe?.watermark ?? null;
   const flip = () => {
     const was = mark ?? video.view?.last_watermark ?? null;
@@ -85,7 +86,10 @@ export function WatermarkSwitch({ video, disabled }: { video: ExportVideo; disab
   };
   return (
     <>
-      <Switch label="Watermark" title={TIP} checked={!!mark?.on} disabled={disabled || image.busy || !video.view} onChange={flip} />
+      <Switch label="Watermark" title={TIP} checked={!!mark?.on} disabled={disabled || image.busy || !video.view} describedBy={id} onChange={flip} />
+      <p id={id} className="t-caption">
+        {video.view?.for === "clip" ? "On every clip. The full set has its own." : "On the full set. Clips have their own."}
+      </p>
       {image.typing && <ImagePath image={image} />}
       {image.error && (
         <p className="field-error" role="alert">

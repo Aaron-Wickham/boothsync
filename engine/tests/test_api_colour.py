@@ -300,6 +300,23 @@ def test_the_makers_own_file_is_checked_copied_and_let_go(client, rig, tmp_path)
     assert next(p for p in v["profiles"] if p["id"] == "dlog_m")["own_file"] is None and _state(v, loud)["approximate"]
 
 
+def test_a_makers_file_that_cuts_off_strong_colours_says_so(client, rig, tmp_path):
+    pid, loud, _ = rig
+    base = f"/api/projects/{pid}/colour"
+    v = client.put(f"{base}/cameras/{loud}", json={"profile": "gp_log"}).json()
+    assert _state(v, loud)["tested"] and not _state(v, loud)["file_clips"]  # BoothSync's own
+
+    def use(fn):
+        write_cube(tmp_path / "maker.cube", fn, 17)
+        return _state(client.post(f"{base}/file", json={"profile": "gp_log", "path": str(tmp_path / "maker.cube")}).json(), loud)
+
+    hard = use(lambda x: np.clip(x.mean(axis=-1, keepdims=True) + (x - x.mean(axis=-1, keepdims=True)) * 6, 0, 1))
+    assert hard["own_file"] and hard["file_clips"] and not hard["tested"]
+    assert use(lambda x: x * 0.8 + 0.1)["file_clips"] is False
+    v = client.post(f"{base}/file", json={"profile": "gp_log", "path": None}).json()
+    assert not _state(v, loud)["file_clips"]
+
+
 def test_a_replaced_or_stopped_own_file_comes_back(client, rig, tmp_path):
     pid, loud, _ = rig
     base = f"/api/projects/{pid}/colour"

@@ -157,7 +157,8 @@ def test_every_tool_is_described_in_what_every_ai_app_takes():
             assert isinstance(s["type"], str)
 
 
-def test_no_tool_deletes_a_project_or_takes_footage_out():
+def test_no_tool_deletes_a_file():
+    """What they take out of a project, or off the list, stays on the disk (test_ai_control tries it)."""
     assert not [n for n in tools.TOOLS if any(w in n for w in ("delete", "remove", "forget", "erase"))]
 
 

@@ -5,11 +5,11 @@ from __future__ import annotations
 import pytest
 from test_edit_cadence import P, make
 
-from boothsync.edit.effects import PULSE, anchors_of, effects_hash, place_effects
+from boothsync.edit.effects import PULSE, _head, anchors_of, effects_hash, place_effects
 from boothsync.edit.models import Shot
 from boothsync.edit.people import Box, PeopleAnalysis
 from boothsync.export.common import centre_at, motion_of, video_item, zoom_at
-from boothsync.project.models import EffectSetting, EffectSettings
+from boothsync.project.models import EffectSetting, EffectSettings, MotionParams
 
 A = make(160, parts=[("build", 0, 64), ("drop", 64, 160)], drops=[dict(beat=64)])
 
@@ -59,7 +59,39 @@ def test_the_zoom_aims_at_where_the_dj_stands_and_the_window_stays_in_the_pictur
 def test_people_checks_give_the_dj_spot_per_recording():
     pa = PeopleAnalysis(rec_id="d-r", proxy_mtime_ns=1, samples=[[Box(x=0.6, w=0.2, h=0.5, conf=0.9, y=0.4),
                                                                   Box(x=0.2, w=0.05, h=0.1, conf=0.9, y=0.7)]] * 5)
-    assert anchors_of({"d-r": pa}) == {"d-r": (0.6, 0.4)}
+    assert anchors_of({"d-r": pa})["d-r"] == pytest.approx((0.6, 0.3))  # a little over their middle: the head stays in
+
+
+@pytest.mark.parametrize("box", [
+    Box(x=0.5, w=0.2, h=0.6, conf=0.9, y=0.31),  # at the top edge, the head not found
+    Box(x=0.5, w=0.2, h=0.6, conf=0.9, y=0.31, fx=0.52, fy=0.09),
+    Box(x=0.07, w=0.12, h=0.5, conf=0.9, y=0.5, fx=0.07, fy=0.3),  # at the left edge
+    Box(x=0.93, w=0.12, h=0.4, conf=0.9, y=0.8, fx=0.94, fy=0.68),  # low on the right
+    Box(x=0.5, w=0.3, h=0.8, conf=0.9, y=0.5, fx=0.5, fy=0.2),
+])
+def test_a_zoom_at_the_dj_never_cuts_off_his_head(box):
+    pa = PeopleAnalysis(rec_id="d-r", proxy_mtime_ns=1, samples=[[box]] * 5)
+    dj = anchors_of({"d-r": pa})
+    left, top, right, bottom = _head(box)
+    assert top <= box.y - box.h / 2 + 1e-9
+    fx = EffectSettings(motion=EffectSetting(on=True, params=MotionParams(zoom_pct=30, punch_pct=30, direction="in", aim="dj", pan_pct=0)))
+    keys = [k for s in place_effects(shots(), A, [], fx, dj=dj) if s.recording_id == "d-r" for e in motion(s) for k in e.keys or []]
+    assert max(k.scale for k in keys) > 1.25
+    for k in keys:
+        half = 0.5 / k.scale
+        assert k.x - half <= left + 1e-6 and k.x + half >= right - 1e-6
+        assert k.y - half <= top + 1e-6 and k.y + half >= bottom - 1e-6
+
+
+def test_a_dj_who_leans_and_steps_is_kept_in_too():
+    at = [Box(x=0.5 + d, w=0.2, h=0.6, conf=0.9, y=0.4 - d) for d in (0.0, 0.02, 0.05, 0.08)] * 10
+    x, y = anchors_of({"r": PeopleAnalysis(rec_id="r", proxy_mtime_ns=1, samples=[[b] for b in at])})["r"]
+    assert y == pytest.approx(2 * 0.02) and 0.5 <= x <= 0.58  # the highest he stands decides
+
+
+def test_a_box_kept_without_its_height_down_the_picture_aims_as_before():
+    pa = PeopleAnalysis(rec_id="r", proxy_mtime_ns=1, samples=[[Box(x=0.1, w=0.3, h=0.9, conf=0.9)]] * 3)
+    assert anchors_of({"r": pa}) == {"r": (0.1, 0.4)}
 
 
 def test_a_wide_pans_slowly_sideways_and_stays_in_the_picture():
@@ -163,6 +195,6 @@ def test_the_aim_is_at_whoever_the_user_said_the_dj_is():
     c = SimpleNamespace(project=project)
     with pytest.MonkeyPatch.context() as m:
         m.setattr(edit_service, "_people", lambda _c: {"pick-r": pa})
-        assert edit_service._anchors(c) == {"pick-r": (0.8, 0.5)}  # the largest, with nothing said
+        assert edit_service._anchors(c)["pick-r"] == pytest.approx((0.8, 0.2))  # the largest, with nothing said
         project.vertical_framing = {"c1": Framing(mode="follow", dj=[DjPick(rec_id="pick-r", t=2.0, x=0.2, y=0.4)])}
-        assert edit_service._anchors(c) == {"pick-r": (0.2, 0.4)}
+        assert edit_service._anchors(c)["pick-r"] == pytest.approx((0.2, 0.3))

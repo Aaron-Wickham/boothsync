@@ -20,12 +20,12 @@ export function filmedText(c: CameraColour): string {
   return "Filmed in normal color.";
 }
 
-/** The same in a word or two, for a camera's row: "GP-Log · approximate". `ask`: it needs an answer. */
+/** The same in a word or two, for a camera's row: "GP-Log · tested". `ask`: it needs an answer. */
 export function filmedValue(c: CameraColour): { say: string; ask: boolean } {
   if (c.ask) return { say: "Needs an answer", ask: true };
   if (c.found) return { say: "Color to add", ask: true };
   if (c.stale) return { say: "Preview to update", ask: true };
-  if (isLog(c)) return { say: `${c.name ?? "Log"} · ${c.own_file ? "your file" : c.approximate ? "approximate" : "exact"}`, ask: false };
+  if (isLog(c)) return { say: `${c.name ?? "Log"} · ${c.own_file ? "your file" : c.tested ? "tested" : c.approximate ? "approximate" : "exact"}`, ask: false };
   if (c.profile === "hdr_hlg" || c.profile === "hdr_pq") return { say: "HDR", ask: false };
   return { say: isWide(c.profile) ? "Wide color" : c.profile === "graded" ? "Graded" : "Normal", ask: false };
 }

@@ -4,7 +4,7 @@ import { PART_KINDS } from "../../api/types";
 import type { AnalysisData, EditRange, EditSettings, EditView, PartKind, Project, Shot, ShotPlan } from "../../api/types";
 import { beneathQuestion, reachReason, type Field } from "../../lib/cutsEdit";
 import { Looks } from "./Looks";
-import { ENERGIES, PLANS, autoBeats, equalPercent, kindDefault, kindOverrideIsCustom, planOf, plural, type Energy } from "../../lib/editPanel";
+import { ENERGIES, PLANS, equalPercent, isAboutRate, kindDefault, kindOverrideIsCustom, planOf, plural, type Energy } from "../../lib/editPanel";
 import { cutCount, effectiveMix, effectiveRate, kindName, kindPlural, overridesBeneath, rangeTargets, type Level } from "../../lib/ladder";
 import { kindWord, partSong } from "../../lib/songMap";
 import { ALL_LOCKED, shotsIn, type EditActions } from "../../lib/useEditActions";
@@ -187,12 +187,11 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
   );
 }
 
-/** A section type's row: "Drop  8 beats", "Build  16 to 2 beats"; the changed dot when it has its own setting. */
+/** A section type's row: "Drop  8 beats", "Verse  About 8 beats", "Build  16 to 2 beats"; the changed dot when it has its own setting. */
 function kindRow(k: PartKind, c: LevelCtx) {
   const r = effectiveRate({ kind: "kind", part: k }, c.settings, c.data);
-  // nothing sets it: what the app makes of it (a verse a little longer, a hook a little shorter)
-  const beats = r.from === "set" && k !== "build" ? autoBeats(k, c.settings.energy) : r.beats;
-  const value = beatsValue({ ...r, beats });
+  // nothing sets it: a verse's shots run a little longer than the rate and a hook's a little shorter, so it is "about"
+  const value = r.from === "set" && isAboutRate(k) ? `About ${beatsValue(r)}` : beatsValue(r);
   return { kind: k, name: kindWord(k), value, own: kindOverrideIsCustom(k, c.settings.energy, c.settings.kind_overrides[k], c.settings.ratios) };
 }
 

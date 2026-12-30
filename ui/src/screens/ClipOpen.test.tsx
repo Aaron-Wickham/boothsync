@@ -149,6 +149,7 @@ describe("one clip open", () => {
     }
     fireEvent.click(row("Watermark"));
     expect(p.getByRole("button", { name: "Watermark", expanded: true })).toBeInTheDocument();
+    expect(p.getByText("On every clip. The full set has its own.")).toBeInTheDocument();
     expect(p.getByRole("button", { name: "Framing", expanded: false })).toBeInTheDocument();
     expect(screen.getAllByRole("button", { expanded: true }).filter((b) => b.classList.contains("ui-sum-hit"))).toHaveLength(1);
   });
