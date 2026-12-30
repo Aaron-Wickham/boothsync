@@ -72,9 +72,9 @@ describe("Booth tokens", () => {
       "--accent": "#F2F2F0", "--accent-ink": "#070708", "--danger": "#FF6B6B", "--rec": "#FF3B30",
       "--st-ok": "#5FD38D", "--st-review": "#E9E46A", "--st-failed": "#FF6B6B", "--st-running": "var(--text)",
       "--wave-low": "#2F6BFF", "--wave-mid": "#FF9A3C", "--wave-high": "#F2F2F0",
-      "--r-sm": "6px", "--r-md": "11px", "--r-lg": "16px", "--r-pill": "999px",
+      "--r-sm": "6px", "--r-ctl": "8px", "--r-md": "11px", "--r-lg": "16px", "--r-pill": "999px",
       "--font-ui": '"Geist", system-ui, -apple-system, sans-serif',
-      "--fs-md": "14px", "--fs-sm": "13px", "--fs-xs": "12px", "--fs-lg": "16px", "--fs-xl": "22px",
+      "--fs-sm": "13px", "--fs-xs": "12px", "--fs-lg": "16px", "--fs-xl": "22px",
       "--ctl-h": "32px", "--btn-h-lg": "40px",
       "--z-menu": "30", "--z-popover": "40", "--z-dialog": "50", "--z-toast": "60",
       "--disabled-opacity": "0.6",
@@ -172,8 +172,11 @@ describe("Booth tokens", () => {
     for (const on of ["--bg", "--surface", "--surface-2", "--surface-3"]) expect(ratio(get("--control-edge"), get(on)), on).toBeGreaterThanOrEqual(3);
     const flat = (appCss + uiCss).replace(/\/\*[\s\S]*?\*\//g, "");
     const rule = (sel: string) => [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1].trim() === sel)?.[2] ?? "";
-    // an input and a switch are known by their shape, so they carry it
-    for (const sel of [".input", ".switch-track"]) expect(rule(sel), sel).toMatch(/var\(--control-edge\)/);
+    // a switch is known by its shape, so it carries it
+    expect(rule(".switch-track")).toMatch(/var\(--control-edge\)/);
+    // a field is a fill at rest, with words in it or beside it; its edge shows under the pointer and while typing
+    expect(rule(".input")).toMatch(/background: var\(--surface-3\)/);
+    expect(rule(".input:hover:not(:disabled), .tracklist-field:hover")).toMatch(/var\(--control-edge\)/);
     // everything else is known by its words or its picture: no edge at rest (DESIGN §8)
     for (const sel of [".btn", ".segmented", ".choice-tile", ".ui-tile", ".ladder-pill", ".panel"]) {
       expect(rule(sel), sel).not.toBe("");

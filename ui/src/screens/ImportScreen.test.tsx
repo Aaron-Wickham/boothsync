@@ -1351,8 +1351,8 @@ describe("Import screen", () => {
       expect(a.setColor).toHaveBeenLastCalledWith("p1", "r2", "standard");
     });
 
-    it("warning buttons are at least --hit-min tall", () => {
-      expect(appCss).toMatch(/\.warnings \.btn \{[^}]*height: var\(--hit-min\)/);
+    it("warning buttons are the small button's height", () => {
+      expect(appCss).toMatch(/\.warnings \.btn \{[^}]*height: var\(--ctl-h-sm\)/);
       expect(appCss).toMatch(/\.warnings li \{[^}]*align-items: center/);
     });
 

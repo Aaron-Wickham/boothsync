@@ -25,7 +25,7 @@
 .switch-item .t-caption { padding-right: calc(var(--switch-w) + var(--sp-2)); }
 /* buttons side by side, all one width; why one is off takes the line under them */
 .btn-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); width: 100%; }
-.btn-row > .btn { flex: 1 1 0; min-width: max-content; padding-inline: var(--sp-2); }
+.btn-row > .btn { flex: 1 1 0; min-width: max-content; }
 /* a menu beside them is one of them */
 .btn-row > .foot-menu { flex: 1 1 0; }
 .foot-menu > .btn { width: 100%; }
@@ -98,7 +98,7 @@
 /* "N things to look at" (the continuity check): one row per issue, its time then one short line; a row jumps the playhead */
 .issue-row {
   display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--sp-2); align-items: baseline; width: calc(100% + 2 * var(--sp-2));
-  margin-inline: calc(-1 * var(--sp-2)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--text);
+  margin-inline: calc(-1 * var(--sp-2)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-ctl); background: none; color: var(--text);
   font: var(--type-label); text-align: left; cursor: pointer;
 }
 .issue-row:hover { background: var(--surface-2); }
