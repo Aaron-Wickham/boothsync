@@ -2,6 +2,10 @@
 
 What changed for people using BoothSync, newest first. The same notes are on each [GitHub release](https://github.com/Aaron-Wickham/boothsync-releases/releases) and in the app under Help › What's New.
 
+## 1.0.86 (2026-12-30)
+
+- Fixed: when your cuts don't load, BoothSync says so once, with one Try again.
+
 ## 1.0.85 (2026-12-30)
 
 - Fixed: when re-cutting a clip fails, BoothSync says so once, and Try again always re-cuts the clip.

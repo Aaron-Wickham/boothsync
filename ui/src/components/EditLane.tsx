@@ -536,10 +536,9 @@ export default EditLane;
 
 // ---- head and states ----------------------------------------------------------------------------------
 
-/** Words in the lane itself when there is no edit to draw. */
-export function editLaneNote(view: EditView | null, error: ApiError | null): string | null {
-  if (!view) return error ? "Couldn't load your cuts." : null;
-  if (view.edit) return null;
+/** Words in the lane itself when there is no edit to draw. One that didn't load is said beside the head, or in the panel. */
+export function editLaneNote(view: EditView | null): string | null {
+  if (!view || view.edit) return null;
   if (view.warning?.code === "edit_unreadable") return "The saved cuts couldn't be read. Make cuts to start again.";
   if (view.status === "blocked") return "No cuts yet.";
   return "No cuts yet";
@@ -552,8 +551,8 @@ interface HeadProps {
   errorKind?: "load" | "change" | null;
   /** the failed change was a generate / re-cut / update (EditActions.genFail): "Couldn't generate the edit." */
   genFailed?: boolean;
-  /** the Cuts panel says that itself, with its own Try again: once is enough */
-  genShown?: boolean;
+  /** the open panel says what failed itself, with its own Try again: once is enough */
+  inPanel?: boolean;
   saving: boolean;
   /** Retry after a failed load or "Not saved": asks the engine for the edit again */
   onRetry: () => void;
@@ -568,7 +567,7 @@ interface HeadProps {
 }
 
 /** Head cell: how many cuts there are ("53 cuts"; "Cuts" before there are any), the ⋯. What the engine is doing is a dot; what went wrong is said beside the head, over the row. */
-export function EditLaneHead({ view, error, errorKind, genFailed, genShown, saving, onRetry, onRetryGenerate, menu, busy, blocked }: HeadProps) {
+export function EditLaneHead({ view, error, errorKind, genFailed, inPanel, saving, onRetry, onRetryGenerate, menu, busy, blocked }: HeadProps) {
   const edit = view?.edit ?? null;
   const checking = view ? Object.values(view.footage).some((s) => s === "running" || s === "pending") : false;
   const locked = edit ? edit.shots.filter((s) => s.locked).length : 0;
@@ -593,7 +592,7 @@ export function EditLaneHead({ view, error, errorKind, genFailed, genShown, savi
         !state && <span className="sr-only">No cuts yet.</span>
       )}
       {menu}
-      {error && !(genFailed && genShown && !loadFailed) && (
+      {error && !inPanel && (
         <span className="tl-head-msg save-state danger-text">
           {failWords}
           <button type="button" className="btn ghost inline-btn danger-text" onClick={retry}>

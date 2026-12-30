@@ -464,6 +464,21 @@ describe("review fixes", () => {
     expect(c.generateEdit.mock.calls[1][0]).toEqual({});
   });
 
+  it("cuts that don't load are said once: in the panel, or on the Cuts row while it is collapsed", async () => {
+    c.getEdit.mockRejectedValue(new ApiError(500, "boom"));
+    renderAt();
+    const p = await panel();
+    expect(await p.findByText("Couldn't load this clip's cuts.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+    expect(screen.queryByText(/Couldn't load your cuts/)).toBeNull();
+    fireEvent.click(document.querySelector<HTMLElement>(".ws-side-slot .ws-collapse")!);
+    const head = screen.getByTestId("edit-head");
+    await waitFor(() => expect(head).toHaveTextContent("Couldn't load your cuts. Try again"));
+    c.getEdit.mockResolvedValue(clipView());
+    fireEvent.click(within(head).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(head).not.toHaveTextContent("Couldn't load"));
+  });
+
   it("a failed Re-cut is said once: in the panel, not on the Cuts row too", async () => {
     c.getEdit.mockResolvedValue(clipView(SHOTS, { status: "stale" }));
     c.generateEdit.mockRejectedValueOnce(new ApiError(500, "boom"));
