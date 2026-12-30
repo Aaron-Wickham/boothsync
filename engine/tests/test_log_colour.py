@@ -387,6 +387,15 @@ def test_a_white_wall_in_room_light_decides_whatever_the_club_light_says():
     assert np.abs(fixed).max() < 1.5
 
 
+def test_a_cream_wall_counts_as_white_only_in_the_new_match():
+    lit = np.random.default_rng(4).uniform(0.65, 1.0, (90, 160, 1))
+    cream = lit * [0.86, 0.80, 0.66]
+    cream[60:] = [0.10, 0.09, 0.08]
+    assert room_lit(cream) is None  # a project matched before keeps what it has
+    assert room_lit(cream, warm=True) is not None
+    assert room_lit(_scene(1) * [0.2, 1.0, 0.3], warm=True) is None
+
+
 def _club(seed: int, n: int = 4000) -> np.ndarray:
     """Pixels of a dark room under two coloured lamps, some of them near white."""
     rng = np.random.default_rng(seed)
@@ -442,7 +451,7 @@ def test_looks_leave_black_and_white_alone_and_fade_with_strength(name):
 def test_a_project_matched_before_keeps_its_match_until_it_is_turned_on_again():
     old = ColourMatch.model_validate({"on": True, "reference_id": "c1"})
     assert old.version == 1 and "version" not in old.model_dump()
-    assert old.turned_on().version == 2 and old.turned_on().reference_id == "c1"
+    assert old.turned_on().version == 3 and old.turned_on().reference_id == "c1"
 
 
 def test_projects_from_before_read_and_save_the_same():

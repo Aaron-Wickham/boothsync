@@ -19,7 +19,7 @@ import numpy as np
 
 from boothsync.auto_grade import Moment
 from boothsync.camera_colour import picture_at
-from boothsync.colour_match import ROOM_LIT, edge_moments, moments, to_lab
+from boothsync.colour_match import edge_moments, moments, to_lab, white_wall
 from boothsync.grade import Look, converted, key, look_of, shown_look, values
 from boothsync.media.ffmpeg import one_shot, read_args
 from boothsync.project.models import Camera, Project
@@ -35,7 +35,6 @@ TOGETHER, TOGETHER_S = 8, 20.0  # moments two cameras share at least, when they 
 EVERY = 97  # one pixel in this many is kept
 BLACK, BLOWN, STROBE = 0.06, 0.35, 1.35
 NEAR = 0.4  # a face this much the size of the largest one is as near the camera: the others are the crowd behind
-WARM_WALL = (12.0, 0.45)  # a warm white: how far from it a wall's own shades are, and the least share of the picture in them
 _LUMA = np.array([0.2126, 0.7152, 0.0722])
 _guard = threading.Lock()
 
@@ -111,32 +110,9 @@ def _some(px: np.ndarray, n: int) -> np.ndarray:
     return px[np.linspace(0, len(px) - 1, min(len(px), n)).astype(int)] if len(px) else px
 
 
-def _warm_white(lab: np.ndarray, greys: np.ndarray, seen: np.ndarray) -> bool:
-    """Most of the lit picture is one warm near-white: a white wall in ordinary light, as a camera set too warm shows it.
-    (#014: 0.56 to 0.62 of the Pocket 3's picture, #013: 0.74 to 0.91; none of any camera's in club light.)"""
-    light, tint = lab[:, 0], lab[:, 1:]
-    bright = greys & (light > np.median(light[greys]))
-    if not bright.any():
-        return False
-    a, b = np.median(tint[bright], axis=0)
-    if b <= 0 or abs(a) > b / 2:  # pale pink, green or blue: a club light, not white
-        return False
-    shade = np.clip(light / np.median(light[bright]), 0, 1)[:, None]  # in the shade a colour is weaker too
-    far, share = WARM_WALL
-    return bool((np.hypot(*(tint - shade * [a, b])[seen].T) < far).mean() >= share)
-
-
 def grey_walls(raw: np.ndarray, normal: np.ndarray) -> np.ndarray:
     """The pixels of bright greys (a wall, a shirt) when the room is in ordinary light, none in club light."""
-    lab = to_lab(normal)
-    light, chroma = lab[:, 0], np.hypot(lab[:, 1], lab[:, 2])
-    seen = light > 20
-    greys = (chroma < 25) & (light > 40) & (light < 96)
-    if seen.sum() < 200 or greys.sum() < max(200, len(raw) // 12):
-        return raw[:0]
-    if (chroma[seen] < 12).mean() < ROOM_LIT and not _warm_white(lab, greys, seen):
-        return raw[:0]
-    return raw[greys & (light > np.median(light[greys]))]
+    return raw[white_wall(to_lab(normal), warm=True)]
 
 
 def seen_in(frames: np.ndarray, look: Look, faces: Faces = find_faces) -> Moment | None:

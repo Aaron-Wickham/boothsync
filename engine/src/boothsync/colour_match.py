@@ -10,7 +10,8 @@ the few neutral pixels goes only half way, and only brightness and contrast foll
 (`refine`). The Lumetri model (linear-light log2 gain per unit) was measured in Premiere Pro 2026.
 
 Version 2 (`fit_moments`) fits white balance, exposure and contrast together at 32 moments of the music, and is
-never further from the reference than no match at all. Projects matched by version 1 keep it until turned on again.
+never further from the reference than no match at all. Version 3 also takes a white wall a camera shows as cream
+(`_warm_white`). Projects matched by an earlier version keep it until turned on again.
 """
 from __future__ import annotations
 
@@ -47,6 +48,7 @@ REFINE_STOPS = 0.5  # how far the whole-picture reading may move the brightness 
 EDGE_MOMENTS = 6  # moments read before the music, and as many after it
 EDGE_S = 300.0  # and how far out
 ROOM_LIT = 0.25  # share of a picture that is close to grey: 0.26 to 0.66 in room light, under 0.15 in club light
+WARM_WALL = (12.0, 0.45)  # a warm white: how far from it a wall's own shades are, and the least share of the picture in them
 CLUB_WB = 0.5  # how much of the white balance read in club light to trust
 _LUMA = np.array([0.2126, 0.7152, 0.0722])
 
@@ -134,19 +136,41 @@ def frame_stats(frame: np.ndarray) -> tuple[np.ndarray, float] | None:
     return np.log2(lin.mean(axis=0) + 1e-6), float(np.log2(luma + 1e-6))
 
 
-def room_lit(frame: np.ndarray) -> tuple[np.ndarray, float] | None:
-    """`frame_stats` of the bright greys (a wall, a shirt) when the room is in ordinary light; None in club
-    light, where nothing says what white is."""
-    px = frame.reshape(-1, 3)
-    lab = to_lab(px)
+def _warm_white(lab: np.ndarray, greys: np.ndarray, seen: np.ndarray) -> bool:
+    """Most of the lit picture is one warm near-white: a white wall in ordinary light, as a camera set too warm shows it.
+    (#014: 0.56 to 0.62 of the Pocket 3's picture, #013: 0.74 to 0.91; none of any camera's in club light.)"""
+    light, tint = lab[:, 0], lab[:, 1:]
+    bright = greys & (light > np.median(light[greys]))
+    if not bright.any():
+        return False
+    a, b = np.median(tint[bright], axis=0)
+    if b <= 0 or abs(a) > b / 2:  # pale pink, green or blue: a club light, not white
+        return False
+    shade = np.clip(light / np.median(light[bright]), 0, 1)[:, None]  # in the shade a colour is weaker too
+    far, share = WARM_WALL
+    return bool((np.hypot(*(tint - shade * [a, b])[seen].T) < far).mean() >= share)
+
+
+def white_wall(lab: np.ndarray, warm: bool) -> np.ndarray:
+    """Which pixels are bright greys (a wall, a shirt): none in club light, where nothing says what white is.
+    `warm`: a wall the camera shows as cream counts too."""
     light, chroma = lab[:, 0], np.hypot(lab[:, 1], lab[:, 2])
     seen = light > 20
-    if seen.sum() < 200 or (chroma[seen] < 12).mean() < ROOM_LIT:
-        return None
     greys = (chroma < 25) & (light > 40) & (light < 96)
-    if greys.sum() < max(200, len(px) // 12):
+    if seen.sum() < 200 or greys.sum() < max(200, len(lab) // 12):
+        return np.zeros(len(lab), dtype=bool)
+    if (chroma[seen] < 12).mean() < ROOM_LIT and not (warm and _warm_white(lab, greys, seen)):
+        return np.zeros(len(lab), dtype=bool)
+    return greys & (light > np.median(light[greys]))
+
+
+def room_lit(frame: np.ndarray, warm: bool = False) -> tuple[np.ndarray, float] | None:
+    """`frame_stats` of the white wall when the room is in ordinary light; None in club light."""
+    px = frame.reshape(-1, 3)
+    wall = white_wall(to_lab(px), warm)
+    if not wall.any():
         return None
-    lin = to_linear(px[greys & (light > np.median(light[greys]))])
+    lin = to_linear(px[wall])
     return np.median(np.log2(lin + 1e-6), axis=0), float(np.median(np.log2(lin @ _LUMA + 1e-6)))
 
 
@@ -162,7 +186,7 @@ Frames = Callable[[Path, float], np.ndarray | None]
 
 
 def look_at(project: Project, cam: Camera, times: list[float], spans: dict[str, tuple[float, float]],
-            frames: Frames = decode_frame) -> Seen:
+            frames: Frames = decode_frame, warm: bool = False) -> Seen:
     def read(t: float) -> tuple[float, np.ndarray | None] | None:
         rec = _recording_at(project, cam, t, spans)
         if rec is None:
@@ -183,7 +207,7 @@ def look_at(project: Project, cam: Camera, times: list[float], spans: dict[str, 
         st = frame_stats(f)
         if st is not None:
             seen.samples.append(Sample(t, st[0], st[1]))
-        lit = room_lit(f)
+        lit = room_lit(f, warm)
         if lit is not None:
             seen.lit.append(Sample(t, lit[0], lit[1]))
     return seen
@@ -361,7 +385,7 @@ def match_cameras(project: Project, reference_id: str, span: tuple[float, float]
     times = sorted(moments(span, FIT_MOMENTS if version >= 2 else MOMENTS) + edges)
 
     def look(cam: Camera) -> Seen:
-        seen = look_at(project, cam, times, spans, frames)
+        seen = look_at(project, cam, times, spans, frames, warm=version >= 3)
         if version >= 2:  # room light before and after the music says what white is, and nothing else
             seen = Seen(seen.samples, seen.lit, {t: px for t, px in seen.pixels.items() if t not in edges}, seen.missed)
         return seen
