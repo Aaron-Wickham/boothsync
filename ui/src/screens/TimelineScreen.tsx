@@ -602,7 +602,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     ? {
         chips,
         onRetryMotion: motionFailed ? actions.retrySave : undefined,
-        head: <EditLaneHead view={editView} error={motionFailed ? null : edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} genShown={step === "cuts" && !clipOpen && !ws.layout.sideCollapsed} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Cuts row actions" /> : undefined} />,
+        head: <EditLaneHead view={editView} error={motionFailed ? null : edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} genShown={step === "cuts" && !clipOpen && !ws.layout.sideCollapsed && !checks.shown} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Cuts row actions" /> : undefined} />,
         lane: (
           <EditLane
             shots={shots}

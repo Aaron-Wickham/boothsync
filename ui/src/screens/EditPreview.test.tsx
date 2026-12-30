@@ -399,6 +399,19 @@ describe("EDIT lane states", () => {
     expect(head).not.toHaveTextContent("Couldn't make the cuts");
   });
 
+  it("a failed re-cut with the To check list in the panel's place is said on the row", async () => {
+    renderScreen();
+    await shotButtons();
+    fireEvent.click(await screen.findByRole("button", { name: /to check$/ }));
+    expect(await screen.findByRole("region", { name: "To check" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Edit controls" })).toBeNull();
+    a.generateEdit.mockRejectedValueOnce(new ApiError(500, "internal", "boom"));
+    const head = screen.getByTestId("edit-head");
+    fireEvent.click(within(head).getByRole("button", { name: "Cuts row actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Re-cut all" }));
+    await waitFor(() => expect(head).toHaveTextContent("Couldn't make the cuts. Try again"));
+  });
+
   it("master unset: no edit lane and no toggle", async () => {
     a.getProject.mockResolvedValue(set012({ master_audio: null }));
     renderScreen();
