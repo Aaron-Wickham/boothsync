@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { RESULT, HIDE_JOBS_CSS, bestClip, resultWindow, videoRate, resultArgs, posterArgs, waitForJob, unsavedOps, needColour, previewsLinked, previewLut, momentOf, stillArgs, roleLabel, stillAlt } = require("../scripts/capture-result.js");
+const { TILE, tileClips, tileMoments, blurOf, clearest, RESULT, HIDE_JOBS_CSS, bestClip, resultWindow, videoRate, resultArgs, posterArgs, waitForJob, unsavedOps, needColour, previewsLinked, previewLut, momentOf, stillArgs, roleLabel, stillAlt } = require("../scripts/capture-result.js");
 const { fullSize } = require("../scripts/site-variants.js");
 
 test("the best clip is the best ranked one that can be saved", () => {
@@ -114,4 +114,18 @@ test("the hidden job badge is still what the app calls it", () => {
 
 test("making the smaller copies again takes the full-size images, not the copies or the videos' posters", () => {
   assert.deepEqual(fullSize(["cuts.jpg", "cuts-1440.jpg", "cuts.webp", "cam-1.jpg", "cam-1-1440.jpg", "drop.jpg", "result.jpg", "set.json"]), ["cuts.jpg", "cam-1.jpg"]);
+});
+
+test("the row of clips: the best ranked that can be saved, each at a clear moment inside it", () => {
+  const clip = (id, rank, more = {}) => ({ id, rank, start: 0, end: 30, drop_t: 8, in_range: true, stale: false, ...more });
+  const row = tileClips([clip("f", 6), clip("b", 2), clip("late", 1, { stale: true }), clip("a", 1), clip("c", 3), clip("d", 4), clip("e", 5)]);
+  assert.deepEqual(row.map((c) => c.id), ["a", "b", "c", "d", "e"]);
+  assert.equal(row.length, TILE.count);
+  assert.deepEqual(tileMoments(clip("a", 1)), [10, 11, 9, 12, 8.4]);
+  assert.ok(tileMoments(clip("a", 1, { drop_t: 29 })).every((t) => t <= 29.5));
+  assert.equal(clearest([{ t: 1, bytes: 41409, blur: 5.37 }, { t: 2, bytes: 34713, blur: 4 }, { t: 3, bytes: 20000, blur: 4 }]).t, 2, "not the blurred one, nor the dark one");
+  assert.equal(clearest([{ t: 1, bytes: 38685, blur: 4.38 }, { t: 2, bytes: 36600, blur: 3.97 }]).t, 1, "the first that is clear enough");
+  assert.equal(clearest([]), null);
+  assert.equal(blurOf("frame:0 pts:0\nlavfi.blur=4.001889\n"), 4.001889);
+  assert.equal(blurOf(""), Infinity, "not measured: never picked over one that was");
 });

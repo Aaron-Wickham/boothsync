@@ -8,6 +8,6 @@ Fixes go into the newest version only, so check that you have it first.
 
 ## What to know about the app
 
-- BoothSync isn't signed with an Apple Developer ID yet. The checksum of each installer is on the [download page](https://aaron-wickham.github.io/boothsync-releases/).
+- BoothSync isn't signed with an Apple Developer ID yet. The SHA-256 checksum of each installer is at the end of its [release notes](https://github.com/Aaron-Wickham/boothsync-releases/releases).
 - Its engine listens on this Mac only (`127.0.0.1`) and asks for a key made at each launch. That keeps websites out. It is not meant to keep out other programs running as the same user.
 - What it sends and downloads is listed in the [user guide](docs/USER-GUIDE.md#what-goes-online).
