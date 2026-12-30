@@ -66,7 +66,7 @@ def test_the_colour_and_the_match_are_one_change(client, rig, tmp_path):
     assert not client.put(f"{base}/cameras/{loud}", json={"profile": None, "match": True}).json()["match"]["on"]
     _here(svc, pid, tmp_path)
     assert client.put(f"{base}/cameras/{loud}", json={"profile": None, "match": True}).json()["match"]["on"]
-    assert svc.load(pid).colour_match.version == 2
+    assert svc.load(pid).colour_match.version == 3
     assert client.put(f"{base}/cameras/{loud}", json={"profile": None, "match": 1}).status_code == 400
 
 
@@ -79,7 +79,7 @@ def test_a_match_from_before_changes_only_when_turned_on_again(client, rig):
     assert svc.load(pid).colour_match.version == 1
     client.patch(route, json={"on": False})
     client.patch(route, json={"on": True})
-    assert svc.load(pid).colour_match.version == 2
+    assert svc.load(pid).colour_match.version == 3
 
 
 def test_new_colour_keeps_what_was_found_in_the_picture(client, rig, monkeypatch):

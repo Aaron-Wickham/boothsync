@@ -253,7 +253,7 @@ def colour_reference(project: Project, shots) -> str | None:
 
 
 def _match_version(project: Project) -> int:
-    return project.colour_match.version if project.colour_match.on else 2  # off: what turning it on would do
+    return project.colour_match.version if project.colour_match.on else 3  # off: what turning it on would do
 
 
 def _match_key(project: Project, ref: str, span: tuple[float, float]) -> str:

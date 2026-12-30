@@ -819,13 +819,13 @@ class ColourMatch(BaseModel):
     reference_id: str | None = None
     # how far each camera moves towards the reference (%); left out at 100, so older exports still read as done
     strength: int = Field(default=100, ge=0, le=100, exclude_if=lambda v: v == 100)
-    # how the match is worked out (colour_match.match_one): a project matched before 2 keeps 1, and its export,
-    # until the match is turned on again
-    version: Literal[1, 2] = Field(default=1, exclude_if=lambda v: v == 1)
+    # how the match is worked out (colour_match.match_one): a project matched before 3 keeps its own, and its
+    # export, until the match is turned on again
+    version: Literal[1, 2, 3] = Field(default=1, exclude_if=lambda v: v == 1)
 
     def turned_on(self) -> ColourMatch:
         """This match, on, worked out the way it is now."""
-        return self.model_copy(update={"on": True, "version": 2})
+        return self.model_copy(update={"on": True, "version": 3})
 
 
 class ColourLook(BaseModel):
