@@ -57,6 +57,30 @@ def test_walls_need_ordinary_light():
     assert len(cs.grey_walls(red, red)) == 0
 
 
+def _room(wall, rest=(0.10, 0.09, 0.08), share=0.6, n=6000):
+    """A picture with a wall of one colour over a part of it, from its shaded side to its lit one."""
+    lit = np.random.default_rng(3).uniform(0.65, 1.0, (n, 1))
+    return np.where((np.arange(n) < n * share)[:, None], lit * np.array(wall), np.array(rest))
+
+
+def test_a_white_wall_a_camera_shows_as_cream_is_still_a_wall():
+    cream = _room((0.86, 0.80, 0.66))  # the Pocket 3 on #014: too warm to be called grey, and the same all over
+    assert (np.hypot(*cs.to_lab(cream)[: 3600, 1:].T) > 12).mean() > 0.7
+    assert len(cs.grey_walls(cream, cream)) > 1000
+
+
+@pytest.mark.parametrize("light", [(0.86, 0.69, 0.80), (0.69, 0.86, 0.74), (0.66, 0.76, 0.88)])
+def test_a_wall_in_pale_club_light_is_not_white(light):
+    pale = _room(light)
+    assert np.hypot(*cs.to_lab(np.array([light]))[0, 1:]) < 25  # as near grey as a warm wall may be
+    assert len(cs.grey_walls(pale, pale)) == 0
+
+
+def test_a_little_cream_among_other_colours_says_nothing():
+    some = _room((0.86, 0.80, 0.66), rest=(0.2, 0.25, 0.8), share=0.2)
+    assert len(cs.grey_walls(some, some)) == 0
+
+
 def test_what_is_kept_comes_back_the_same(tmp_path):
     rng = np.random.default_rng(2)
     seen = {1.5: Moment(rng.random((9, 3)), np.zeros((0, 3)), rng.random((4, 3))), 7.25: Moment(rng.random((3, 3)), rng.random((2, 3)), np.zeros((0, 3)))}
