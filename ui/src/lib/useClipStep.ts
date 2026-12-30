@@ -4,6 +4,7 @@
  * Length buttons' moves (one `set_span` each, one undo step) and Re-cut this clip.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ApiError } from "../api/client";
 import type { AnalysisData, Clip } from "../api/types";
 import { barsBetween, gridTimes, lengthChoices, moveHandle, stopNote, type ClipEdge, type ClipSpanTimes, type Stopped } from "./clipHandles";
 import type { ClipsHook } from "./useClips";
@@ -41,8 +42,10 @@ export interface ClipStep {
   recutting: boolean;
   /** "A Reel is 60 s at most" after a handle stopped at a limit, or the engine's reason for refusing a new span */
   stop: string | null;
-  /** making its first edit or Re-cut this clip failed (cleared by the next try); the engine's words come from the edit's error */
+  /** making its first edit or Re-cut this clip failed (cleared by the next try) */
   failed: "copy" | "recut" | null;
+  /** that failure's error while it is still the edit's latest; null once something else failed or the edit was read again */
+  failError: ApiError | null;
   /** Try again after `failed`: the copy or the re-cut once more */
   retry: () => void;
   /** a span from a handle drag or a key: the stop note, then one `set_span` when it moved */
@@ -76,6 +79,11 @@ export function useClipStep({ clipId, clips, edit, data, blocked, speak, onOpen 
   const [working, setWorking] = useState<Record<string, "copy" | "recut" | undefined>>({});
   const [failures, setFailures] = useState<Record<string, "copy" | "recut" | undefined>>({});
   const failed = (clipId && failures[clipId]) || null;
+  // the error the edit had when this clip's copy or re-cut failed: a later one is another change's
+  const own = useRef<{ clip: string; error: ApiError | null } | null>(null);
+  if (!failed || !clipId) own.current = null;
+  else if (own.current?.clip !== clipId) own.current = { clip: clipId, error: edit.error };
+  const failError = own.current?.error && own.current.error === edit.error ? edit.error : null;
   useEffect(() => {
     setStop(null);
     // a failed re-cut is old news when its clip opens again; a clip still without its first cuts keeps its Try again
@@ -180,5 +188,5 @@ export function useClipStep({ clipId, clips, edit, data, blocked, speak, onOpen 
   const doing = clipId ? working[clipId] : undefined;
   const making = doing === "copy";
   const recutting = doing === "recut";
-  return { clip, span, bars, lengths, beats, downbeats, drops, dropT, making, recutting, stop, failed, retry, setSpan, move, recut };
+  return { clip, span, bars, lengths, beats, downbeats, drops, dropT, making, recutting, stop, failed, failError, retry, setSpan, move, recut };
 }

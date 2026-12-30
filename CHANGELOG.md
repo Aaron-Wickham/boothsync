@@ -2,6 +2,10 @@
 
 What changed for people using BoothSync, newest first. The same notes are on each [GitHub release](https://github.com/Aaron-Wickham/boothsync-releases/releases) and in the app under Help › What's New.
 
+## 1.0.85 (2026-12-30)
+
+- Fixed: when re-cutting a clip fails, BoothSync says so once, and Try again always re-cuts the clip.
+
 ## 1.0.84 (2026-12-30)
 
 - Auto grade now corrects a camera that films a white wall too warm, so its picture is closer to the others when the room lights are on.
