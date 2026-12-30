@@ -5,14 +5,13 @@ import { createAuditionPlayer, type AuditionSpec } from "../lib/audition";
 import { LiveColourContext } from "../lib/liveColour";
 import { playsOriginal } from "../lib/originalPlayer";
 import { findRoom, soundKey } from "../lib/roomSound";
-import { isTyping } from "../lib/shortcuts";
+import { usePlayKey } from "../lib/playKey";
 import { PLAY_FROM, playFromT, recordingAt, sharedSpan, type PlayFrom } from "../lib/syncAll";
 import { toRecording } from "../lib/syncMap";
 import { auditionRanges, cameraCheck, frameS as frameOf } from "../lib/syncReview";
 import { CHECK_S } from "../lib/useSyncView";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
-import { topLayerOpen } from "../ui/layers";
 import { Panel } from "../ui/Panel";
 import { Segmented } from "../ui/Segmented";
 import ProxyFrame from "./ProxyFrame";
@@ -98,20 +97,7 @@ export default function SyncAll({ project, groups, attention, away, headingRef, 
     setPlaying((p) => !p);
   }, [canPlay, playing, player]);
 
-  // Space plays, from the page or the list (a focused button keeps its own Space)
-  const live = useRef(toggle);
-  live.current = toggle;
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code !== "Space" || e.metaKey || e.ctrlKey || e.altKey || topLayerOpen() || isTyping(e.target)) return;
-      const t = e.target;
-      if (t instanceof Element && t !== document.body && t !== document.documentElement && (t.closest("button, summary, [role='radio']") || !t.closest(".sync-table, .sync-all"))) return;
-      e.preventDefault();
-      live.current();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  usePlayKey(canPlay ? toggle : null);
 
   const now = useRef<() => number | null>(() => null);
   now.current = () => {
@@ -158,7 +144,7 @@ export default function SyncAll({ project, groups, attention, away, headingRef, 
             </div>
           </div>
           <div className="row wrap sync-check">
-            <Button size="lg" className="sync-listen" data-space="audition" aria-pressed={playing} title="Space" disabled={!canPlay} onClick={toggle}>
+            <Button size="lg" className="sync-listen" aria-pressed={playing} title="Space" disabled={!canPlay} onClick={toggle}>
               <Icon name={playing ? "stop" : "play"} /> {playing ? "Stop" : "Play to check"}
             </Button>
             {error ? (
@@ -172,7 +158,7 @@ export default function SyncAll({ project, groups, attention, away, headingRef, 
               <span className="muted" aria-hidden="true">
                 Play from
               </span>
-              <Segmented label="Play from" options={PLAY_FROM} value={from} onChange={setFrom} dataSpace="audition" />
+              <Segmented label="Play from" options={PLAY_FROM} value={from} onChange={setFrom} />
             </span>
           </div>
         </div>

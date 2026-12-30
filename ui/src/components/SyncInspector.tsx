@@ -202,7 +202,6 @@ export default function SyncInspector(props: Props) {
     <Button
       size="lg"
       className="sync-listen"
-      data-space="audition"
       aria-pressed={playing}
       title={isRoom ? "The music and the room together (Space)" : toolsOpen ? "Music in your left ear, camera in your right (Space)" : "Space"}
       disabled={!canAudition}
@@ -232,10 +231,10 @@ export default function SyncInspector(props: Props) {
       </div>
       <div className="sync-moves">
         {playButton}
-        <Button size="lg" data-space="audition" title={`Moves the ${stepWords} later (${isRoom ? "⇧⌥→" : "⌥→"})`} disabled={!canNudge} onClick={() => shift(step)}>
+        <Button size="lg" title={`Moves the ${stepWords} later (${isRoom ? "⇧⌥→" : "⌥→"})`} disabled={!canNudge} onClick={() => shift(step)}>
           {thing} is early
         </Button>
-        <Button size="lg" data-space="audition" title={`Moves the ${stepWords} earlier (${isRoom ? "⇧⌥←" : "⌥←"})`} disabled={!canNudge} onClick={() => shift(-step)}>
+        <Button size="lg" title={`Moves the ${stepWords} earlier (${isRoom ? "⇧⌥←" : "⌥←"})`} disabled={!canNudge} onClick={() => shift(-step)}>
           {thing} is late
         </Button>
       </div>

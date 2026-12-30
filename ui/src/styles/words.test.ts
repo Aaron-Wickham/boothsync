@@ -15,7 +15,7 @@ const BRITISH =
   /(?<![\w\-/.#$`])(?:re-)?(?:colour(?:s|ed|ing|less)?|analys(?:e[ds]?|ing)|cancell(?:ed|ing)|licences?|gr[e]y(?:s|ed)?|centre[sd]?|(?:max|min)imis\w+|stabilis\w+|towards|favourites?|neighbours?|labell\w+|recognis\w+|organis\w+|normalis\w+|synchronis\w+)(?![\w\-/=([`]|\.\w)/i;
 
 /** Names and values, never read: class names, ids, imports and what a value is compared with. */
-const SILENT = /^(className|id|key|htmlFor|d|dataSpace|type|name|href|src|rel)$/;
+const SILENT = /^(className|id|key|htmlFor|d|type|name|href|src|rel)$/;
 
 type Node = { type: string; start: number; [key: string]: unknown };
 const isNode = (x: unknown): x is Node => typeof (x as Node | null)?.type === "string";

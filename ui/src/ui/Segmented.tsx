@@ -22,7 +22,6 @@ export function Segmented<T extends string | number | boolean | null>({
   disabled,
   describedBy,
   size = "md",
-  dataSpace,
   inherited,
 }: {
   label: string;
@@ -32,7 +31,6 @@ export function Segmented<T extends string | number | boolean | null>({
   disabled?: boolean;
   describedBy?: string;
   size?: "sm" | "md";
-  dataSpace?: string;
   /**
    * The value shown is not this row's own choice: it follows a level above (a section following the whole set, a
    * camera following its mount). It is marked quietly, an underline with no fill, so only a value chosen here is
@@ -71,7 +69,6 @@ export function Segmented<T extends string | number | boolean | null>({
           tabIndex={(none ? i === firstOn : o.value === value) ? 0 : -1}
           title={o.title}
           aria-keyshortcuts={o.keyShortcuts}
-          data-space={dataSpace}
           disabled={disabled || o.disabled}
           // the one already chosen has nothing to change, unless it only follows the level above
           onClick={() => (o.value !== value || inherited) && onChange(o.value)}

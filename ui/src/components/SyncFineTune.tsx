@@ -59,9 +59,9 @@ export default function SyncFineTune(p: Props) {
         )}
       </div>
       <div className="row sub-row">
-        <Segmented<WaveMode> label="Show" dataSpace="audition" options={MODE_OPTIONS} value={p.mode} onChange={p.onMode} />
-        <Segmented<Zoom> label="Span" dataSpace="audition" options={ZOOM_OPTIONS} value={p.zoom} onChange={p.onZoom} />
-        <button type="button" className="btn ghost" data-space="audition" aria-pressed={p.loop} onClick={p.onLoop}>
+        <Segmented<WaveMode> label="Show" options={MODE_OPTIONS} value={p.mode} onChange={p.onMode} />
+        <Segmented<Zoom> label="Span" options={ZOOM_OPTIONS} value={p.zoom} onChange={p.onZoom} />
+        <button type="button" className="btn ghost" aria-pressed={p.loop} onClick={p.onLoop}>
           <Icon name="loop" /> Loop
         </button>
       </div>

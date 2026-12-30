@@ -28,6 +28,9 @@ a.btn, .brand { text-decoration: none; }
 /* the ring follows its element's corners; one with none of its own gets the small radius, so no ring is ever square */
 :where(:focus-visible) { border-radius: var(--r-sm); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* the ring is for moving with the keys (lib/focusRing.ts): a click never leaves one, also not after a shortcut is pressed.
+   !important, so no control's own ring has to know */
+:root:not([data-keys]) :focus-visible, :root:not([data-keys]) :focus-visible::before, :root:not([data-keys]) :focus-visible::after { outline: none !important; }
 .mono, .t-data { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .muted { color: var(--text-muted); }
 

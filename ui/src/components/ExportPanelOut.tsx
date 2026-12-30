@@ -4,7 +4,7 @@
  * progress (with Cancel) and file (Play, Show in Finder).
  */
 import "../styles/export-extras.css";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { api } from "../api/client";
 import type { GradedInfo } from "../api/types";
 import { peakLowerDb, warningLine, type SavedFile } from "../lib/exportExtras";
@@ -12,6 +12,7 @@ import { jobErrorReason } from "../lib/errors";
 import { fileName } from "../lib/exportPanel";
 import { fileSize, saveTime } from "../lib/exportVideo";
 import { useJobMinutes } from "../lib/jobs";
+import { usePlayKey } from "../lib/playKey";
 import type { RenderState } from "../lib/useRenders";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -110,6 +111,8 @@ export function RenderDone({ projectId, path, what = "video", primary, onReveal 
   const open = playing === path;
   const playable = what === "video" && !path.toLowerCase().endsWith(".mov"); // the app's player can't read ProRes
   const [lost, setLost] = useState(false); // it wouldn't play
+  const video = useRef<HTMLVideoElement>(null);
+  usePlayKey(open && !lost ? () => void (video.current?.paused ? video.current.play().catch(() => setLost(true)) : video.current?.pause()) : null);
   return (
     <>
       <p className="done-line render-file" role="status">
@@ -134,7 +137,7 @@ export function RenderDone({ projectId, path, what = "video", primary, onReveal 
           Show in Finder
         </Button>
       </div>
-      {open && !lost && <video className="render-player" src={api.renderUrl(projectId, path)} controls autoPlay playsInline aria-label={`Saved ${fileName(path)}`} onError={() => setLost(true)} />}
+      {open && !lost && <video ref={video} className="render-player" src={api.renderUrl(projectId, path)} controls autoPlay playsInline aria-label={`Saved ${fileName(path)}`} onError={() => setLost(true)} />}
       {open && lost && (
         <Notice tone="error" role="alert" action={{ label: "Try again", onClick: () => setLost(false) }}>
           Couldn't play it here.
