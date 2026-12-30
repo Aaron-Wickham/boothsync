@@ -33,8 +33,8 @@ export const STEP_TOURS: Record<TourStepName, { name: string; steps: TourStep[] 
     name: "Export",
     steps: [
       { target: ".export-tour-mark", title: "Start and end", body: "Drag the handles, or pick a length." },
-      { target: ".export-room", title: "Room sound", body: "The camera mic before and after the music. Hear it plays it." },
-      { target: ".export-go", title: "Save as MP4", body: "Your finished video, ready to upload." },
+      { target: ".export-panel .ui-rows", title: "Every setting", body: "Each line says what it is set to. Click one to change it." },
+      { target: ".export-go", title: "Save MP4", body: "Your finished video, ready to upload." },
     ],
   },
   clips: { name: "Clips", steps: CLIPS_TOUR },

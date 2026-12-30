@@ -2,7 +2,7 @@
 
 BoothSync turns a DJ set filmed on several cameras into one finished video, plus vertical clips. You work through eight steps, left to right along the top of the window: **Import, Sync, Drops, Cuts, Motion, Color, Export, Clips**. The **Next** button at the top right takes you on.
 
-Most of the work is done for you. The shortest route is: add your files, check the sync, answer the drops, press **Save as MP4**.
+Most of the work is done for you. The shortest route is: add your files, check the sync, answer the drops, press **Save MP4**.
 
 ## Before you start
 
@@ -119,26 +119,26 @@ What it sets are ordinary settings, so you can change any of them by hand. To gr
 
 ## 7. Export
 
-Pick where the video is going, such as **YouTube 4K**, and press **Save as MP4**. That is all most sets need.
+Pick where the video is going, such as **YouTube 4K**, and press **Save MP4**. That is all most sets need.
 
-Settings worth knowing, in the panel above the button:
+Every line in the panel says what it is set to. Click one to change it:
 
 | Setting | What it does |
 |---|---|
 | Start and end | How much of the room to keep before and after the music |
-| Room sound | Which microphone you hear before and after the music |
-| Crowd under the music | Keeps a little of the room under the whole set. Off by default |
+| Sound | Which microphone you hear before and after the music, and how much of the crowd stays under the whole set. The crowd is off by default |
 | Fades | How the start and end fade. Play each one to check |
 | Loudness | Off keeps your music's own level. YouTube sets it for YouTube |
-| YouTube chapters, YouTube description | Text ready to copy |
+| YouTube text | The chapters and the description, ready to copy |
 | Poster | Saves the picture at the playhead as a thumbnail |
-| Preset | Sets the size, quality and format for where the video is going. ProRes is for more editing, and takes a lot of space |
-| Shape | The full set as filmed, or 9:16, 4:5 or 1:1. The cuts stay the same |
-| Sound only | Saves a WAV, M4A or MP3 of the same mix. Works without a camera |
+| Video | The shape, and where the video is going. **YouTube Shorts**, **Instagram Reels** and **TikTok** turn it upright. ProRes is for more editing, and takes a lot of space |
+| Watermark | Your logo on the picture. Off by default |
+| File | The name, the folder, and the sound on its own as a WAV, M4A or MP3 |
+| Editor's files | The frame rate of the file for your editor, and what goes with it |
 
 **All settings** opens every setting beside a real frame of your video: format, size, frame rate, bitrate or file size, sound and more. Save what you made as your own preset. **Test 10 seconds** saves a short piece from the moment on screen, so you can judge the quality before you save the whole set.
 
-**Watermark** is in there too. Add an image, then drag it on the picture, drag a corner to size it, or type its size, place and opacity. A 1080p overlay on a 4K video fills the picture at 200%.
+**Size and place** under Watermark opens the same window. Add an image, then drag it on the picture, drag a corner to size it, or type its size, place and opacity. A 1080p overlay on a 4K video fills the picture at 200%.
 
 **Another shape.** When you save the full set as 9:16, 4:5 or 1:1, open **Check framing** to see what each camera shows in every song. Let it follow the DJ, or choose **Fixed** and drag it. **Fit** keeps the whole picture, with black around it. Clips use the same framing.
 
@@ -150,9 +150,9 @@ A graded 4K video of a 43-minute set takes about 20 minutes to save on an M5 Mac
 
 Keep the drives with your recordings connected while a video is being saved. If one goes away, the save stops and says which file is missing.
 
-To keep editing somewhere else, use **Export to Premiere** or **Resolve / Final Cut**. Keep your original files where they are, because the editor plays from them.
+To keep editing somewhere else, open **More** and choose **Export to Premiere** or **Resolve / Final Cut**. Keep your original files where they are, because the editor plays from them.
 
-Your color goes along as color files beside the export, one for each color your clips have. To skip adding them, turn on **Graded clips** in Extras: BoothSync makes ProRes copies with the color done, and the project opens on those. They take a lot of space, so the panel says how much first.
+Your color goes along as color files beside the export, one for each color your clips have. To skip adding them, turn on **Graded clips** in Editor's files: BoothSync makes ProRes copies with the color done, and the project opens on those. They take a lot of space, so the panel says how much first.
 
 Areas, and color that changes over a cut, can't go in a color file. Your editor gets them only with **Graded clips** on.
 

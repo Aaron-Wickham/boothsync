@@ -258,6 +258,14 @@
 .ui-sum-glyph { display: inline-flex; flex: none; color: var(--text-muted); transition: transform var(--t-fast); }
 .ui-sum[data-open] > .ui-sum-head > .ui-sum-glyph { transform: rotate(90deg); }
 .ui-sum > .ui-section-body { margin-top: 0; padding: var(--sp-1) 0 var(--sp-5); }
+.ui-sum > .ui-section-body[hidden] { display: none; }
+/* titled parts inside an open row stand closer than a panel's own, and quieter than the row's title */
+.ui-sum > .ui-section-body > .ui-section + .ui-section, .ui-sum > .ui-section-body > :not(.ui-section) + .ui-section { margin-top: var(--sp-3); }
+.ui-sum .ui-section-head { min-height: var(--hit-min); }
+.ui-sum .ui-section .t-heading { font: var(--type-label); color: var(--text-muted); }
+/* a value that needs a look carries its mark */
+.value-warn { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); color: var(--text); }
+.value-warn > .icon { flex: none; color: var(--st-review); }
 
 /* ---- Row: a label at the left, its value or control at the right. `aligned` gives the label the panel's one label
    column, so controls start on one line. A row that opens something is one button with a chevron at the far right ---- */

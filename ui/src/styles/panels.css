@@ -26,6 +26,9 @@
 /* buttons side by side, all one width; why one is off takes the line under them */
 .btn-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); width: 100%; }
 .btn-row > .btn { flex: 1 1 0; min-width: max-content; padding-inline: var(--sp-2); }
+/* a menu beside them is one of them */
+.btn-row > .foot-menu { flex: 1 1 0; }
+.foot-menu > .btn { width: 100%; }
 .btn-row > .disabled-reason { flex: 1 0 100%; order: 1; }
 .row-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 /* Import's camera picture inside a tile: the tile's frame gives the shape */

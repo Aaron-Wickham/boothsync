@@ -96,6 +96,22 @@ export function WatermarkSwitch({ video, disabled }: { video: ExportVideo; disab
   );
 }
 
+/** The panel's Watermark row: on or off, and the way to its size and place. */
+export function WatermarkSection({ video, onAll, disabled }: { video: ExportVideo; onAll: () => void; disabled?: boolean }) {
+  if (!video.view) return null;
+  const on = !!video.recipe?.watermark?.on;
+  return (
+    <Section title="Watermark" tip={TIP} value={on ? "On" : "Off"}>
+      <WatermarkSwitch video={video} disabled={disabled} />
+      {on && (
+        <Button size="sm" disabled={disabled} title="In All settings, on the picture itself" onClick={onAll}>
+          Size and place
+        </Button>
+      )}
+    </Section>
+  );
+}
+
 export function WatermarkSettings({ video, view, mark, disabled }: { video: ExportVideo; view: VideoView; mark: Watermark | null; disabled?: boolean }) {
   const image = useImage(video);
   const f = view.made;

@@ -47,7 +47,8 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 
 **Screens**
 - The edit screens fill the window and never scroll the page. One side panel, left or right. No bottom dock: it shrinks everything.
-- One white button per screen. On Export it is Save as MP4, with Premiere and Resolve / Final Cut beside it (decided 2026-12-25).
+- One white button per screen. On Export it is Save MP4, with Add to queue under it and Premiere and Resolve / Final Cut under More.
+- Every side panel is one line per setting, opened in place, one at a time (`ui/Rows.tsx`, DESIGN.md §8).
 - Drops stay red (`--rec`). Rows fold and resize. A row per camera shows on Cuts and in an open clip only; the other steps have one Cameras row, and only when something is wrong (decided 2026-12-27).
 - `ui/src/styles/language.test.ts` fails on a typed icon or a raw font size.
 
