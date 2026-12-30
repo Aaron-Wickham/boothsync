@@ -26,6 +26,7 @@ Updated 2026-12-30. Read this first in any new session; update it when something
     - Previews are as they were: 960 wide, 4 Mbit/s, a keyframe every half second. One 46-minute GoPro takes about 9 minutes, two run at a time, so #014's three take 18 to 19. Three at once would take about 12 (estimated from 3 minutes of each); Aaron left it as is.
     - With Snap on, a close drag shows 2 to 3 pictures a second: it moves from beat to beat. Meant that way.
   - Built, on `fix/number-fields` (on top of `feat/faster-scrub`), asked for by Aaron: one box for every typed number (`ui/src/ui/NumberBox.tsx`, rules in DESIGN.md "NumberBox"), the unit inside it. Looked at on Color, Motion and All settings at both sizes.
+  - Built, on `fix/color-level-picker` (on top of `fix/number-fields`), asked for by Aaron: Color's Whole set / Camera / Section / This cut share the width evenly, and the "changed" dot no longer pushes a label aside (DESIGN.md, Segmented).
   - Not started: the full UI audit, last.
 - **Next**: on #014, take GoPro's color file off, Auto grade again, look, save again; with his own AI app in the released app; Grade again on #014 and a look at the result; the side panels at 1100×700 still scroll on Export, Color and an open clip when names are long.
 - **The release scripts were rewritten in #115 and #127** and 1.0.52 was their first run: every step passed. A release now runs the real-model tests on the weights that ship, before the app is built (the stem model is kept in `~/.boothsync-release/model-tests`).

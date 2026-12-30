@@ -35,8 +35,6 @@ import { ColoursTool, currentColour, CurvesTool, DetailTool, FIRST_COLOUR, Light
 
 /** The last frame of a cut, and not the first of the next. */
 const LAST = 0.05;
-/** Something is set there. */
-const Dot = () => <span className="seg-dot" />;
 const sameTarget = (a: Target | null, b: Target | null) =>
   a === b || (!!a && !!b && targetKey(a) === targetKey(b) && (a.kind !== "cut" || b.kind !== "cut" || (a.end === b.end && a.locked === b.locked && a.camera === b.camera && a.name === b.name && a.atEnd === b.atEnd)) && (a.kind !== "section" || b.kind !== "section" || (a.end === b.end && a.name === b.name)));
 
@@ -121,10 +119,10 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
     { label: "Reset every tool", edit: true, disabled: busy || plain, hint: plain ? "Nothing is changed here yet" : undefined, run: () => grading.save("Reset the grade", NEW_GRADE) },
   ];
   const levels = [
-    { value: "set" as const, label: "Whole set", title: "Every camera", icon: g && (!plainGrade(g.all) || view.look.name !== "natural") ? <Dot /> : undefined },
-    { value: "camera" as const, label: "Camera", title: "One camera, on top of the whole set", icon: g && (Object.values(g.cameras).some((x) => !plainGrade(x)) || Object.keys(g.looks).length > 0) ? <Dot /> : undefined },
-    { value: "section" as const, label: "Section", title: data?.parts.length ? "The section under the playhead, on every camera" : "There are no sections yet", disabled: !data?.parts.length, icon: g?.sections?.length ? <Dot /> : undefined },
-    { value: "cut" as const, label: "This cut", title: shots.length ? "The cut under the playhead. Its color locks it." : "There are no cuts yet", disabled: !shots.length, icon: g?.cuts?.length ? <Dot /> : undefined },
+    { value: "set" as const, label: "Whole set", title: "Every camera", dot: !!g && (!plainGrade(g.all) || view.look.name !== "natural") },
+    { value: "camera" as const, label: "Camera", title: "One camera, on top of the whole set", dot: !!g && (Object.values(g.cameras).some((x) => !plainGrade(x)) || Object.keys(g.looks).length > 0) },
+    { value: "section" as const, label: "Section", title: data?.parts.length ? "The section under the playhead, on every camera" : "There are no sections yet", disabled: !data?.parts.length, dot: !!g?.sections?.length },
+    { value: "cut" as const, label: "This cut", title: shots.length ? "The cut under the playhead. Its color locks it." : "There are no cuts yet", disabled: !shots.length, dot: !!g?.cuts?.length },
   ];
   const ending = on?.kind === "cut" && !!on.atEnd;
   const asks = view?.cameras.find((c) => (c.ask || c.found) && project.cameras.find((x) => x.id === c.camera_id)?.recordings.length);

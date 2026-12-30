@@ -11,6 +11,8 @@ export interface RadioOption<T> {
   disabled?: boolean;
   /** shown before the label (a camera's colour chip, an icon); not part of its name */
   icon?: ReactNode;
+  /** something was changed there: a small dot at the label's corner that takes no room, and "Changed" in the tooltip */
+  dot?: boolean;
 }
 
 /** `.segmented` radiogroup with arrow-key movement; a choice is applied at once (it commits on release). */
@@ -67,7 +69,7 @@ export function Segmented<T extends string | number | boolean | null>({
           className="btn ghost"
           aria-checked={o.value === value}
           tabIndex={(none ? i === firstOn : o.value === value) ? 0 : -1}
-          title={o.title}
+          title={o.dot ? [o.title, "Changed"].filter(Boolean).join(" · ") : o.title}
           aria-keyshortcuts={o.keyShortcuts}
           disabled={disabled || o.disabled}
           // the one already chosen has nothing to change, unless it only follows the level above
@@ -79,7 +81,7 @@ export function Segmented<T extends string | number | boolean | null>({
               {o.icon}
             </span>
           )}
-          {o.label}
+          {o.dot ? <span className="seg-dot">{o.label}</span> : o.label}
         </button>
       ))}
     </div>

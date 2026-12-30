@@ -31,6 +31,9 @@
 .segmented .btn { height: calc(var(--ctl-h) - 2 * var(--seg-inset)); padding: 0 var(--sp-3); }
 .segmented .btn[aria-checked="true"] { background: var(--surface-3); color: var(--text); }
 .segmented .btn.ghost[aria-checked="true"]:hover:not(:disabled) { background: var(--surface-3); color: var(--text); }
+/* the dot stands outside the label's box, so every label stays in the middle of its segment */
+.seg-dot { position: relative; }
+.seg-dot::after { content: ""; position: absolute; top: 1px; left: calc(100% + 1px); width: 5px; height: 5px; border-radius: var(--r-pill); background: currentColor; }
 .segmented.sm .btn { height: calc(var(--ctl-h-sm) - 2 * var(--seg-inset)); padding: 0 var(--sp-2); }
 /* a header and the transport hold many controls on one line: small pills there */
 .panel-head .btn:not(.icon-btn) { height: var(--ctl-h-sm); padding: 0 var(--sp-3); }
