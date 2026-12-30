@@ -93,7 +93,7 @@ interface MixProps {
   /** the project this mix belongs to, and the project now: a pending change is flushed on unmount only for the same one */
   scope: string;
   getScope: () => string;
-  /** the word before the bar ("Cameras"); "" leaves the space empty (under a Set mix / Own mix choice) */
+  /** the word before the bar ("Cameras"); "" where the row or the choice above it says so already: the bar takes the whole line */
   label?: string;
 }
 
@@ -183,49 +183,56 @@ export function MixEditor({ cams, values, equal, shares, notes = [], coverage = 
     return { c, actual, reason, name: `${c.label} ${roleLabel(c.role)}`, reasonId: `${idBase}-${c.id}-why` };
   });
   const notesShown = info.filter((x) => x.reason || (x.actual !== null && Math.abs(x.actual - (cur[x.c.id] ?? 0)) >= 3));
+  const bar = (
+    <div className={`mix-bar${disabled ? " disabled" : ""}`}>
+      {info.map(({ c }) => {
+        const v = cur[c.id] ?? 0;
+        return (
+          <div key={c.id} data-testid={`mix-${c.id}`} className="mix-seg" style={{ width: `${v}%`, ["--cam" as string]: c.color }} title={`${c.label}: ${v}%`}>
+            {/* "2 · 33%" while the segment has room, just "2" when it is narrow, nothing when it is a sliver
+                (each segment is a size container: see fix-panels.css); the full share is the title and aria-valuetext */}
+            {v > 0 && (
+              <span className="mix-seg-label" aria-hidden="true">
+                {c.n}
+                <span className="mix-seg-pct">{` · ${v}%`}</span>
+              </span>
+            )}
+          </div>
+        );
+      })}
+      {info.slice(0, -1).map(({ c, actual, reason, name, reasonId }, i) => {
+        const v = cur[c.id] ?? 0;
+        return (
+          <input
+            key={c.id}
+            type="range"
+            className="mix-handle"
+            min={0}
+            max={100}
+            step={5}
+            value={cum[i]}
+            disabled={disabled}
+            aria-label={`${name} target`}
+            aria-valuetext={`${v} percent${actual !== null ? `, actual ${actual} percent` : ""}`}
+            aria-describedby={reason ? reasonId : disabled ? describedBy : undefined}
+            onPointerDown={press}
+            onChange={(e) => move(i, Number(e.target.value))}
+            onBlur={() => commit(draftRef.current)}
+            onKeyDown={(e) => e.key === "Enter" && commit(draftRef.current)}
+          />
+        );
+      })}
+    </div>
+  );
   return (
     <div className="mix">
-      <Row label={label} aligned>
-        <div className={`mix-bar${disabled ? " disabled" : ""}`}>
-          {info.map(({ c }) => {
-            const v = cur[c.id] ?? 0;
-            return (
-              <div key={c.id} data-testid={`mix-${c.id}`} className="mix-seg" style={{ width: `${v}%`, ["--cam" as string]: c.color }} title={`${c.label}: ${v}%`}>
-                {/* "2 · 33%" while the segment has room, just "2" when it is narrow, nothing when it is a sliver
-                    (each segment is a size container: see fix-panels.css); the full share is the title and aria-valuetext */}
-                {v > 0 && (
-                  <span className="mix-seg-label" aria-hidden="true">
-                    {c.n}
-                    <span className="mix-seg-pct">{` · ${v}%`}</span>
-                  </span>
-                )}
-              </div>
-            );
-          })}
-          {info.slice(0, -1).map(({ c, actual, reason, name, reasonId }, i) => {
-            const v = cur[c.id] ?? 0;
-            return (
-              <input
-                key={c.id}
-                type="range"
-                className="mix-handle"
-                min={0}
-                max={100}
-                step={5}
-                value={cum[i]}
-                disabled={disabled}
-                aria-label={`${name} target`}
-                aria-valuetext={`${v} percent${actual !== null ? `, actual ${actual} percent` : ""}`}
-                aria-describedby={reason ? reasonId : disabled ? describedBy : undefined}
-                onPointerDown={press}
-                onChange={(e) => move(i, Number(e.target.value))}
-                onBlur={() => commit(draftRef.current)}
-                onKeyDown={(e) => e.key === "Enter" && commit(draftRef.current)}
-              />
-            );
-          })}
-        </div>
-      </Row>
+      {label ? (
+        <Row label={label} aligned>
+          {bar}
+        </Row>
+      ) : (
+        bar
+      )}
       {onReset && !equal && (
         <Button variant="ghost" size="sm" disabled={disabled} aria-describedby={disabled ? describedBy : undefined} onClick={onReset}>
           <Icon name="reset" />
@@ -613,9 +620,9 @@ function PartControlsImpl({ part, settings, cams, projectMix, shots, actions: a,
   const bid = blocked ? `${uid}-blocked` : undefined;
   const camId = oneCam ? `${uid}-onecam` : bid;
   return (
-    <div className="sections">
+    <>
       {blocked && <Why id={`${uid}-blocked`}>{blocked}</Why>}
-      <RateSection>
+      <RateSection value={rate === null ? "Auto" : `${rate} beats`}>
         <div className="seg-unit">
           <Segmented<RateValue>
             label="Cut every"
@@ -629,9 +636,9 @@ function PartControlsImpl({ part, settings, cams, projectMix, shots, actions: a,
         </div>
         <p className="sr-only">{rate === null ? autoRateText(part.kind, settings.energy) : `Every ${rate} beats in this section.`}</p>
       </RateSection>
-      <Section title="Cameras">
+      <Section title="Camera mix" value={custom ? "Own mix" : "Set mix"}>
         <Segmented<boolean>
-          label="Cameras"
+          label="Camera mix"
           options={[
             { value: false, label: "Set mix" },
             { value: true, label: "Own mix" },
@@ -651,7 +658,7 @@ function PartControlsImpl({ part, settings, cams, projectMix, shots, actions: a,
         </Button>
         {reroll && !blocked && <Why id={`${uid}-rr`}>{reroll}</Why>}
       </div>
-    </div>
+    </>
   );
 }
 export const PartControls = memo(PartControlsImpl);

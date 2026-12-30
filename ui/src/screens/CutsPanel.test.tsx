@@ -1,5 +1,6 @@
 import { FX } from "../lib/fxFixture";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { within } from "../test/rows";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Edit, EditSettings, EditView, EngineEvent, Project, Shot, SyncResult } from "../api/types";
@@ -75,7 +76,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   try {
     localStorage.clear();
-    localStorage.setItem("boothsync:cuts:fine-tune", "true"); // open: the rows under it are what these tests use
   } catch {
     /* none */
   }
@@ -304,7 +304,7 @@ describe("Cuts panel: a kind", () => {
     renderScreen();
     const p = await openDrops();
     expect(p.getByText("Custom for all drops · Whole set: 4 beats")).toBeInTheDocument();
-    fireEvent.click(p.getAllByRole("button", { name: "Reset" })[0]);
+    fireEvent.click(p.getByRole("button", { name: "Reset Cut about every" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { kind_overrides: {} }));
   });
 
@@ -363,7 +363,7 @@ describe("Cuts panel: a song and a section", () => {
     fireEvent.click(radio(p, "Cut every", "8"));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 505, rate: 8 }] }));
     expect(await p.findByText("Custom for Drop 1 · Whole set: 4 beats")).toBeInTheDocument();
-    fireEvent.click(p.getAllByRole("button", { name: "Reset" })[0]);
+    fireEvent.click(p.getByRole("button", { name: "Reset Cut about every" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenLastCalledWith("p1", { part_overrides: [] }));
     // the part's own Cut every is the panel's now; the song map panel keeps Add as clip
     const side = within(screen.getByRole("region", { name: "Song map details" }));

@@ -133,8 +133,6 @@
 .drop-card-acts .btn:not(.primary):not(.ghost) { background: var(--surface-2); }
 
 /* ---- Clips ---- */
-.clip-ladders { display: flex; flex-direction: column; gap: var(--sp-2); }
-.clip-ladders .disclosure > :not(.disclosure-btn) { padding-block: var(--sp-4); }
 .cam-full-set .hint { margin: 0; }
 
 /* a Notice in a narrow panel: its button goes under the words instead of squeezing them */

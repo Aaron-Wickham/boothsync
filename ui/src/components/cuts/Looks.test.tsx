@@ -12,6 +12,7 @@ import type { EditActions } from "../../lib/useEditActions";
 import { resetLooks } from "../../lib/useLooks";
 import { LookPreview } from "./LookPreview";
 import { holdTimers, pass, quiet } from "../../test/quiet";
+import { Rows } from "../../ui/Rows";
 import { LOOK_HOVER_MS, Looks } from "./Looks";
 
 const base: EditSettings = { ...LOOKS[1].settings, energy: 1, plan: "club", ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
@@ -134,7 +135,7 @@ describe("Looks", () => {
   it("settings changed by hand light no tile and say Custom; arrow keys still pick", async () => {
     engine();
     const a = actions();
-    render(<Looks settings={{ ...base, plan: "even" }} actions={a} disabled={false} />);
+    render(<Rows first="Look"><Looks settings={{ ...base, plan: "even" }} actions={a} disabled={false} /></Rows>);
     expect(screen.getByText("Custom")).toBeInTheDocument();
     expect(screen.queryByRole("radio", { checked: true })).toBeNull();
     fireEvent.keyDown(screen.getAllByRole("radio")[1], { key: "ArrowLeft" });

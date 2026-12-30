@@ -79,7 +79,7 @@ export function Looks({ settings: s, actions: a, disabled, describedBy }: { sett
   const failed = looks.find((l) => l.id === preview.failed);
   const custom = !cur;
   return (
-    <Section title="Look" tour="looks" action={custom ? <span className="t-caption">Custom</span> : undefined}>
+    <Section title="Look" tour="looks" value={cur?.name ?? "Custom"}>
       {lib.failed && !lib.data && (
         <Notice tone="error" action={{ label: "Try again", onClick: lib.again }}>
           Couldn't load your own looks.

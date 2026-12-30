@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { within } from "../test/rows";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Clip, ClipOp, ClipsExportResult, Edit, EditSettings, EditView, EngineEvent, Shot } from "../api/types";
@@ -137,12 +138,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("Export to Premiere", () => {
+describe("Premiere file", () => {
   it("is a plain button beside Save clip; it exports the clip alone, says what it saved, and its card then says so", async () => {
     a.exportClips.mockResolvedValue(answer());
     renderAt();
     const p = await clipPanel();
-    const go = await p.findByRole("button", { name: "Export to Premiere" });
+    const go = await p.findByRole("button", { name: "Premiere file" });
     expect(go).not.toHaveClass("primary");
     expect(screen.getAllByRole("button").filter((b) => b.classList.contains("primary")).map((b) => b.textContent)).toEqual(["Save clip"]);
     a.getClips.mockResolvedValue({ clips: [exported()] });
@@ -161,7 +162,7 @@ describe("Export to Premiere", () => {
     a.getClips.mockResolvedValue({ clips: [clip({ end: 470, seconds: 64, in_range: false, bars: 32 })] });
     renderAt();
     const p = await clipPanel();
-    const go = await p.findByRole("button", { name: "Export to Premiere" });
+    const go = await p.findByRole("button", { name: "Premiere file" });
     expect(go).toBeDisabled();
     expect(p.getByText("Too long for a Reel: 1:04")).toBeInTheDocument();
     expect(go).toHaveAccessibleDescription("Too long for a Reel: 1:04");
@@ -171,7 +172,7 @@ describe("Export to Premiere", () => {
     a.getClips.mockResolvedValue({ clips: [clip({ end: 417, seconds: 11, in_range: false, bars: 5 })] });
     renderAt();
     const p = await clipPanel();
-    const go = await p.findByRole("button", { name: "Export to Premiere" });
+    const go = await p.findByRole("button", { name: "Premiere file" });
     expect(go).toBeDisabled();
     expect(go).toHaveAccessibleDescription("Too short: 0:11");
   });
@@ -181,7 +182,7 @@ describe("Export to Premiere", () => {
     c.getEdit.mockResolvedValue(clipView({ status: "stale" }));
     renderAt();
     const p = await clipPanel();
-    const go = await p.findByRole("button", { name: "Export to Premiere" });
+    const go = await p.findByRole("button", { name: "Premiere file" });
     await waitFor(() => expect(go).toBeDisabled());
     expect(go).toHaveAccessibleDescription("Re-cut it first: the song map or sync changed.");
   });
@@ -190,7 +191,7 @@ describe("Export to Premiere", () => {
     c.getEdit.mockReturnValue(new Promise(() => {}));
     renderAt();
     const p = await clipPanel();
-    const go = await p.findByRole("button", { name: "Export to Premiere" });
+    const go = await p.findByRole("button", { name: "Premiere file" });
     expect(go).toBeDisabled();
     expect(p.getByText("Loading this clip's cuts…")).toBeInTheDocument();
     expect(go).toHaveAccessibleDescription("Loading this clip's cuts…");
@@ -200,7 +201,7 @@ describe("Export to Premiere", () => {
     a.exportClips.mockRejectedValue(new ApiError(500, "export_failed", "xmeml writer broke"));
     renderAt();
     const p = await clipPanel();
-    fireEvent.click(await p.findByRole("button", { name: "Export to Premiere" }));
+    fireEvent.click(await p.findByRole("button", { name: "Premiere file" }));
     const alert = within(await p.findByRole("alert"));
     expect(alert.getByText("Couldn't export. Try again.")).toBeInTheDocument();
     expect(alert.getByText("Details")).toBeInTheDocument();
@@ -445,7 +446,7 @@ describe("Clips: MP4 renders and written files", () => {
     a.getClips.mockResolvedValue({ clips: [clip()], crowd: { camera_id: null, level: "low", custom_db: -15 } });
     renderAt();
     const p = await clipPanel();
-    fireEvent.click(await p.findByRole("button", { name: "Export to Premiere" }));
+    fireEvent.click(await p.findByRole("button", { name: "Premiere file" }));
     const fold = await p.findByRole("button", { name: /Also saved/ });
     expect(fold).toHaveTextContent("1 poster");
     expect(p.getByText("Keep the crowd folder with this file.")).toBeInTheDocument();

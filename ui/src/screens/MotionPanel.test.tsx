@@ -4,7 +4,8 @@
  * row. The presets here are four plain strengths; the real ones and every number: MotionNumbers.test.tsx.
  * The engine is a small fake: settings and shots live in `state`, each answer reads them.
  */
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { within } from "../test/rows";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Edit, EditSettings, EditView, EffectSetting, EffectSettings, EngineEvent, MotionCatalogue, MotionInfo, Project, Shot, ShotOp, SyncResult } from "../api/types";
@@ -106,8 +107,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   try {
     localStorage.clear();
-    localStorage.setItem("boothsync:cuts:fine-tune", "true"); // open: these tests use the rows under it
-    localStorage.setItem("boothsync:motion:fine-tune", "true");
   } catch {
     /* none */
   }
@@ -199,7 +198,7 @@ describe("Motion panel: whole set", () => {
     expect(p.getByText("Editing")).toBeInTheDocument();
     expect(opt(p, "Medium")).toBeChecked();
     expect(motionRow(p).getAllByRole("radio")).toHaveLength(4);
-    const types = within(p.getByRole("region", { name: "One section type" })).getAllByRole("button").map((b) => b.textContent);
+    const types = within(p.getByRole("region", { name: "One section type" })).getAllByRole("button", { name: /^All / }).map((b) => b.textContent);
     expect(types).toEqual(["All intros", "All grooves", "All builds", "All drops", "All mixes"]);
     expect(p.getByRole("switch", { name: "Show in preview" })).toBeInTheDocument();
     expect(p.queryByRole("button", { name: "Use these settings for new projects" })).toBeNull();
@@ -329,7 +328,7 @@ describe("Motion panel: a section type", () => {
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { kinds: { build: OFF(50) } }));
     expect(await p.findByText("Custom for all builds · Whole set: Medium")).toBeInTheDocument();
     await waitFor(() => expect(live()).toHaveTextContent("All builds: Still."));
-    fireEvent.click(p.getByRole("button", { name: "Reset" }));
+    fireEvent.click(p.getByRole("button", { name: "Reset Preset" }));
     await waitFor(() => expect(a.patchEffects).toHaveBeenLastCalledWith("p1", { kinds: {} }));
     expect(await p.findByText("From Whole set: Medium")).toBeInTheDocument();
   });
@@ -641,7 +640,7 @@ describe("Motion panel: review follow-ups", () => {
     await waitFor(() => expect(screen.getByTestId("fx-save")).toHaveTextContent("Motion changed, but 2 cuts kept their own"));
     a.applyMotionPreset.mockRejectedValueOnce(new ApiError(500, "nope"));
     pick(p, "Low");
-    fireEvent.click(await p.findByRole("button", { name: /^Keep/ })); // the cuts still have their own Motion: keep them
+    fireEvent.click(await p.findByRole("button", { name: /^Keep (?!sharp)/ })); // the cuts still have their own Motion: keep them
     await waitFor(() => expect(screen.getByTestId("fx-save")).toHaveTextContent("Not saved"));
     expect(screen.getByTestId("fx-save")).toHaveAttribute("role", "alert"); // at the top of the panel, by what was clicked
     const reads = a.getEdit.mock.calls.length;

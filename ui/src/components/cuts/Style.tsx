@@ -24,8 +24,9 @@ export const STYLE_SWITCHES: SwitchSpec[] = [
 
 export function CutStyle({ settings: s, actions: a, disabled, describedBy }: { settings: EditSettings; actions: EditActions; disabled: boolean; describedBy?: string }) {
   const uid = useId();
+  const onN = STYLE_SWITCHES.filter((w) => s[w.key]).length;
   return (
-    <Section title="Style">
+    <Section title="Style" value={onN ? `${onN} on` : "Off"}>
       {STYLE_SWITCHES.map((w) => {
         const on = !!s[w.key];
         const helpId = `${uid}-${w.key}`;

@@ -11,12 +11,12 @@ import { useStopKeys } from "../../lib/useStopKeys";
 import type { ClipsHook } from "../../lib/useClips";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
-import { Section } from "../../ui/Section";
+import { Section, WarnValue } from "../../ui/Section";
 import { Note } from "../Note";
 import { CameraTiles, type CameraTileOption } from "../CameraTiles";
 import { soundRows } from "../../lib/roomSound";
 import { camerasWithFootage } from "../../lib/timeline";
-import { CrowdLevelControl, crowdNote } from "../CrowdLevel";
+import { CrowdLevelControl, crowdNote, crowdWord } from "../CrowdLevel";
 import { CrowdShaping, LoudnessControl } from "../ExportPanelSound";
 import { YOUTUBE_LUFS } from "../../lib/exportExtras";
 
@@ -94,6 +94,7 @@ export function ClipCrowdSection({ projectId, clip, cameras: allCameras, rooms =
     <>
       <Section
         title="Crowd sound"
+        value={hearError ? <WarnValue>Couldn't play</WarnValue> : crowdWord(crowd.level)}
         tip="A little of the room's sound under the music, in every clip."
         action={
           <Button
