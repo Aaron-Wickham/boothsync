@@ -61,10 +61,12 @@ class Item(BaseModel):
     exists: str = "both"
     bytes: int = 0
     now: bool = False  # Save, not Add to queue
+    batch: str | None = None  # the ones asked for in one go (Export): the same word on each
     status: Literal["waiting", "running", "done", "failed"] = "waiting"
     error: str | None = None
     error_code: str | None = None
     path: str | None = None
+    notes: list[str] = Field(default_factory=list)  # what to know about the saved file
     added_at: float = Field(default_factory=time.time)
     ended_at: float | None = None
 
@@ -249,6 +251,7 @@ class ExportQueue:
             assert self.run is not None
             got = self.run(item, self.folder(item), progress)
             item.path = got["path"]
+            item.notes = list(got.get("notes") or [])
             return got
 
         job = submit_render(self.svc, item.project_id, item.clip_id or "full_set", work, label=item.label, lane=LANE, held=True, export=item.id, later=not item.now)
@@ -303,14 +306,19 @@ class ExportQueue:
                     item.status = "done" if job.status == "done" else "failed"
                     item.error, item.error_code, item.ended_at = job.error, job.error_code, job.ended_at
                     self.past.append(item)
-                    done = [i for i in self.past if i.status == "done"]
-                    self.past = [i for i in self.past if i not in done[:-KEEP_DONE]]
+                    self._forget_old()
                 if job.status != "failed":
                     shutil.rmtree(self.folder(item), ignore_errors=True)
                 if not self.line:  # nothing is left from last time
                     self.paused = False
                 self._changed()
         self._next()
+
+    def _forget_old(self) -> None:
+        """The last KEEP_DONE saved stay on the list, and all of the last batch or of one still going: Export counts them."""
+        done = [i for i in self.past if i.status == "done"]
+        whole = {i.batch for i in [*self.line, *done[-1:]]} - {None}
+        self.past = [i for i in self.past if i not in done[:-KEEP_DONE] or i.batch in whole]
 
     # -- asked for -------------------------------------------------------
 

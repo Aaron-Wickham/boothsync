@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import threading
 from pathlib import Path
 from typing import Any
@@ -74,7 +75,15 @@ def folder_of(project: Project, project_dir: Path) -> tuple[Path, str]:
 def saves_view(project: Project, project_dir: Path) -> dict:
     folder, source = folder_of(project, project_dir)
     return {"folder": str(folder), "source": source, "missing": source != "project" and not folder.is_dir(),
-            "name": stem_of(project), "default_name": default_stem(project)}
+            "name": stem_of(project), "default_name": default_stem(project), "free": _free(folder if source != "project" else project_dir)}
+
+
+def _free(folder: Path) -> int | None:
+    """Bytes free on `folder`'s disk; None when it can't be asked (its drive is away)."""
+    try:
+        return shutil.disk_usage(folder).free
+    except OSError:
+        return None
 
 
 def save_folder(project: Project, project_dir: Path) -> Path:

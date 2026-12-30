@@ -76,7 +76,7 @@ test("a set goes from its files to a saved video", async ({ page, studio }) => {
   await test.step("Export: ten seconds are saved with picture and sound", async () => {
     await goTo(page, "Export");
     // Export first opens once the cameras' colors are compared, frame by frame: long on a busy Mac
-    await page.getByRole("button", { name: "All settings" }).click({ timeout: 120_000 });
+    await page.getByRole("region", { name: "Full video settings" }).getByRole("button", { name: "All settings" }).click({ timeout: 120_000 });
     await expect(page.getByAltText(/^The video at/).first()).toBeVisible();
     const started = page.waitForResponse((r) => r.url().endsWith("/export/video/test") && r.request().method() === "POST");
     await page.getByRole("button", { name: "Test 10 seconds" }).click();

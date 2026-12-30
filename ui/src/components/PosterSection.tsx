@@ -2,7 +2,7 @@
  * The poster: YouTube's thumbnail for the set, the cover for a clip. "Use this frame" takes the picture at the
  * playhead; it shows here small and is saved beside each export at full size.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { posterUrl } from "../api/client";
 import { clock } from "../lib/exportPanel";
 import { Button } from "../ui/Button";
@@ -25,9 +25,11 @@ export interface PosterProps {
   disabled?: boolean;
   /** what the picture is made from: a change draws it again */
   from?: unknown;
+  /** the picture to choose a frame in, on a screen with no video of its own */
+  picture?: ReactNode;
 }
 
-export function PosterSection({ projectId, clipId, t, span, now, onPick, onSave, saving, disabled, from }: PosterProps) {
+export function PosterSection({ projectId, clipId, t, span, now, onPick, onSave, saving, disabled, from, picture }: PosterProps) {
   const toast = useToast();
   // a new number each time the panel opens or the picture may have changed: the browser keeps a picture by its address
   const [v, setV] = useState(() => Date.now());
@@ -45,7 +47,8 @@ export function PosterSection({ projectId, clipId, t, span, now, onPick, onSave,
     if (!(await onPick(Math.round(at * 1000) / 1000))) toast("Couldn't use this frame. Try again.");
   };
   return (
-    <Section title="Poster" className="poster" value={t === null ? "None" : `At ${clock(t)}`} tip={clipId ? "The clip's cover, saved beside its video" : "The picture for YouTube's thumbnail, saved beside the export"}>
+    <Section title="Poster" className="poster" lazy={!!picture} value={t === null ? "None" : `At ${clock(t)}`} tip={clipId ? "The clip's cover, saved beside its video" : "The picture for YouTube's thumbnail, saved beside the export"}>
+      {picture}
       {src &&
         (failed === src ? (
           <p className="t-caption" role="status">

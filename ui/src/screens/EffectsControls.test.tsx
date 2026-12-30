@@ -23,7 +23,7 @@ vi.mock("../api/client", async (orig) => {
 
 import { api, ApiError, subscribe } from "../api/client";
 import App from "../App";
-import { resetFxPreview } from "../lib/useProgramEffects";
+import { FX_PREVIEW_KEY, resetFxPreview } from "../lib/useProgramEffects";
 
 let emit: (e: EngineEvent) => void = () => {};
 const a = vi.mocked(api);
@@ -180,7 +180,7 @@ describe("Part inspector: no Motion of its own (Motion is set on the Motion step
   });
 });
 
-// on Cuts and Motion a cut is a level of the panel; the shot inspector shows on the other steps (Export here)
+// on Cuts and Motion a cut is a level of the panel; the shot inspector shows on the other steps (Drops here)
 describe("Shot inspector: the effects line", () => {
   const selectShot = async () => {
     const lane = await screen.findByRole("group", { name: "Cuts" });
@@ -189,7 +189,7 @@ describe("Shot inspector: the effects line", () => {
     return screen.findByRole("region", { name: "Cut details" });
   };
   it("has a Close button, which lets the cut go", async () => {
-    renderScreen("/p/p1/export");
+    renderScreen("/p/p1/drops");
     fireEvent.click(within(await selectShot()).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("region", { name: "Cut details" })).toBeNull());
   });
@@ -198,7 +198,7 @@ describe("Shot inspector: the effects line", () => {
 
   it("names Motion with its direction", async () => {
     a.getEdit.mockResolvedValue(mkView(withMany()));
-    renderScreen("/p/p1/export");
+    renderScreen("/p/p1/drops");
     const side = await selectShot();
     expect(within(side).getByTestId("shot-effects")).toHaveTextContent("Motion (zoom in)");
     expect(within(side).getByTestId("shot-effects")).not.toHaveTextContent("off in preview");
@@ -206,21 +206,21 @@ describe("Shot inspector: the effects line", () => {
 
   it("says off in preview when the preview switch is off", async () => {
     a.getEdit.mockResolvedValue(mkView(withMany()));
-    renderScreen("/p/p1/export");
+    localStorage.setItem(FX_PREVIEW_KEY, "off");
+    renderScreen("/p/p1/drops");
     await selectShot();
-    key("KeyE", { key: "E", shiftKey: true });
     await waitFor(() => expect(screen.getByTestId("shot-effects")).toHaveTextContent("Motion (zoom in) · off in preview"));
   });
 
   it("says zoom out for an out shot", async () => {
     a.getEdit.mockResolvedValue(mkView(withMany("out")));
-    renderScreen("/p/p1/export");
+    renderScreen("/p/p1/drops");
     const side = await selectShot();
     expect(within(side).getByTestId("shot-effects")).toHaveTextContent("Motion (zoom out)");
   });
 
   it("None for a shot without effects", async () => {
-    renderScreen("/p/p1/export");
+    renderScreen("/p/p1/drops");
     const side = await selectShot();
     expect(within(side).getByTestId("shot-effects")).toHaveTextContent("None");
   });

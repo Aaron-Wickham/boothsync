@@ -15,12 +15,12 @@ import { NameField } from "./NameField";
 /** The engine cuts a longer name to what a file system takes. */
 const FILE_NAME_MAX = 150;
 
-export function ExportFile({ saves, patch, disabled, children }: { saves: ExportSaves; disabled?: boolean; /** more of what is saved, under it */ children?: ReactNode; patch: (p: Partial<ExportSettings>) => Promise<boolean> }) {
+export function ExportFile({ saves, patch, disabled, folder = true, children }: { saves: ExportSaves; /** false: the folder is shown elsewhere on the screen */ folder?: boolean; disabled?: boolean; /** more of what is saved, under it */ children?: ReactNode; patch: (p: Partial<ExportSettings>) => Promise<boolean> }) {
   const pick = useFolderPick((folder) => patch({ folder }));
   return (
-    <Section title="File" className="export-file" value={saves.missing ? "Folder not there" : saves.name || saves.default_name}>
+    <Section title={folder ? "File" : "File name"} className="export-file" value={folder && saves.missing ? "Folder not there" : saves.name || saves.default_name}>
       <NameField name={saves.name} placeholder={saves.default_name} maxLength={FILE_NAME_MAX} disabled={disabled} onSave={(v) => void patch({ file_name: v.trim() || null })} />
-      <div className="group">
+      {folder && <div className="group">
         <Row label="Saves to">
           {saves.source === "picked" && (
             <Button variant="ghost" size="sm" disabled={disabled} aria-label="Back to the usual folder" title="Back to the usual folder" onClick={() => void patch({ folder: null })}>
@@ -40,7 +40,7 @@ export function ExportFile({ saves, patch, disabled, children }: { saves: Export
           </p>
         )}
         {pick.typing && <FolderPath label="Folder" onPick={(folder) => patch({ folder })} onCancel={() => pick.setTyping(false)} />}
-      </div>
+      </div>}
       {children}
     </Section>
   );

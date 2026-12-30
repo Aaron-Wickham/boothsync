@@ -22,7 +22,7 @@ const name = args.name || new Date().toISOString().slice(0, 19).replace(/[:T]/g,
 const out = path.resolve(args.out || path.join(root, ".scratch", "shots", name));
 const sizes = (args.sizes || "1440x900,1100x700").split(",").map((s) => s.split("x").map(Number));
 const tours = args.tours || "off";
-const TOURS = ["import", "sync", "drops", "cuts", "motion", "colour", "export", "clips"];
+const TOURS = ["import", "sync", "drops", "cuts", "motion", "colour", "clips", "export"];
 
 const p = (step) => `/p/${project}/${step}`;
 let screens = [
@@ -34,8 +34,8 @@ let screens = [
   ["cuts", p("cuts")],
   ["motion", p("motion")],
   ["color", p("colour")],
-  ["export", p("export")],
   ["clips", p("clips")],
+  ["export", p("export")],
 ];
 // the first clip, open (when the project has one)
 try {
@@ -108,7 +108,7 @@ const past = () => {
     })
     .map((el) => (el.textContent || el.getAttribute("aria-label") || el.className).trim());
 };
-for (const [screen, route] of args.narrow === "off" ? [] : screens.filter(([n]) => ["drops", "cuts", "motion", "color", "export", "clip-open"].includes(n))) {
+for (const [screen, route] of args.narrow === "off" ? [] : screens.filter(([n]) => ["drops", "cuts", "motion", "color", "clip-open"].includes(n))) {
   const context = await browser.newContext({ viewport: { width: 1100, height: 700 }, colorScheme: "dark" });
   await context.addInitScript(
     ([ids, sideW]) => {

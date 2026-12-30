@@ -214,8 +214,8 @@ def test_a_saved_full_set_video_finishes_the_export_step_until_something_in_it_c
     client.patch(url(pid, "/settings"), json={"video": {"codec": "prores"}})
     assert view()["mp4"]["bytes"] > 5 * small
     real = export_api.shutil.disk_usage
-    monkeypatch.setattr(export_api.shutil, "disk_usage", lambda p: real(p)._replace(free=view_bytes))
-    view_bytes = view()["mp4"]["bytes"]
+    size = view()["mp4"]["bytes"]
+    monkeypatch.setattr(export_api.shutil, "disk_usage", lambda p: real(p)._replace(free=size))
     full = client.post(url(pid, "/render"), json={"full_set": True})
     assert full.status_code == 409 and full.json()["error"] == "no_room" and "free while it saves" in full.json()["detail"]
     monkeypatch.setattr(export_api.shutil, "disk_usage", real)

@@ -1,9 +1,9 @@
 /**
  * What the timeline shows of the export: its view, the colors drawn over every preview, and the intro and outro (played as
- * the export makes them, shown, and dragged by their handles).
+ * the export makes them, and dragged by their handles).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { fadePlan, previewView, type Edge, type FadePreview } from "./exportFades";
+import { fadePlan, type Edge, type FadePreview } from "./exportFades";
 import { useFadePreview } from "./useFadePreview";
 import { useEngineEvents } from "./engine";
 import { useToast } from "../ui/Toast";
@@ -41,12 +41,12 @@ export function useTimelineExport({ project, step, shots, setShots, setStatus, p
   useEffect(() => {
     if (exportDone != null) setStatus({ exportDone });
   }, [exportDone, setStatus]);
-  // ▶ Play the intro / outro: the engine's mix plays and, each frame, the paused playhead follows the
+  // ▶ Watch the start / end: the engine's mix plays and, each frame, the paused playhead follows the
   // sound and the monitor fades with the picture's curve; Esc, a second click, Play, a scrub or
   // leaving the step stops it
   const exportPlan = useMemo(() => fadePlan(exportHook.view), [exportHook.view]);
   // any project change (a sync nudge, a recording placed) can change the mix: count them into the version
-  // so ▶ Play the intro never replays a cached clip from before it
+  // so ▶ Watch the start never replays a cached clip from before it
   const [projectChanges, setProjectChanges] = useState(0);
   useEngineEvents((e) => {
     if (e.type === "project_changed" && e.project_id === project.id) setProjectChanges((n) => n + 1);
@@ -71,7 +71,7 @@ export function useTimelineExport({ project, step, shots, setShots, setStatus, p
       seekTo(playhead.get()); // the cameras land on the exact frame
     },
     onError: (which) => {
-      toast(`Couldn't play the ${which}. Try again.`);
+      toast(`Couldn't play the ${which === "intro" ? "start" : "end"}. Try again.`);
     },
   });
   stopPreview.current = preview.stop;
@@ -84,21 +84,14 @@ export function useTimelineExport({ project, step, shots, setShots, setStatus, p
   useEffect(() => {
     if (step !== "export") previewStop();
   }, [step, previewStop]);
-  const showFades = useCallback(
-    (which: FadePreview) => {
-      if (exportPlan) applyView(previewView(which, exportPlan));
-    },
-    [exportPlan, applyView],
-  );
   const playFades = useCallback(
     (which: FadePreview) => {
       if (preview.playing !== which) {
         if (live.current.playing) pause(false);
-        showFades(which);
       }
       preview.toggle(which);
     },
-    [preview, pause, showFades, live],
+    [preview, pause, live],
   );
   const exportPatch = exportHook.patch;
   const moveHandle = useCallback((edge: Edge, s: number) => exportPatch(edge === "start" ? { lead_s: s } : { tail_s: s }), [exportPatch]);
@@ -112,5 +105,5 @@ export function useTimelineExport({ project, step, shots, setShots, setStatus, p
     [applyView, live],
   );
 
-  return { exportHook, colour, onColour, liveColour, exportPlan, exportVersion, preview, hearAlone, showFades, playFades, moveHandle, revealHandle };
+  return { exportHook, colour, onColour, liveColour, exportPlan, exportVersion, preview, hearAlone, playFades, moveHandle, revealHandle };
 }

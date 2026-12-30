@@ -1,5 +1,5 @@
 /**
- * The Clips page (/p/:id/clips): every clip as a 9:16 card, best first, with one way forward (Save all clips, or
+ * The Clips page (/p/:id/clips): every clip as a 9:16 card, best first, with one way forward (Export, or
  * Add a clip for every drop while there are none). Nothing of the full set's timeline is here; "Add a clip" opens
  * the one place that shows it (AddClipDialog). A card opens the clip's own editor.
  */
@@ -8,7 +8,7 @@ import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import type { AnalysisData, Clip, Project, Shot } from "../../api/types";
 import { addFailure, clipOp, type ClipSpec } from "../../lib/clipBank";
-import { addEveryDropError, addEveryDropText, bestFirst, cardState, exportableClips, needsRecut, NO_CAMERA_IN_TIME, NO_DROPS_YET, NOTHING_TO_SAVE, savedAs, type CardWork } from "../../lib/clipsStep";
+import { addEveryDropError, addEveryDropText, bestFirst, cardState, CLIP_LENGTHS, exportableClips, lengthOf, needsRecut, NO_DROPS_YET, savedAs, type CardWork } from "../../lib/clipsStep";
 import { plural } from "../../lib/editPanel";
 import type { MapPhase } from "../../lib/songMap";
 import { readStored, writeNow } from "../../lib/storage";
@@ -31,8 +31,7 @@ import { PageHeader } from "../../ui/PageHeader";
 import { Segmented } from "../../ui/Segmented";
 import { useToast } from "../../ui/Toast";
 import { Why } from "../EditControls";
-import { AllSettings } from "../AllSettings";
-import { useRevealExport } from "../ExportPanel";
+import { useRevealExport } from "../ExportRows";
 import { ProgressBar } from "../JobProgress";
 import type { MenuItem } from "../SongMapActions";
 import { AddClipDialog, type AddAnswer } from "./AddClipDialog";
@@ -61,24 +60,20 @@ interface Props {
   focusReq: { id: string | null; token: number };
   adding: boolean;
   onAdding: (open: boolean) => void;
+  /** on to Export with these clips ticked */
+  onExport: (ids: string[]) => void;
 }
 
 const READING: MapPhase[] = ["loading", "queued", "running", "stale"];
 type Filter = "all" | "todo";
 
-/** The lengths several clips can be given at once (s): a clip is 15 to 60 seconds. */
-const LENGTHS = [15, 30, 45, 60];
-/** a clip this much under one of them has it: it ends on the last bar line before (a bar of slow music is about 3 s) */
-const UNDER_S = 3.5;
-
-export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocked, say, onOpen, onShowInSet, thumbColor, focusReq, adding, onAdding }: Props) {
+export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocked, say, onOpen, onShowInSet, thumbColor, focusReq, adding, onAdding, onExport }: Props) {
   const projectId = project.id;
   const toast = useToast();
   const exp = useClipsExport(projectId, hook);
   const renders = useRenders(projectId);
   const reveal = useRevealExport(projectId);
   const video = useExportVideo(projectId, "clip", { from: hook.clips.map((c) => `${c.start}-${c.end}`).join() });
-  const [all, setAll] = useState(false);
   const { refetch } = hook;
   const recut = useRecut(projectId, refetch);
   const root = useRef<HTMLDivElement>(null);
@@ -104,10 +99,7 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
   // nothing in time with the music: the engine refuses every clip
   const noCamera = !project.cameras.some((c) => c.recordings.some((r) => isPlaced(project.sync[r.id]?.status)));
   const goes = noCamera ? [] : exportableClips(sorted);
-  const todo = goes.filter((c) => !isSaved(c));
   const stale = sorted.filter(needsRecut);
-  /** the clip Video settings shows: the best one that can be drawn (a stale one has no picture until it is re-cut) */
-  const sample = sorted.find((c) => !c.stale) ?? sorted[0];
   const waitingRecut = stale.filter((c) => !recut.busy.includes(c.id));
   const unsaved = sorted.filter((c) => !isSaved(c));
   // the filter shows only while it would hide something and leave something
@@ -274,7 +266,7 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
   const chosen = picked ? sorted.filter((c) => picked.includes(c.id)) : [];
   const chosenGo = noCamera ? [] : exportableClips(chosen);
   // the length they all have now, if they have one: a clip ends on a bar line, so a little under counts
-  const lengthNow = LENGTHS.find((v) => chosen.length > 0 && chosen.every((c) => c.seconds <= v + 0.01 && c.seconds > v - UNDER_S)) ?? 0;
+  const lengthNow = lengthOf(chosen) ?? 0;
   const setLength = async (seconds: number) => {
     setLengthBusy(true);
     setAddNote(null);
@@ -468,7 +460,7 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
                 value={lengthNow}
                 disabled={!chosen.length || !!blocked || lengthBusy || anySaving}
                 onChange={(v) => void setLength(v)}
-                options={LENGTHS.map((v) => ({ value: v, label: `${v} s` }))}
+                options={CLIP_LENGTHS.map((v) => ({ value: v, label: `${v} s` }))}
               />
             </span>
           </>
@@ -482,16 +474,8 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
           </>
         }
         action={
-          <Button
-            variant="primary"
-            disabled={!chosenGo.length || !!blocked || anySaving}
-            title={chosen.length && !chosenGo.length ? "Re-cut or shorten them first" : undefined}
-            onClick={() => {
-              save(chosenGo.map((c) => c.id));
-              setPicked(null);
-            }}
-          >
-            {chosenGo.length ? `Save ${plural(chosenGo.length, "clip")}` : "Save"}
+          <Button variant="primary" disabled={!chosenGo.length || !!blocked} title={chosen.length && !chosenGo.length ? "Re-cut or shorten them first" : undefined} onClick={() => onExport(chosenGo.map((c) => c.id))}>
+            {chosenGo.length ? `Export ${plural(chosenGo.length, "clip")}` : "Export"}
           </Button>
         }
       />
@@ -517,9 +501,6 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
             <Button variant="ghost" onClick={() => setPicked([])}>
               Select
             </Button>
-            <Button disabled={!!blocked} title="What every clip is saved as" onClick={() => setAll(true)}>
-              Video settings
-            </Button>
             {addButton(false)}
             <MenuButton
               label="More for your clips"
@@ -532,22 +513,7 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
             />
           </>
         }
-        action={
-          recutFirst ? (
-            recutAll(true)
-          ) : (
-            <Button
-              variant={todo.length || anySaving ? "primary" : "secondary"}
-              busy={anySaving}
-              busyLabel="Saving…"
-              disabled={!goes.length || !!blocked}
-              title={goes.length ? "One video per clip, from your original files" : noCamera ? NO_CAMERA_IN_TIME : NOTHING_TO_SAVE}
-              onClick={() => save((todo.length ? todo : goes).map((c) => c.id))}
-            >
-              {!todo.length && goes.length ? "Save all again" : todo.length === clips.length || !todo.length ? "Save all clips" : `Save ${plural(todo.length, "clip")}`}
-            </Button>
-          )
-        }
+        action={recutFirst ? recutAll(true) : undefined}
       />
     );
     body = (
@@ -624,7 +590,6 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
       {head}
       {body}
       {adding && data && <AddClipDialog projectId={projectId} data={data} clips={clips} blocked={blocked} onAdd={addOne} onClose={() => onAdding(false)} />}
-      {all && <AllSettings projectId={projectId} which="clip" name="All your clips" clipId={sample?.id} length={sample ? sample.end - sample.start : 0} start={0} video={video} renders={renders} onReveal={reveal} onClose={() => setAll(false)} disabled={!!blocked} />}
       {asking && (
         <Dialog
           title={asking.length === 1 ? "Delete this clip?" : `Delete ${asking.length} clips?`}

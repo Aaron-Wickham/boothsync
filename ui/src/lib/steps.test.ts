@@ -9,8 +9,8 @@ const byId = (steps: ReturnType<typeof projectSteps>) => Object.fromEntries(step
 describe("projectSteps", () => {
   it("lists the eight steps with their links", () => {
     const steps = projectSteps("x", project(), [], "/p/x/import");
-    expect(steps.map((s) => s.id)).toEqual(["import", "sync", "drops", "cuts", "motion", "colour", "export", "clips"]);
-    expect(steps.map((s) => s.label)).toEqual(["Import", "Sync", "Drops", "Cuts", "Motion", "Color", "Export", "Clips"]);
+    expect(steps.map((s) => s.id)).toEqual(["import", "sync", "drops", "cuts", "motion", "colour", "clips", "export"]);
+    expect(steps.map((s) => s.label)).toEqual(["Import", "Sync", "Drops", "Cuts", "Motion", "Color", "Clips", "Export"]);
     expect(steps.map((s) => s.href)).toEqual([
       "/p/x/import",
       "/p/x/sync",
@@ -18,8 +18,8 @@ describe("projectSteps", () => {
       "/p/x/cuts",
       "/p/x/motion",
       "/p/x/colour",
-      "/p/x/export",
       "/p/x/clips",
+      "/p/x/export",
     ]);
     expect(STEP_PATHS.map((p) => `/p/x/${p}`)).toEqual(steps.map((s) => s.href));
   });
@@ -112,8 +112,8 @@ describe("the Export step", () => {
     expect(byId(projectSteps("x", project(), [], "/p/x/export", { exportDone: true })).export.state).toBe("current");
     expect(byId(projectSteps("x", project(), [], "/p/x/import")).export.href).toBe("/p/x/export");
   });
-  it("is the seventh key, after Color; Clips the eighth", () => {
-    expect(STEP_PATHS.slice(5)).toEqual(["colour", "export", "clips"]);
+  it("is the eighth key, after Clips", () => {
+    expect(STEP_PATHS.slice(5)).toEqual(["colour", "clips", "export"]);
   });
 });
 

@@ -47,6 +47,8 @@ export interface EditKeys {
   togglePhone: () => void;
   toggleSidePanels: () => void;
   galleryOn: boolean;
+  /** Export has no timeline either: Space, Undo and Esc only */
+  exportOn: boolean;
   addClip: () => void;
   clockFrom: number;
 }
@@ -107,6 +109,7 @@ export function useTimelineKeys(editKeys: EditKeys, { map, edges, maximised, set
         if (!e.repeat) (e.shiftKey ? k.toggleTab : k.addClip)();
         return;
       }
+      if (k.exportOn) return;
       if (dropsKey.current?.(e)) return;
       // [ ] with a clip open: its start and end handle, one beat (⇧ one bar), before the song map's previous / next drop
       if (k.clipOpen && !e.altKey && !e.metaKey && !e.ctrlKey && (e.code === "BracketLeft" || e.code === "BracketRight")) {

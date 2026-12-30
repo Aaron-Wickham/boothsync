@@ -24,7 +24,7 @@ from boothsync.room import sound_rows
 
 router = APIRouter(prefix="/api/projects/{project_id}/steps")
 
-STEPS = ("import", "sync", "drops", "cuts", "motion", "colour", "export", "clips")
+STEPS = ("import", "sync", "drops", "cuts", "motion", "colour", "clips", "export")
 
 
 def _failed(jobs: list[Job]) -> tuple[set[str], set[str]]:

@@ -30,7 +30,7 @@ import { AllSettings } from "../AllSettings";
 import { VideoSection } from "../VideoPresets";
 import { WatermarkSection } from "../WatermarkSettings";
 import { RenderStatus } from "../ExportPanelOut";
-import { useRevealExport } from "../ExportPanel";
+import { useRevealExport } from "../ExportRows";
 import { ClipCrowdSection } from "./ClipCrowd";
 import { savePoster } from "../../api/client";
 import { PosterSection } from "../PosterSection";
@@ -118,7 +118,7 @@ export function motionLine(view: EditView, level: Level, data: Data, preset?: st
 }
 
 /** The fade out's presets (s); the engine takes 0 to 4 s in half seconds. */
-const FADE_OUT_PRESETS = [0, 1, 2, 3, 4];
+export const FADE_OUT_PRESETS = [0, 1, 2, 3, 4];
 
 /** "Fade out at the end": Off, 1–4 s (and a half-second value in use), each a clips op (one undo step). */
 function FadeOut({ clip, hook, blockedId, off }: { clip: Clip; hook: ClipsHook; blockedId?: string; off: boolean }) {

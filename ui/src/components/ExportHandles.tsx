@@ -16,12 +16,14 @@ interface Props {
   onChange: (edge: Edge, s: number) => void | Promise<unknown>;
   /** a key moved a handle out of the view: bring master time `t` into view (the handle keeps focus) */
   onReveal?: (t: number) => void;
+  /** one end alone (Export shows each on a wave of its own) */
+  only?: Edge;
 }
 
 const EDGES: Edge[] = ["start", "end"];
 
 /**
- * The Export step's Start and End handles over the whole timeline: greyed outside them, the fades as
+ * Export's Start and End handles over a stretch of the music: greyed outside them, the fades as
  * soft ramps inside, a line where the music starts and ends. Text-coloured, never accent (the playhead
  * and the Export button are). A handle drags in whole seconds from the music, within the limits;
  * focused, ← → move it a second and ⇧ five.
@@ -38,7 +40,7 @@ export function chipSide(px: number, text: string, widthPx: number): "" | " to-l
 export const gripShift = (px: number, widthPx: number) => Math.min(Math.max(px, GRIP_HALF), widthPx - GRIP_HALF) - px;
 const GRIP_HALF = 6;
 
-export default function ExportHandles({ view, widthPx, plan, limits, onChange, onReveal }: Props) {
+export default function ExportHandles({ view, widthPx, plan, limits, onChange, onReveal, only }: Props) {
   const box = useRef<HTMLDivElement>(null);
   // a zoom or a scroll during a drag: the pointer is read on the scale shown now
   const scale = useRef({ view, widthPx });
@@ -157,7 +159,7 @@ export default function ExportHandles({ view, widthPx, plan, limits, onChange, o
           </span>
         )}
       </div>
-      {EDGES.map((edge) => {
+      {(only ? [only] : EDGES).map((edge) => {
         const px = edge === "start" ? xS : xE;
         if (!on(px)) return null;
         return (

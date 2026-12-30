@@ -34,6 +34,16 @@ export default function TimelineSkeleton() {
         ))}
       </div>
     );
+  if (pathname.endsWith("/export"))
+    return (
+      <div className="export-page tl-skeleton" aria-hidden="true">
+        <div className="export-cols" data-cols="both">
+          {[0, 1, 2].map((i) => (
+            <span key={i} className="skeleton export-skeleton" />
+          ))}
+        </div>
+      </div>
+    );
   const n = lastCameraCount(id);
   const cameras = Array.from({ length: n }, (_, i) => String(i));
   const onCuts = pathname.endsWith("/cuts");

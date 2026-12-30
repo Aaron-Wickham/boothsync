@@ -247,12 +247,18 @@ def test_reveal_only_inside_exports(client, rig, clock, reveals, tmp_path):
 def test_mutating_routes_refuse_a_foreign_origin(client, rig, reveals):
     pid, *_ = rig
     gen(client, pid)
-    before = client.get(url(pid)).json()
+
+    def view():
+        v = client.get(url(pid)).json()
+        v["saves"].pop("free")  # the disk's own number: it moves by itself
+        return v
+
+    before = view()
     for method, tail, body in [("post", "/premiere", None), ("patch", "/settings", {"lead_s": 5}),
                                ("post", "/reveal", {"path": "/x"}), ("post", "/open-premiere", {"path": "/x"})]:
         r = client.request(method, url(pid, tail), json=body, headers=EVIL)
         assert r.status_code == 403 and r.json() == {"error": "forbidden_origin"}, tail
-    assert client.get(url(pid)).json() == before and reveals == []
+    assert view() == before and reveals == []
 
 
 # -- open in Premiere (the apps folder is a temp folder; `open` is never run) ----------------

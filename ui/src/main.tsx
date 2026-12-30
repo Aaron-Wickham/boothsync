@@ -14,6 +14,7 @@ import "./styles/ui.css";
 import "./styles/sync.css";
 import "./styles/panels.css";
 import "./styles/clips.css";
+import "./styles/export.css";
 import "./styles/markers.css";
 import "./styles/pickers.css";
 import "./styles/colour.css";

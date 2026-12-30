@@ -22,8 +22,8 @@ export const PROJECT_SHORTCUTS: Shortcut[] = [
   { keys: "⌥4", action: "Go to Cuts" },
   { keys: "⌥5", action: "Go to Motion" },
   { keys: "⌥6", action: "Go to Color" },
-  { keys: "⌥7", action: "Go to Export" },
-  { keys: "⌥8", action: "Go to Clips" },
+  { keys: "⌥7", action: "Go to Clips" },
+  { keys: "⌥8", action: "Go to Export" },
   { keys: "⇧J", action: "Show or hide jobs" },
 ];
 
@@ -139,6 +139,15 @@ export const CLIPS_SHORTCUTS: Shortcut[] = [
   { keys: "Esc", action: "Stop choosing clips" },
 ];
 
+/** The Export page: no timeline either. The arrows are its picture's and its two ends'. */
+export const EXPORT_SHORTCUTS: Shortcut[] = [
+  { keys: "Space", action: "Play or pause" },
+  { keys: "← →", action: "On the set's wave or an end: move it 1 s", hint: "With the wave under the picture, or the start or end, focused: move it one second" },
+  { keys: "⇧← ⇧→", action: "The same, 10 s on the wave and 5 s on an end" },
+  { keys: "⌘Z ⇧⌘Z", action: "Undo or redo" },
+  { keys: "Esc", action: "Stop the start or end you are watching" },
+];
+
 /** A clip open: its own keys, then the ones for its cuts. */
 export const CLIP_SHORTCUTS: Shortcut[] = [
   { keys: "[ ]", action: "Start a beat earlier, end a beat later" },
@@ -166,9 +175,10 @@ export const TIMELINE_SHORTCUTS: Shortcut[] = [
   ...COLOUR_SHORTCUTS,
   ...CLIPS_SHORTCUTS,
   ...CLIP_SHORTCUTS,
+  ...EXPORT_SHORTCUTS,
 ];
 
-const STEP_SHORTCUTS: Record<TimelineStep, Shortcut[]> = { drops: DROPS_SHORTCUTS, cuts: CUTS_SHORTCUTS, motion: MOTION_SHORTCUTS, colour: COLOUR_SHORTCUTS, export: [], clips: CLIPS_SHORTCUTS };
+const STEP_SHORTCUTS: Record<TimelineStep, Shortcut[]> = { drops: DROPS_SHORTCUTS, cuts: CUTS_SHORTCUTS, motion: MOTION_SHORTCUTS, colour: COLOUR_SHORTCUTS, clips: CLIPS_SHORTCUTS, export: EXPORT_SHORTCUTS };
 
 export interface ShortcutGroup {
   /** "This screen", a Timeline step's name ("Drops"), "Timeline" or "Everywhere". */
@@ -182,7 +192,7 @@ export interface ShortcutGroup {
  * The keys of the screen at `pathname` (left out when it has none), then the ones that work
  * everywhere; project keys only under /p/. On a Timeline step: this step's keys, then the ones on
  * every step ("Timeline"); the other steps' keys and Everywhere come after, folded (`more`). The Clips
- * page has no timeline, so it lists only its own; an open clip has its own list and the timeline's.
+ * and Export pages have no timeline, so they list only their own; an open clip has its own list and the timeline's.
  */
 export function shortcutGroups(pathname: string): ShortcutGroup[] {
   const step = stepOfPath(pathname);
@@ -190,12 +200,13 @@ export function shortcutGroups(pathname: string): ShortcutGroup[] {
   const tail = { title: "Everywhere", items: everywhere };
   const clip = clipOfPath(pathname) !== null;
   if (step === "clips" && !clip) return [{ title: STEP_NAMES.clips, items: CLIPS_SHORTCUTS }, tail];
+  if (step === "export") return [{ title: STEP_NAMES.export, items: EXPORT_SHORTCUTS }, tail];
   if (step) {
     const own = clip ? CLIP_SHORTCUTS : STEP_SHORTCUTS[step];
     return [
       ...(own.length ? [{ title: clip ? "This clip" : STEP_NAMES[step], items: own }] : []),
       { title: "Timeline", items: clip ? TIMELINE_EVERYWHERE.filter((s) => !s.action.startsWith("In Songs or Sections")) : TIMELINE_EVERYWHERE },
-      ...TIMELINE_STEPS.filter((s) => s !== step && STEP_SHORTCUTS[s].length > 0).map((s) => ({ title: STEP_NAMES[s], items: STEP_SHORTCUTS[s], more: true })),
+      ...TIMELINE_STEPS.filter((s) => s !== step && s !== "export" && STEP_SHORTCUTS[s].length > 0).map((s) => ({ title: STEP_NAMES[s], items: STEP_SHORTCUTS[s], more: true })),
       { ...tail, more: true },
     ];
   }
