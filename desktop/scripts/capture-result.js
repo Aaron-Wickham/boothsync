@@ -10,6 +10,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const RESULT = { w: 720, h: 1280, maxS: 30, leadS: 12, fadeS: 0.5, bytes: 7_400_000, audioK: 160, maxK: 3500 };
 const CAM = { w: 1920, h: 1080 };
+/** The page's row of clips: how many, their size, and the moments after a clip's drop to
+ * choose its picture from, best guess first: on the drop itself the DJ is moving, two seconds on they have settled. */
+const TILE = { count: 5, w: 720, h: 1280, after: [2, 3, 1, 4, 0.4], enough: 0.8 };
 
 /** The top bar's job badge, taken out of the pictures only (webContents.insertCSS). */
 const HIDE_JOBS_CSS = ".jobs-btn, .folder-line { display: none !important; }"; // the folder is this Mac's own
@@ -19,6 +22,33 @@ function bestClip(clips) {
   const rank = (c) => c.rank ?? Number.MAX_SAFE_INTEGER;
   return (clips || []).filter((c) => c.in_range && !c.stale).sort((a, b) => rank(a) - rank(b) || a.start - b.start)[0] || null;
 }
+
+/** The clips in the page's row: the best ranked ones that can be saved, best first. */
+function tileClips(clips) {
+  const rank = (c) => c.rank ?? Number.MAX_SAFE_INTEGER;
+  return (clips || []).filter((c) => c.in_range && !c.stale).sort((a, b) => rank(a) - rank(b) || a.start - b.start).slice(0, TILE.count);
+}
+
+/** The moments to try for a clip's picture, all inside it: just after its drop (else its middle). */
+const tileMoments = (clip) => TILE.after.map((s) => Math.min(clip.end - 0.5, (clip.drop_t ?? (clip.start + clip.end) / 2) + s));
+
+/** ffmpeg's arguments to measure how blurred the DJ's part of a picture is (it prints lavfi.blur=<n>, more is worse). */
+const blurArgs = (src) => ["-hide_banner", "-loglevel", "error", "-i", src, "-vf",
+  "crop=iw:ih*0.45:0:ih*0.08,blurdetect=block_width=32:block_height=32:block_pct=40,metadata=print:file=-", "-f", "null", "-"];
+const blurOf = (printed) => Number((/lavfi\.blur=([\d.]+)/.exec(printed) || [])[1]) || Infinity;
+
+/**
+ * The picture to show: the first that is nearly as clear as the clearest one. Clear is sharp (little blur) and not
+ * dark (of one size, a dark picture makes a small JPEG).
+ */
+const clearest = (shots) => {
+  const score = (s) => s.bytes / s.blur ** 2;
+  const best = Math.max(...shots.map(score));
+  return shots.find((s) => score(s) >= best * TILE.enough) || null;
+};
+
+/** ffmpeg's arguments for a clip's picture, from the frame the engine saved at full quality. */
+const tileArgs = (src, dest) => ["-hide_banner", "-loglevel", "error", "-y", "-i", src, "-map_metadata", "-1", "-vf", `scale=${TILE.w}:${TILE.h}:flags=lanczos`, "-q:v", "3", dest];
 
 /**
  * Which part of a clip is shown, in seconds of its video: all of it up to maxS, else maxS of it, from the
@@ -141,4 +171,4 @@ const roleLabel = (role) => ROLES[role] || role;
 /** A still's description, by what the camera films (never its name: that can be a person's). */
 const stillAlt = (n, role) => `Camera ${n} at the same moment of the set${VIEWS[role] ? `: ${VIEWS[role]}` : ""}.`;
 
-module.exports = { RESULT, CAM, HIDE_JOBS_CSS, bestClip, resultWindow, videoRate, resultArgs, posterArgs, waitForJob, unsavedOps, needColour, previewsLinked, previewLut, momentOf, stillArgs, roleLabel, stillAlt };
+module.exports = { RESULT, CAM, TILE, tileClips, tileMoments, blurArgs, blurOf, clearest, tileArgs, HIDE_JOBS_CSS, bestClip, resultWindow, videoRate, resultArgs, posterArgs, waitForJob, unsavedOps, needColour, previewsLinked, previewLut, momentOf, stillArgs, roleLabel, stillAlt };

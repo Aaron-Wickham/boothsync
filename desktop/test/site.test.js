@@ -2,7 +2,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
-const { camTag, checksumOf, clock, formatSize, metaLine, nextStep, noteItems, setCaption, setClock, setStrip, usable } = require("../../site/site.js");
+const { camTag, clock, formatSize, metaLine, nextStep, noteItems, setCaption, setClock, setStrip, usable } = require("../../site/site.js");
 
 test("the .dmg's size reads as the Finder says it", () => {
   assert.equal(formatSize(556_123_456), "556 MB");
@@ -71,20 +71,6 @@ test("a camera's tag: its name and what it films, or nothing to show without a n
 test("the strip's caption comes from the set's own numbers, or stays as written", () => {
   assert.equal(setCaption({ analysis_s: 231, cuts: 356 }), "Each red line is a drop. BoothSync found them from the music alone, in under 4 minutes on an Apple silicon Mac, then made 356 cuts.");
   assert.equal(setCaption({ analysis_s: 231 }), "");
-});
-
-test("the .dmg's SHA-256 on the page: only a real one, in lower case", () => {
-  const sha = "AB".repeat(32);
-  assert.equal(checksumOf({ sha256: ` ${sha} ` }), "ab".repeat(32));
-  assert.equal(checksumOf({ sha256: "abc" }), "");
-  assert.equal(checksumOf({ sha256: "z".repeat(64) }), "");
-  assert.equal(checksumOf({}), "");
-  assert.equal(checksumOf(null), "");
-});
-
-test("the page has a place for the checksum: hidden until the feed gives one, monospace, with Copy", () => {
-  const html = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "..", "site", "index.html"), "utf8");
-  assert.match(html, /<p class="checksum" id="checksum" hidden>.*<code id="checksum-value"[^>]*><\/code>.*<button type="button" class="checksum-copy" id="checksum-copy">Copy<\/button><\/p>/);
 });
 
 test("the page's download buttons use the releases repo's current name; the feed's own link is left alone elsewhere", () => {

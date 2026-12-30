@@ -311,10 +311,9 @@ does for multicam DJ sets, how, the eight steps, and the download. `index.html`,
 `licences.html`, the icon and Geist's files; nothing loads from anywhere else (no fonts, scripts or
 trackers from other sites, and a strict content security policy).
 
-- **Download, version, notes, checksum**: from `latest.json` beside the page, the same file the app's
-  update check reads (the link, the version, the size, the notes as a list, `items`, and the .dmg's
-  SHA-256, `sha256`, shown small under the button, selected whole on a click, with Copy). The same
-  checksum ends the release's notes on GitHub, in both repos. The app itself never downloads the .dmg, so
+- **Download, version, notes**: from `latest.json` beside the page, the same file the app's
+  update check reads (the link, the version, the size, the notes as a list, `items`). The .dmg's
+  SHA-256 is in it too (`sha256`), but not on the page: it ends the release's notes on GitHub, in both repos. The app itself never downloads the .dmg, so
   it never checks it: it only opens the download page.
 - **Product images** (`shots/*.jpg`), **the drop video** (`shots/drop.mp4`, 12 s of the app playing
   through a drop in Program view, with that stretch of the mixer recording as its sound) and **the set
@@ -324,7 +323,8 @@ trackers from other sites, and a strict content security policy).
   (`scripts/site-variants.js`, encoded by Chromium itself, no image tool needed), which the page offers
   through `srcset`. Last come `cam-1.jpg`, `cam-2.jpg`… (one moment of the set from every camera, from the
   original files) and `result.mp4` with `result.jpg` (the set's best clip, as Save clip writes it, at most
-  30 s; `scripts/capture-result.js`). The job badge is hidden in the pictures. The copies in `site/shots` are the last ones committed; the live site keeps its own,
+  30 s; `scripts/capture-result.js`), `clip-tile-1.jpg` to `clip-tile-5.jpg` (a finished frame of each of its best
+  clips, from the original files) and `clip-follow.jpg` (one clip's picture on its own screen). The job badge is hidden in the pictures. The copies in `site/shots` are the last ones committed; the live site keeps its own,
   retaken when the screens changed (below).
 - **Publishing**: each auto-release copies main's `site/` and its `latest.json` into the releases repo's
   `docs/` (GitHub Pages). The images there stay as they are unless `ui/` or the capture scripts changed

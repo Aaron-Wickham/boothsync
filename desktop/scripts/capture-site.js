@@ -6,7 +6,8 @@
 // srcset asks for (scripts/site-variants.js), <out>/shots.json (each image's size, files and alt text)
 // and <out>/set.json (the set strip: its songs and drops). Then what BoothSync makes (capture-result.js):
 // cam-<n>.jpg, one moment of the set from every camera, and result.mp4 with its poster result.jpg, the set's
-// best clip as Save clip writes it. The top bar's job badge is hidden in the pictures. The step tours are marked as seen first,
+// best clip as Save clip writes it, clip-tile-<n>.jpg, finished frames of its best clips, and clip-follow.jpg,
+// one clip's picture on its own screen. The top bar's job badge is hidden in the pictures. The step tours are marked as seen first,
 // so none covers the screen. On that copy (only), drops still to check are confirmed and the edit is made
 // again if that left it out of date, and a copy with no clips gets one around every drop: the images show
 // a finished project, not a to-do banner. A camera filmed flat gets its normal colour too (addColour). Before any of that it waits (up to 10 minutes, saying how it's
@@ -20,7 +21,7 @@ const { spawn, execFileSync } = require("node:child_process");
 const { app, BrowserWindow, nativeImage } = require("electron");
 const { variantWindow, variantsOf } = require("./site-variants.js");
 const { waitForAnalysis, retryOn409, offlineIn, waitForJobs } = require("./capture-wait.js");
-const { RESULT, CAM, HIDE_JOBS_CSS, bestClip, resultWindow, resultArgs, posterArgs, waitForJob, unsavedOps, needColour, previewsLinked, previewLut, momentOf, stillArgs, roleLabel, stillAlt } = require("./capture-result.js");
+const { RESULT, CAM, TILE, tileClips, tileMoments, blurArgs, blurOf, clearest, tileArgs, HIDE_JOBS_CSS, bestClip, resultWindow, resultArgs, posterArgs, waitForJob, unsavedOps, needColour, previewsLinked, previewLut, momentOf, stillArgs, roleLabel, stillAlt } = require("./capture-result.js");
 
 const [base, pid, out] = process.argv.slice(-3);
 const W = 1440;
@@ -276,6 +277,68 @@ async function saveResult(out) {
   }
 }
 
+/**
+ * <out>/clip-tile-<n>.jpg (9:16): the page's row of clips. Each is a finished frame of one of the set's best clips,
+ * from the original files, as Save poster writes it into the copy's own exports folder; that file is removed.
+ */
+async function clipTiles(encoder, out) {
+  const api = `/api/projects/${pid}`;
+  const { saves } = await call("GET", `${api}/export`);
+  if (saves.source !== "project") throw new Error("the demo copy saves outside its own folder");
+  const clips = tileClips((await call("GET", `${api}/clips`)).clips);
+  if (clips.length < TILE.count) throw new Error(`${clips.length} clips to show, the page has room for ${TILE.count}`);
+  const made = [];
+  for (const [i, clip] of clips.entries()) {
+    const name = `clip-tile-${i + 1}`;
+    const tmp = path.join(out, `${name}.tmp.jpg`);
+    const tried = [];
+    for (const t of tileMoments(clip)) {
+      const r = await fetch(`${base}${api}/export/poster?t=${t}&clip_id=${clip.id}`);
+      if (!r.ok) continue;
+      const jpeg = Buffer.from(await r.arrayBuffer());
+      fs.writeFileSync(tmp, jpeg);
+      tried.push({ t, bytes: jpeg.length, blur: blurOf(execFileSync("ffmpeg", blurArgs(tmp), { encoding: "utf8" })) });
+    }
+    fs.rmSync(tmp, { force: true });
+    const pick = clearest(tried);
+    if (!pick) throw new Error("no picture of a clip");
+    let saved = null;
+    await call("PATCH", `${api}/clips`, { ops: [{ op: "set_poster", id: clip.id, t: pick.t }] });
+    try {
+      saved = (await call("POST", `${api}/export/poster`, { clip_id: clip.id, exists: "both" })).path;
+      execFileSync("ffmpeg", tileArgs(saved, tmp));
+      const variants = await variantsOf(encoder, name, fs.readFileSync(tmp), "image/jpeg", TILE.w, out);
+      made.push({ tmp, dest: path.join(out, `${name}.jpg`), meta: { name, file: `${name}.jpg`, width: TILE.w, height: TILE.h, alt: "A vertical clip of the set, framed on the DJ.",
+        variants: variants.map(({ file, width, type }) => ({ file, width, type })) } });
+    } finally {
+      if (saved) fs.rmSync(saved, { force: true });
+      await call("PATCH", `${api}/clips`, { ops: [{ op: "set_poster", id: clip.id, t: clip.poster_t ?? null }] });
+    }
+  }
+  for (const m of made) fs.renameSync(m.tmp, m.dest);
+  console.log(`clip-tile-1.jpg to clip-tile-${made.length}.jpg ${TILE.w}×${TILE.h}`);
+  return made.map((m) => m.meta);
+}
+
+/** <out>/clip-follow.jpg: only the clip's own picture on the open clip's screen, with the box that follows the DJ. */
+async function followPicture(win, encoder, out) {
+  const at = await win.webContents.executeJavaScript(`(() => {
+    const w = document.querySelector(".vw-window");
+    if (!w || !document.querySelector(".vw-following") || !document.querySelector(".vw-followed")) return null;
+    const r = w.getBoundingClientRect();
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
+  })()`);
+  if (!at) return console.error("clip-follow.jpg not taken: nobody is followed at that moment");
+  const whole = Object.fromEntries(Object.entries(at).map(([k, v]) => [k, Math.round(v * SCALE)]));
+  const img = await win.webContents.capturePage(whole);
+  const { width, height } = img.getSize();
+  fs.writeFileSync(path.join(out, "clip-follow.jpg"), img.toJPEG(88));
+  const variants = await variantsOf(encoder, "clip-follow", img.toPNG(), "image/png", width, out);
+  console.log(`clip-follow.jpg ${width}×${height}`);
+  return { name: "clip-follow", file: "clip-follow.jpg", width, height, alt: "One clip in the app. A dashed box tracks the DJ, labeled Following the DJ.",
+    variants: variants.map(({ file, width: w, type }) => ({ file, width: w, type })) };
+}
+
 let win0 = null;
 const fetchJson = (url) => win0.webContents.executeJavaScript(`fetch(${JSON.stringify(url)}).then((r) => r.json())`);
 
@@ -347,6 +410,10 @@ app.whenReady().then(async () => {
       const variants = await variantsOf(encoder, shot.name, img.toPNG(), "image/png", size.width, out);
       meta.push({ name: shot.name, file: `${shot.name}.jpg`, width: size.width, height: size.height, alt: shot.alt,
         variants: variants.map(({ file, width, type }) => ({ file, width, type })) });
+      if (shot.name === "clip") {
+        const f = await followPicture(win, encoder, out);
+        if (f) meta.push(f);
+      }
       console.log(`${shot.name}.jpg ${size.width}×${size.height} (+ ${variants.map((v) => v.file).join(", ")})`);
     }
     // the set's own pictures and a finished clip: without them the app's images still go out
@@ -357,6 +424,11 @@ app.whenReady().then(async () => {
       } catch (e) {
         console.error("camera stills not taken:", e.message);
       }
+    }
+    try {
+      meta.push(...(await clipTiles(encoder, out)));
+    } catch (e) {
+      console.error("the row of clips not taken:", e.message);
     }
     try {
       const r = await saveResult(out);
