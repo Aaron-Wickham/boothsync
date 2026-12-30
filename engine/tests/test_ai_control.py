@@ -15,7 +15,7 @@ from test_analysis_effective import bar_t
 from test_api import client, media, new_project, wait_idle  # noqa: F401
 from test_api_analysis import fake  # noqa: F401
 from test_api_edit import add_recording, rig  # noqa: F401
-from test_watermark import image
+from test_watermark import image, needs_sips
 
 
 def undo(ai, pid):  # noqa: F811
@@ -427,6 +427,7 @@ def test_every_export_setting(client, rig, ai):  # noqa: F811
     assert client.get(f"/api/projects/{pid}/export/video?for=set").json()["recipe"] == was
 
 
+@needs_sips
 def test_a_watermark_on_each_kind_of_video(client, rig, ai, tmp_path):  # noqa: F811
     pid, _ = rig
     ai("make_cuts", project_id=pid)
