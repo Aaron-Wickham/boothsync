@@ -11,18 +11,19 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Depends, Query
 from fastapi.responses import FileResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from boothsync.analysis.effective import EffectiveAnalysis
 from boothsync.analysis.store import is_current
 from boothsync.api.edit import get_edit_service
 from boothsync.api.edit_service import EditService, cached_people
+from boothsync.api.edit_service import InvalidOp as EditRefused
 from boothsync.api.colour import looks_now, set_shots
 from boothsync.api.export import clip_fingerprints, colour_state
 from boothsync.api.services import ApiError, Services, find_recording, get_services
-from boothsync.clips import InvalidOp, OpsBody, apply_ops, clean_edges, clip_views, needs_analysis
+from boothsync.clips import CLIP_MAX_S, CLIP_MIN_S, InvalidOp, OpsBody, apply_ops, clean_edges, clip_views, needs_analysis, span_of_length
 from boothsync.clips_thumb import first_cut, render_thumb, thumb_keys, thumb_source
-from boothsync.api.clip_edit_ops import find_clip
+from boothsync.api.clip_edit_ops import SPAN_LIMITS, SetSpanOp, find_clip
 from boothsync.edit import store as edit_store
 from boothsync.grade import as_drawn, camera_look, cut_colour, shown_look
 from boothsync.media.ffmpeg import FFmpegError
@@ -207,10 +208,98 @@ def patch_clips(project_id: str, body: Any = Body(None), svc: Services = Depends
             edit_store.bring_back_clip_edit(pdir, cid)  # False: no edit was set aside, or it has a newer one
     if result["added"]:
         svc.frame_new_clips(project_id)
+    return {"clips": _views(project_id, svc, es), **result}
+
+
+def _views(project_id: str, svc: Services, es: EditService) -> list[dict]:
+    """The clips as the list's own GET gives them: without the fingerprints every saved clip read "Changed since saved"."""
     project = svc.load(project_id)
+    pdir = svc.store.project_dir(project_id)
     a = _current(svc, project_id, project)
-    # the same facts as the list's own GET: without the fingerprints every saved clip read "Changed since saved"
     views = clip_views(project.clips, a, edit_states=es.clip_edit_states(project_id),
                        fingerprints=clip_fingerprints(es, project_id, project) if a is not None else None,
                        thumb_keys=thumb_keys(project, pdir, _people(project, pdir), _colour(es, project_id, project)))
-    return {"clips": [v.model_dump(mode="json") for v in views], **result}
+    return [v.model_dump(mode="json") for v in views]
+
+
+class _Span(BaseModel):
+    model_config = {"extra": "forbid", "allow_inf_nan": False}
+    id: str
+    start: float = Field(ge=0)
+    end: float = Field(gt=0)
+
+
+class LengthBody(BaseModel):
+    """`ids` and `seconds`, or `spans`: where each clip is to be (what `before` gave, to take a change back)."""
+    model_config = {"extra": "forbid", "allow_inf_nan": False}
+    ids: list[str] = Field(default_factory=list, max_length=100)
+    seconds: float | None = Field(None, ge=CLIP_MIN_S, le=CLIP_MAX_S)
+    spans: list[_Span] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def _one_way(self):
+        if bool(self.ids and self.seconds is not None) == bool(self.spans) or (self.spans and (self.ids or self.seconds is not None)):
+            raise ValueError("give ids and seconds, or spans")
+        return self
+
+
+@router.post("/length")
+def set_length(project_id: str, body: Any = Body(None), svc: Services = Depends(get_services),
+               es: EditService = Depends(get_edit_service)) -> dict:
+    """Body {ids, seconds}: each of those clips made as long as `seconds` allows, in whole bars (15 to 60). A clip keeps
+    its start and its end moves (boothsync.clips.span_of_length). One with cuts of its own has them trimmed, or the new
+    time filled from the set's cuts, as its own set_span does; one without just takes the new ends. Each clip stands
+    alone: answers {clips, changed: [ids], refused: [{id, detail}], before: [{id, start, end}]}. Body {spans: `before`}
+    puts those clips back where they were (cuts of a clip's own that were trimmed away come back as the set's).
+    409 no_analysis without a current analysis."""
+    try:
+        want = LengthBody.model_validate(body)
+    except ValidationError as exc:
+        err = exc.errors()[0]
+        raise ApiError(400, {"error": "invalid_op", "index": None,
+                             "detail": f"{'.'.join(str(x) for x in err.get('loc', ()))}: {err.get('msg', 'invalid')}"}) from None
+    project = svc.load(project_id)
+    a = _current(svc, project_id, project)
+    if a is None:
+        raise svc.no_analysis(project)
+    own = es.clip_edit_states(project_id)
+    changed: list[str] = []
+    refused: list[dict] = []
+    plain: dict[str, tuple[float, float]] = {}
+    before: list[dict] = []
+    to = {x.id: (x.start, x.end) for x in want.spans}
+    for cid in dict.fromkeys(to or want.ids):
+        clip = next((c for c in project.clips if c.id == cid), None)
+        if clip is None:
+            refused.append({"id": cid, "detail": "That clip is no longer in the bank."})
+            continue
+        s, e = to[cid] if to else span_of_length(a, clip.start, clip.end, want.seconds)
+        was = {"id": cid, "start": clip.start, "end": clip.end}
+        if abs(s - clip.start) < 1e-6 and abs(e - clip.end) < 1e-6:
+            continue
+        if not CLIP_MIN_S - 1e-6 <= e - s <= CLIP_MAX_S + 1e-6:
+            refused.append({"id": cid, "detail": SPAN_LIMITS})
+        elif cid in own:
+            try:
+                es.patch_shots(project_id, [SetSpanOp(op="set_span", start=s, end=e)], cid)
+                changed.append(cid)
+                before.append(was)
+            except EditRefused as exc:
+                refused.append({"id": cid, "detail": exc.detail})
+            except ApiError as exc:
+                refused.append({"id": cid, "detail": str(exc.body.get("detail", ""))})
+        else:
+            plain[cid] = (s, e)
+            before.append(was)
+    if plain:
+        def apply(p: Project) -> None:
+            for c in p.clips:
+                if c.id in plain:
+                    c.start, c.end = plain[c.id]
+                    if c.poster_t is not None and not c.start <= c.poster_t <= c.end:
+                        c.poster_t = None  # back to the app's own pick
+
+        with es.project_lock(project_id):
+            svc.mutate(project_id, apply)
+        changed += list(plain)
+    return {"clips": _views(project_id, svc, es), "changed": changed, "refused": refused, "before": before}

@@ -168,9 +168,10 @@ main:focus { outline: none; } /* reached by the skip link: the content itself is
 .app-bar-next:not(:empty) { display: flex; margin-right: var(--sp-1); }
 /* one width for every step's name, so the pill and the steps beside it never shift */
 .next-pill .btn { min-width: 122px; height: var(--ctl-h-sm); gap: var(--sp-1); padding: 0 var(--sp-2) 0 var(--sp-3); }
-/* why it is off, under it: the bar's height holds both, and a long reason runs to the left */
-.next-pill { display: flex; flex-direction: column; align-items: flex-end; }
-.next-why { display: flex; justify-content: flex-end; width: 0; margin-right: var(--sp-1); font: var(--type-caption); line-height: 1.15; color: var(--text-muted); white-space: nowrap; pointer-events: none; }
+/* off, it says why in place of its name, on the bar's one line: as wide as the reason needs */
+.next-pill { display: flex; }
+.next-pill .btn:has(.next-why) { padding-inline: var(--sp-3); }
+.next-why { white-space: nowrap; }
 /* the padding keeps Next clear of the last step when a long project name takes the spare room */
 .app-bar-right { margin-left: auto; padding-left: var(--sp-3); display: flex; align-items: center; gap: var(--sp-2); }
 /* as high as Next and Help beside it */
@@ -1382,3 +1383,5 @@ body.ws-moving { cursor: grabbing; user-select: none; }
 .export-grip:hover { color: var(--text); }
 .export-row.dragged { background: var(--surface-3); border-radius: var(--r-sm); }
 .export-row.dragged .export-grip { cursor: grabbing; }
+/* Clips, several chosen: what they all get, beside Select all */
+.clips-length { display: inline-flex; align-items: center; gap: var(--sp-2); white-space: nowrap; }

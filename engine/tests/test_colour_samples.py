@@ -39,6 +39,17 @@ def test_faces_are_read_from_the_picture_as_filmed():
     assert len(m.face) and np.allclose(m.face, [0.7, 0.4, 0.3])
 
 
+def test_the_people_in_the_dark_behind_the_nearest_face_are_not_judged_by():
+    f = _frames(0.6, 0.6)
+    f[:, 20:40, 30:50] = [0.7, 0.4, 0.3]  # the DJ, near the camera
+    f[:, 5:13, 2:10] = [0.02, 0.02, 0.03]  # someone in the crowd, small and in the dark
+    f[:, 20:36, 60:76] = [0.5, 0.3, 0.2]  # someone beside the DJ, about as near
+    boxes = [(30 / 80, 20 / 60, 20 / 80, 20 / 60), (2 / 80, 5 / 60, 8 / 80, 8 / 60), (60 / 80, 20 / 60, 16 / 80, 16 / 60)]
+    m = cs.seen_in(f, Look(), lambda _: boxes)
+    seen = {tuple(np.round(p, 2)) for p in m.face}
+    assert seen == {(0.7, 0.4, 0.3), (0.5, 0.3, 0.2)}
+
+
 def test_walls_need_ordinary_light():
     grey = np.random.default_rng(1).uniform(0.4, 0.7, (4000, 1)) * np.ones(3)
     assert len(cs.grey_walls(grey, grey)) > 1000

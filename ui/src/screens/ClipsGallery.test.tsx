@@ -16,7 +16,7 @@ vi.mock("../api/client", async (orig) => {
       ...actual.api,
       getProject: vi.fn(), projectJobs: vi.fn(), health: vi.fn(), waveform: vi.fn(), getAnalysis: vi.fn(), patchOverrides: vi.fn(),
       getEdit: vi.fn(), generateEdit: vi.fn(), patchEditSettings: vi.fn(), patchShots: vi.fn(), patchEffects: vi.fn(), saveDefaultsFromProject: vi.fn(),
-      getClips: vi.fn(), patchClips: vi.fn(), exportClips: vi.fn(), revealExport: vi.fn(), clipEdit: vi.fn(), getFraming: vi.fn(),
+      getClips: vi.fn(), patchClips: vi.fn(), setClipsLength: vi.fn(), setClipsSpans: vi.fn(), exportClips: vi.fn(), revealExport: vi.fn(), clipEdit: vi.fn(), getFraming: vi.fn(),
     },
     subscribe: vi.fn(),
     startRender: vi.fn(),
@@ -408,6 +408,29 @@ describe("Clips page: choosing several, and deleting", () => {
     expect(primaries()).toHaveLength(1);
     fireEvent.click(p.getByRole("button", { name: "Save 2 clips" }));
     await waitFor(() => expect(vi.mocked(startRender).mock.calls.map(([, w]) => w)).toEqual([{ clip_id: "a" }, { clip_id: "c" }]));
+  });
+
+  it("Length makes the chosen clips one length in one request, and says what was left as before", async () => {
+    a.getClips.mockResolvedValue({ clips: three });
+    const before = [{ id: "a", start: 150, end: 190 }, { id: "c", start: 600, end: 640 }];
+    a.setClipsLength.mockResolvedValueOnce({ clips: three, changed: ["a", "c"], refused: [], before }).mockResolvedValueOnce({ clips: three, changed: ["a"], refused: [{ id: "c", detail: "A clip is 15 to 60 seconds." }], before: [before[0]] });
+    a.setClipsSpans.mockResolvedValue({ clips: three, changed: ["a", "c"], refused: [], before: [] });
+    renderAt("/p/p1/clips");
+    const p = await panel();
+    await p.findByText("Clip a");
+    fireEvent.click(p.getByRole("button", { name: "Select" }));
+    const length = () => within(p.getByRole("radiogroup", { name: "Length of the selected clips" }));
+    expect(length().getByRole("radio", { name: "60 s" })).toBeDisabled(); // nothing chosen yet
+    fireEvent.click(p.getByRole("button", { name: /^Select Clip a/ }));
+    fireEvent.click(p.getByRole("button", { name: /^Select Clip c/ }));
+    fireEvent.click(length().getByRole("radio", { name: "60 s" }));
+    await waitFor(() => expect(a.setClipsLength).toHaveBeenCalledWith("p1", ["a", "c"], 60));
+    await waitFor(() => expect(length().getByRole("radio", { name: "30 s" })).toBeEnabled());
+    expect(p.getByText("2 clips selected")).toBeInTheDocument(); // still choosing: another change can follow
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(a.setClipsSpans).toHaveBeenCalledWith("p1", before));
+    fireEvent.click(length().getByRole("radio", { name: "30 s" }));
+    expect(await p.findByText("1 clip was left as before. A clip is 15 to 60 seconds.")).toBeInTheDocument();
   });
 
   it("deleting asks first; Keep changes nothing; the delete is one request and one Undo", async () => {

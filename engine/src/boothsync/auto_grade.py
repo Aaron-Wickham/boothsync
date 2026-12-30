@@ -246,12 +246,18 @@ def _shared(a: Shots, b: Shots) -> list[float]:
     return [t for t, m in b.moments.items() if len(m.raw) and t in a.moments and len(a.moments[t].raw)]
 
 
-def apart(a: Shots, ga: Grade, b: Shots, gb: Grade, colour: bool = True) -> float:
+def apart(a: Shots, ga: Grade, b: Shots, gb: Grade, colour: bool = True, shown: bool = False) -> float:
+    """`shown`: between the pictures with each camera's look over them."""
     shared = _shared(a, b)
     if len(shared) < MIN_SHARED:
         return float("nan")
-    return float(np.mean([np.abs(tones(Pixels(b.look, b.moments[t].raw).picture(gb), colour) - tones(Pixels(a.look, a.moments[t].raw).picture(ga), colour)).mean()
-                          for t in shared]))
+    return float(np.mean([np.abs(tones(Pixels(b.look, b.moments[t].raw).picture(gb, shown), colour)
+                                 - tones(Pixels(a.look, a.moments[t].raw).picture(ga, shown), colour)).mean() for t in shared]))
+
+
+def _over(look: Look) -> tuple:
+    """What is drawn over a camera's grade."""
+    return (None, None) if is_plain(look.mood) else (look.mood, look.file)
 
 
 def leader(cameras: Sequence[Shots]) -> str | None:
@@ -264,13 +270,15 @@ def leader(cameras: Sequence[Shots]) -> str | None:
 
 
 def follow(s: Shots, lead: Shots, lead_grade: Grade) -> Result:
-    """The settings that bring a camera to the leading one's graded picture (before the look, which both get)."""
+    """The settings that bring a camera to the leading one's graded picture: before the look when both get the same one,
+    and as it is shown when they don't (a look on one camera alone is a part of how far apart they are)."""
     shared = _shared(lead, s)
     if len(shared) < MIN_SHARED:
         return Result(s.camera_id, "alone", look_good(s))
     mono = not is_plain(s.look.mood) and s.look.mood.name == "mono"
+    shown = _over(s.look) != _over(lead.look)
     px = [Pixels(s.look, s.moments[t].raw) for t in shared]
-    led = [Pixels(lead.look, lead.moments[t].raw).picture(lead_grade) for t in shared]
+    led = [Pixels(lead.look, lead.moments[t].raw).picture(lead_grade, shown) for t in shared]
     both = [t for t in s.moments if t in lead.moments and len(s.moments[t].wall) and len(lead.moments[t].wall)]
     mine = [Pixels(s.look, s.moments[t].wall) for t in both]
     theirs = [_wall(Pixels(lead.look, lead.moments[t].wall), lead_grade) for t in both]
@@ -279,7 +287,7 @@ def follow(s: Shots, lead: Shots, lead_grade: Grade) -> Result:
     cut = min(float((whole.picture(s.hand).max(axis=1) >= CUT_OFF).mean()), 0.004)
     led_cut = float((np.concatenate(led).max(axis=1) >= CUT_OFF).mean())
     led_dark = measures(np.concatenate(led), None)["dark"]
-    both_faces = [(Pixels(s.look, s.moments[t].face), _luma(Pixels(lead.look, lead.moments[t].face).picture(lead_grade)))
+    both_faces = [(Pixels(s.look, s.moments[t].face), _luma(Pixels(lead.look, lead.moments[t].face).picture(lead_grade, shown)))
                   for t in shared if len(s.moments[t].face) and len(lead.moments[t].face)]
     high = {"exposure": FOLLOW_STOPS} | ({"shadows": SHADOWS_8BIT} if s.thin else {})
 
@@ -288,12 +296,12 @@ def follow(s: Shots, lead: Shots, lead_grade: Grade) -> Result:
         n = np.sqrt(len(want) * len(want[0]))
 
         def off(g: Grade) -> np.ndarray:
-            got = [p.picture(g) for p in px]
+            got = [p.picture(g, shown) for p in px]
             r = np.concatenate([_soft(tones(p, colour) - w) for p, w in zip(got, want, strict=True)]) / n * 20
             now = measures(np.concatenate(got), None)
             held = [_outside(now["dark"], 0.0, max(led_dark, 1.0)) * 0.35]
             if both_faces:
-                held += [np.median([_luma(m.picture(g)) - t for m, t in both_faces]) / 100 * 5]
+                held += [np.median([_luma(m.picture(g, shown)) - t for m, t in both_faces]) / 100 * 5]
             over = max(float(np.mean([(p.max(axis=1) >= CUT_OFF).mean() for p in got])) - max(cut, led_cut), 0.0) * 25
             if not ordinary:
                 return np.r_[r, over, held]
@@ -301,14 +309,14 @@ def follow(s: Shots, lead: Shots, lead_grade: Grade) -> Result:
 
         return _solve([x for x in names if x not in s.held], s.hand, off, 0.1, high)
 
-    was = apart(lead, lead_grade, s, s.hand, not mono)
+    was = apart(lead, lead_grade, s, s.hand, not mono, shown)
     if not mono and not s.done:
         g = fit([n for n in LIGHT if ordinary or n not in ("temperature", "tint")], True)
-        now = apart(lead, lead_grade, s, g)
+        now = apart(lead, lead_grade, s, g, shown=shown)
         if now <= was * 0.98 or now < 0.03:
             return Result(s.camera_id, "matched", g, was, now)
     g = fit(("exposure", "contrast", "highlights", "shadows", "blacks"), False)
-    was, now = apart(lead, lead_grade, s, s.hand, False), apart(lead, lead_grade, s, g, False)
+    was, now = apart(lead, lead_grade, s, s.hand, False, shown), apart(lead, lead_grade, s, g, False, shown)
     if now <= was * 1.0 or now < 0.03:
         return Result(s.camera_id, "matched" if mono else "light_only", g, was, now)
     return Result(s.camera_id, "needs_look", s.hand, was, was)

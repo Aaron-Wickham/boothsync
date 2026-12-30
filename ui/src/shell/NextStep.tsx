@@ -12,7 +12,7 @@ interface Props {
   onClick: () => void;
   /** Nothing else on the screen is more pressing: the button is the screen's white one. An off button is never white. */
   primary?: boolean;
-  /** Why it is off, in a few words: said under it, and its description. */
+  /** Why it is off, in a few words: the pill says it in place of its name, and it is its description. */
   reason?: string | null;
   disabled?: boolean;
 }
@@ -23,17 +23,21 @@ export function NextStepButton({ name, onClick, primary = false, reason, disable
   const whyId = useId();
   if (slot === null) return null;
   const why = disabled ? reason : null;
+  // off: the pill itself says why, in the bar's one line; its name stays "Next: Cuts" and the reason is its description
   const el = (
     <span className="next-pill">
-      <Button variant={primary && !disabled ? "primary" : "secondary"} disabled={disabled} aria-describedby={why ? whyId : undefined} onClick={onClick}>
-        {`Next: ${name}`}
-        <Icon name="chevronRight" />
+      <Button variant={primary && !disabled ? "primary" : "secondary"} disabled={disabled} aria-label={why ? `Next: ${name}` : undefined} aria-describedby={why ? whyId : undefined} onClick={onClick}>
+        {why ? (
+          <span id={whyId} className="next-why">
+            {why}
+          </span>
+        ) : (
+          <>
+            {`Next: ${name}`}
+            <Icon name="chevronRight" />
+          </>
+        )}
       </Button>
-      {why && (
-        <span id={whyId} className="next-why">
-          {why}
-        </span>
-      )}
     </span>
   );
   return slot ? createPortal(el, slot) : el;
