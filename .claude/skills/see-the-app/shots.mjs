@@ -121,12 +121,14 @@ for (const [screen, route] of args.narrow === "off" ? [] : screens.filter(([n]) 
   const open = async () => {
     await page.goto(url + route, { waitUntil: "domcontentloaded" });
     await page.waitForSelector(".side-panel", { timeout: 15000 });
+    // Drops has no rows while drops need an answer; Export can take a while to load
+    if (screen !== "drops") await page.waitForSelector(".side-panel .ui-sum", { timeout: 60000 });
     await page.waitForTimeout(1200);
     await unfold();
   };
   const unfold = async () => {
     for (let k = 0; k < 12; k++) {
-      const fold = page.locator('.side-panel [aria-expanded="false"]:not([aria-haspopup]):not(:disabled):not(.ui-sum-hit)').first();
+      const fold = page.locator('.side-panel [aria-expanded="false"]:not([aria-haspopup]):not(:disabled):not(.ui-sum-hit):visible').first();
       if (!(await fold.count())) break;
       await fold.click();
     }
@@ -146,14 +148,27 @@ for (const [screen, route] of args.narrow === "off" ? [] : screens.filter(([n]) 
   const w = await page.evaluate(() => Math.round(document.querySelector(".side-panel").getBoundingClientRect().width));
   if (w !== NARROW) problems.push(`${screen}: the panel is ${w}px, not ${NARROW}`);
   await look("");
-  const settings = page.locator(".side-panel .ui-sum-hit");
-  for (let k = 0; k < (await settings.count()); k++) {
-    const row = settings.nth(k);
-    const label = ((await row.locator(".ui-sum-title").textContent()) || "").trim();
-    if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
+  // by name, not by number: opening a clip's Cuts puts more rows in the list, and closing it takes them out
+  const seen = new Set();
+  for (;;) {
+    const next = await page.evaluate((done) => {
+      const name = (row) => row.querySelector(".ui-sum-title").textContent.trim();
+      for (const hit of document.querySelectorAll(".side-panel .ui-sum-hit:not(:disabled)")) {
+        if (!hit.offsetParent) continue;
+        const row = hit.closest(".ui-sum");
+        const outer = row.parentElement.closest(".ui-sum");
+        const label = outer ? `${name(outer)} > ${name(row)}` : name(row);
+        if (done.includes(label)) continue;
+        if (hit.getAttribute("aria-expanded") !== "true") hit.click();
+        return label;
+      }
+      return null;
+    }, [...seen]);
+    if (!next) break;
+    seen.add(next);
     await unfold();
-    await look(` > ${label}`);
-    if (args.narrow === "log") console.log(screen, label);
+    await look(` > ${next}`);
+    if (args.narrow === "log") console.log(screen, next);
     narrowed++;
   }
   const rows = await page.locator(".side-panel .ui-row-hit").count();
@@ -161,6 +176,11 @@ for (const [screen, route] of args.narrow === "off" ? [] : screens.filter(([n]) 
     if (k) await open();
     const row = page.locator(".side-panel .ui-row-hit").nth(k);
     if (!(await row.count()) || (await row.isDisabled())) continue;
+    // it may stand inside a closed summary row
+    await row.evaluate((el) => {
+      const closed = el.closest(".ui-sum:not([data-open])");
+      if (closed) closed.querySelector(".ui-sum-hit").click();
+    });
     const label = ((await row.textContent()) || "").trim().slice(0, 30);
     await row.click();
     await unfold();

@@ -268,7 +268,7 @@
 .ui-sum .ui-section-head { min-height: var(--hit-min); }
 .ui-sum .ui-section .t-heading { font: var(--type-label); color: var(--text-muted); }
 /* a clip's Cuts and Motion are whole panels of their own: their rows sit in from the clip's, behind a line */
-.ui-sum .ui-rows { margin-left: var(--sp-1); padding-left: var(--sp-4); border-left: 1px solid var(--border-strong); }
+.ui-sum .ui-rows { padding-left: var(--sp-3); border-left: 1px solid var(--border-strong); }
 /* a value that needs a look carries its mark */
 .value-warn { display: inline-flex; vertical-align: bottom; align-items: center; justify-content: flex-end; gap: var(--sp-1); color: var(--text); }
 .value-warn > .icon { flex: none; color: var(--st-review); }
