@@ -14,7 +14,10 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from boothsync import aside, paths
+from boothsync.ai import launcher as ai_launcher, server as ai_server, settings as ai_settings
+from boothsync.ai.steps import Steps
 from boothsync.analysis import models
+from boothsync.api import ai as ai_api
 from boothsync.api import analysis, clip_edit as clip_edit_api, clips as clips_api, defaults as defaults_api, edit, export as export_api, framing as framing_api, jobs as jobs_api, media, projects, soundcloud_api, sync, system, ws
 from boothsync.api import locate as locate_api, music_features, rooms
 from boothsync.api.edit_service import EditService
@@ -25,7 +28,7 @@ from boothsync.api.services import ApiError, Services
 from boothsync.api.tighten import Tightener
 from boothsync.colour_files import forget_replaced
 from boothsync.jobs.queue import JobQueue
-from boothsync.local_guard import LOCAL_HOSTS, OriginGuard, TokenGuard, allowed_origins, engine_port, engine_token
+from boothsync.local_guard import LOCAL_HOSTS, AiGuard, OriginGuard, TokenGuard, allowed_origins, engine_port, engine_token
 from boothsync.project.store import NotANumberError, NotFound, ProjectStore, RegistryUnreadableError
 from boothsync.media.ffmpeg import ensure_tool_path
 from boothsync.housekeeping import start_sweep
@@ -154,7 +157,14 @@ def create_app(
         closing = threading.Event()
         app.state.sweep = start_sweep(app.state.store, closing)
         app.state.services.learner.schedule()  # learn from answers given since the model was kept
+        if ai_settings.load().on:
+            try:
+                ai_api.ready()  # after an update, or on another port, the launcher is written again
+            except ApiError as exc:
+                log.warning("Connect an AI isn't ready: %s", exc.body["detail"])
         yield
+        app.state.ai_closing.set()
+        ai_launcher.closed()
         # it reads the list of projects as it goes: never past its own app (a drive that hangs isn't waited for)
         closing.set()
         app.state.sweep.join(timeout=5)
@@ -174,6 +184,7 @@ def create_app(
     token = engine_token()
     if token:  # the Mac app's per-launch key: only its own windows reach the engine
         app.add_middleware(TokenGuard, token=token)
+    app.add_middleware(AiGuard, state=app.state)  # /mcp has a key of its own, checked before the app's
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts or LOCAL_HOSTS)
     app.state.token = token  # /api/health is open without it, and says less then
     app.state.data_dir = data_dir
@@ -182,6 +193,10 @@ def create_app(
     app.state.services = Services(app.state.store, jobs)
     app.state.edit = EditService(app.state.services)
     app.state.export_queue = ExportQueue(app.state.services, export_features.save_queued(app.state.services))
+    app.state.ai_steps = Steps(app.state.edit)  # what an AI changed, to take back (boothsync.ai)
+    app.state.ai_drops = {}  # {project id: the drops when the AI asked the user to check them}
+    app.state.ai_closing = threading.Event()
+    app.state.ai_used_at = None
     app.state.tighten = Tightener(app.state.services, app.state.edit, app.state.exports)
 
     @app.exception_handler(KeyError)
@@ -257,6 +272,9 @@ def create_app(
     app.include_router(__import__("boothsync.api.steps", fromlist=["router"]).router)
     app.include_router(ws.router)
     app.include_router(__import__("boothsync.api.cut_features", fromlist=["router"]).router)  # shuffle with choices
+    app.include_router(ai_api.router)
+    app.include_router(ai_api.steps)
+    app.include_router(ai_server.router)
     dist = _resolve_ui_dist(ui_dist)
     if (dist / "index.html").is_file():
         _mount_ui(app, dist)  # last: the catch-all must not shadow the routers above
