@@ -204,9 +204,12 @@ export async function goTo(page: Page, step: string): Promise<void> {
   await expect(link).toHaveAttribute("aria-current", /.+/);
 }
 
-/** Press the ruler at `t` seconds of the set. Answers where the playhead went (a pixel is about a fifth of a second). */
+/** Press the ruler at `t` seconds of the set, with Snap off: it would land on the beat. Answers where the playhead went (a pixel is about a fifth of a second). */
 export async function seek(page: Page, t: number): Promise<number> {
   const ruler = page.getByRole("slider", { name: "Playhead" });
+  const snap = page.getByRole("button", { name: "Snap", exact: true });
+  await expect(snap).toBeEnabled();
+  if ((await snap.getAttribute("aria-pressed")) === "true") await snap.click();
   const box = (await ruler.boundingBox())!;
   const value = async (a: string) => Number(await ruler.getAttribute(`aria-${a}`));
   const [from, to] = [await value("valuemin"), await value("valuemax")];

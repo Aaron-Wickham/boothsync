@@ -64,7 +64,9 @@ export const sliderToSpan = (pos: number, min: number, max: number): number =>
 /** The true minus sign, as everywhere else in the UI. */
 export const MINUS = "\u2212";
 
-export const TICK_STEPS = [1, 5, 10, 60, 300, 600, 1800] as const;
+export const TICK_STEPS = [1, 2, 5, 10, 30, 60, 120, 300, 600, 1800] as const;
+/** The small ticks between two times: how many parts each step is cut into. */
+const TICK_PARTS: Record<number, number> = { 1: 4, 2: 2, 5: 5, 10: 5, 30: 3, 60: 4, 120: 4, 300: 5, 600: 5, 1800: 6 };
 const MIN_TICK_GAP_PX = 72;
 
 /** The finest step whose labels keep at least 72 px apart; 30 min at most. */
@@ -76,6 +78,15 @@ export function tickStep(span: number, widthPx: number): number {
 export function tickTimes(v: View, step: number): number[] {
   const out: number[] = [];
   for (let t = Math.ceil(v.start / step) * step; t <= v.end; t += step) out.push(Object.is(t, -0) ? 0 : t);
+  return out;
+}
+
+/** The small ticks between the times `step` apart. */
+export function smallTicks(v: View, step: number): number[] {
+  const parts = TICK_PARTS[step] ?? 1;
+  const part = step / parts;
+  const out: number[] = [];
+  for (let k = Math.ceil(v.start / part); k * part <= v.end; k++) if (k % parts !== 0) out.push(k * part);
   return out;
 }
 

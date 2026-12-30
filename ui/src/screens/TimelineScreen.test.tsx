@@ -555,6 +555,68 @@ describe("Timeline: transport and seeking", () => {
     expect(v1.currentTime).toBeCloseTo(540);
   });
 
+  describe("Snap", () => {
+    const snapButton = () => screen.getByRole("button", { name: "Snap" });
+    const said = () => document.querySelector(".tl-snap-label")?.textContent ?? null;
+    /** 2000 s over 1000 px: a pixel is 2 s, a bar; a drop at 410 s pulls from 7 px */
+    async function openWithBeats() {
+      a.getAnalysis.mockResolvedValue(ready());
+      await openScreen();
+      await loaded();
+      await waitFor(() => expect(snapButton()).toBeEnabled());
+    }
+
+    it("is on to start with; a drag lands on a drop and says so until it is let go", async () => {
+      await openWithBeats();
+      expect(snapButton()).toHaveAttribute("aria-pressed", "true");
+      fireEvent.pointerDown(screen.getByTestId("tracks"), { clientX: 100, pointerId: 1 });
+      expect(said()).toBeNull(); // a press on a row goes to its exact point
+      fireEvent.pointerMove(window, { clientX: 208, pointerId: 1 });
+      expect(masterAudio().currentTime).toBeCloseTo(410);
+      expect(said()).toBe("Drop 1");
+      fireEvent.pointerUp(window, { clientX: 208, pointerId: 1 });
+      expect(masterAudio().currentTime).toBeCloseTo(410);
+      expect(said()).toBeNull();
+    });
+
+    it("a click on a row goes where it was made; a press on the ruler snaps", async () => {
+      await openWithBeats();
+      fireEvent.pointerDown(screen.getByTestId("tracks"), { clientX: 206, pointerId: 1 });
+      fireEvent.pointerUp(window, { clientX: 206, pointerId: 1 });
+      expect(masterAudio().currentTime).toBeCloseTo(412);
+      fireEvent.pointerDown(screen.getByTestId("ruler"), { clientX: 206, pointerId: 1 });
+      expect(said()).toBe("Drop 1");
+      fireEvent.pointerUp(window, { clientX: 206, pointerId: 1 });
+      expect(masterAudio().currentTime).toBeCloseTo(410);
+    });
+
+    it("G and the button turn it off and on, and this Mac remembers it", async () => {
+      await openWithBeats();
+      for (let i = 0; i < 7; i++) fireEvent.keyDown(window, { key: "=" });
+      expect(screen.getByTestId("snap-grid")).toBeInTheDocument();
+      fireEvent.keyDown(window, { key: "g", code: "KeyG" });
+      expect(snapButton()).toHaveAttribute("aria-pressed", "false");
+      expect(screen.queryByTestId("snap-grid")).toBeNull();
+      expect(window.localStorage.getItem("boothsync:snap")).toBe("false");
+      fireEvent.keyDown(window, { key: "\\", code: "Backslash" });
+      fireEvent.pointerDown(screen.getByTestId("tracks"), { clientX: 100, pointerId: 1 });
+      fireEvent.pointerMove(window, { clientX: 208, pointerId: 1 });
+      expect(masterAudio().currentTime).toBeCloseTo(416);
+      fireEvent.pointerUp(window, { clientX: 208, pointerId: 1 });
+      fireEvent.click(snapButton());
+      expect(snapButton()).toHaveAttribute("aria-pressed", "true");
+      fireEvent.keyDown(window, { key: "g", code: "KeyG", metaKey: true });
+      expect(snapButton()).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("no beats yet: it is off and says why", async () => {
+      await openScreen();
+      await loaded();
+      expect(snapButton()).toBeDisabled();
+      expect(snapButton()).toHaveAttribute("title", "No beats found yet");
+    });
+  });
+
   it("Space plays while the jobs popover is open, and leaves it open", async () => {
     await openScreen();
     await loaded();
@@ -783,7 +845,7 @@ describe("Timeline: transport and seeking", () => {
       const tl = await timeline();
       await screen.findByRole("separator", { name: "Music row height" });
       // 230 less the ruler, Songs, Sections and the row that says which cameras aren't lined up: not all the cameras would lend
-      await waitFor(() => expect(h(tl, "--master-lane-h")).toBe(`${230 - 24 - 28 - 24 - 28}px`));
+      await waitFor(() => expect(h(tl, "--master-lane-h")).toBe(`${230 - 28 - 28 - 24 - 28}px`));
     });
 
     it("Row height and ⌥ + wheel scale them all; Fit height fills the timeline; View puts them back", async () => {
@@ -800,7 +862,7 @@ describe("Timeline: transport and seeking", () => {
       fireEvent.click(screen.getByRole("button", { name: "Fit height" }));
       const px = (v: string, def: number) => parseInt(h(tl, v) || String(def), 10);
       const cams = [...tl.querySelectorAll(".tl-lane")].map((_, i) => px(`--cam-h-${i}`, 28));
-      expect(24 + 20 + px("--song-row-h", 28) + px("--part-row-h", 24) + px("--master-lane-h", 56) + px("--edit-lane-h", 32) + px("--motion-lane-h", 24) + cams.reduce((a, b) => a + b, 0)).toBe(400);
+      expect(28 + 20 + px("--song-row-h", 28) + px("--part-row-h", 24) + px("--master-lane-h", 56) + px("--edit-lane-h", 32) + px("--motion-lane-h", 24) + cams.reduce((a, b) => a + b, 0)).toBe(400);
       openView();
       fireEvent.click(screen.getByRole("button", { name: "Reset row heights" }));
       expect(h(tl, "--song-row-h")).toBe("");
@@ -1102,7 +1164,7 @@ describe("Timeline: deep zoom and follow", () => {
     for (let i = 0; i < 10; i++) fireEvent.keyDown(window, { key: "=" }); // 2000 s / 1024 ≈ 2 s
     const ruler = screen.getByTestId("ruler");
     expect(within(ruler).getAllByText(/^;\d\d$/).length).toBeGreaterThan(0);
-    expect(ruler.querySelectorAll(".frame-line").length).toBeGreaterThan(50);
+    expect(ruler.querySelectorAll(".tick.small").length).toBeGreaterThan(50);
   });
 
   it("panned away while playing: a Playhead pill at the edge it left through brings the view back", async () => {

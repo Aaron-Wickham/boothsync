@@ -46,6 +46,7 @@ export interface EditKeys {
   backToClips: () => void;
   togglePhone: () => void;
   toggleSidePanels: () => void;
+  toggleSnap: () => void;
   galleryOn: boolean;
   /** Export has no timeline either: Space, Undo and Esc only */
   exportOn: boolean;
@@ -157,6 +158,7 @@ export function useTimelineKeys(editKeys: EditKeys, { map, edges, maximised, set
       }
       // ⇧\ folds or opens the side panels (\ alone is Zoom to fit)
       if (e.code === "Backslash" && e.shiftKey) return act(() => !e.repeat && k.toggleSidePanels());
+      if (e.code === "KeyG" && !e.shiftKey) return act(() => !e.repeat && k.toggleSnap());
       if (k.hasEdit) {
         if (e.code === "KeyP" && !e.shiftKey) return act(() => !e.repeat && k.toggleView());
         if (e.code === "KeyE" && e.shiftKey) return act(() => !e.repeat && k.toggleFx());

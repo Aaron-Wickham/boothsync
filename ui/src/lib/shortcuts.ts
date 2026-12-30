@@ -72,6 +72,7 @@ export const TIMELINE_EVERYWHERE: Shortcut[] = [
   { keys: "⇧Home ⇧End", action: "Start or end of the music" },
   { keys: "= −", action: "Zoom in or out around the playhead" },
   { keys: "\\", action: "Zoom to fit" },
+  { keys: "G", action: "Snap to the beat, on or off", hint: "While dragging along the timeline: land on a drop, a song's start, a beat or a bar" },
   { keys: "⇧\\", action: "Hide or show the side panels" },
   { keys: "T", action: "Speak the timecode" },
   { keys: "⌘ wheel, pinch", action: "Zoom around the pointer" },

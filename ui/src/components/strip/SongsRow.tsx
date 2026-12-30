@@ -29,7 +29,10 @@ function nudgeMusic(data: AnalysisData, edge: "start" | "end", n: number, beats:
 }
 
 /** Room one digit of a song's number needs, with its padding (px). */
-const NUM_MIN_PX = 11;
+const NUM_MIN_PX = 9;
+
+/** The gap each side of a song's block (px): two songs never read as one. */
+const GAP_PX = 1;
 
 /** Songs row: one block per song, a boundary hit zone at each song start after the first. */
 export function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks, onSongMaybe }: { data: AnalysisData; edit: RowEdit } & Pick<StripProps, "view" | "widthPx" | "selection" | "onSelect" | "marks" | "onSongMaybe">) {
@@ -152,7 +155,7 @@ export function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks
             key={`s${i}`}
             type="button"
             className={`song${g.clipL ? " clip-l" : ""}${g.clipR ? " clip-r" : ""}${current ? " selected" : ""}`}
-            style={{ left: `${g.left}px`, width: `${g.width}px` }}
+            style={{ left: `${g.left + GAP_PX}px`, width: `${Math.max(1, g.width - 2 * GAP_PX)}px` }}
             title={[name, tempo, keyTitle].filter(Boolean).join(" · ")}
             aria-label={ownSuffix(`${name}${tempo ? `, ${tempo}` : ""}${key ? `, key ${keyTitle}` : ""}, ${fmtTime(s.start)} to ${fmtTime(s.end)}.`, own)}
             aria-current={current || undefined}
