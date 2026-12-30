@@ -18,10 +18,11 @@
 .amount > .t-label { min-width: 0; overflow-wrap: anywhere; }
 .amount > .slider { width: 100%; }
 .amount-value { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
-.amount-value > .input { width: calc(4ch + var(--sp-4)); min-width: 0; height: var(--ctl-h-sm); padding: 0 var(--sp-1); text-align: right; font: var(--type-data); }
-.amount-unit { min-width: 2ch; color: var(--text-muted); font: var(--type-caption); white-space: nowrap; }
-.amount-unit.word { min-width: 5.5ch; }
-.amount.off > .t-label, .amount.off .amount-unit, .choice-line.off > .t-label { opacity: var(--disabled-opacity); }
+/* the slider beside it is the control, so the number is a quiet fill: its edge shows when it is pointed at or typed in */
+.amount-value > .number-box { background: var(--surface-3); }
+.amount-value > .number-box:not(:hover, :focus-within) { border-color: transparent; }
+.amount-value > .number-box:has(> input:disabled) { border-color: transparent; }
+.amount.off > .t-label, .choice-line.off > .t-label { opacity: var(--disabled-opacity); }
 @container (max-width: 270px) {
   .amount { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; padding-block: var(--sp-1); }
   .amount.lead { grid-template-columns: auto minmax(0, 1fr) auto; }

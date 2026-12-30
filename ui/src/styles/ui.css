@@ -15,6 +15,16 @@
 .field-error { margin: 0; }
 .input:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
 
+/* NumberBox: the number and its unit stand together in the middle of one box, so what is around them is even */
+.number-box { display: inline-flex; flex: none; align-items: baseline; justify-content: center; gap: 2px; width: var(--number-w); height: var(--ctl-h-sm); padding: 0 var(--sp-1); border-radius: var(--r-sm); line-height: calc(var(--ctl-h-sm) - 2px); cursor: text; }
+.number-box.wide { gap: var(--sp-1); width: var(--number-wide-w); }
+.number-box > input { field-sizing: content; min-width: 1ch; max-width: 100%; padding: 0; border: 0; outline: none; background: none; color: inherit; font: var(--type-data); line-height: inherit; text-align: center; }
+.number-box:focus-within { border-color: var(--accent); }
+.number-box:has(> input:disabled) { opacity: var(--disabled-opacity); cursor: not-allowed; }
+.number-box > input:disabled { cursor: not-allowed; }
+.number-box:has(> input[aria-invalid="true"]) { border-color: var(--danger); }
+.number-unit { flex: none; color: var(--text-muted); font: var(--type-caption); line-height: inherit; white-space: nowrap; user-select: none; }
+
 /* Segmented: a pill track, no edge; the checked segment is a pill one step up, and stays there on hover.
    --r-lg is half the 32px height: a full pill on one line, a rounded box when a long row wraps */
 .segmented { display: inline-flex; padding: var(--seg-inset); background: var(--surface-2); border-radius: var(--r-lg); }

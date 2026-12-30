@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { fieldNumber } from "../lib/videoRecipe";
 import { useLayer } from "../ui/layers";
+import { NumberBox } from "../ui/NumberBox";
 import { Row } from "../ui/Row";
 
 export function NumberInput({ label, name = label, unit, value, min, max, whole, disabled, onSave }: {
@@ -51,12 +52,10 @@ export function NumberInput({ label, name = label, unit, value, min, max, whole,
   return (
     <>
       <Row label={label} aligned htmlFor={id}>
-        <span className="number-input">
-          <input
+          <NumberBox
             id={id}
-            className="input"
-            inputMode="decimal"
-            autoComplete="off"
+            unit={unit}
+            wide
             aria-label={name === label ? undefined : name}
             aria-invalid={wrong || undefined}
             aria-describedby={wrong ? `${id}-wrong` : undefined}
@@ -72,8 +71,6 @@ export function NumberInput({ label, name = label, unit, value, min, max, whole,
               if (e.key === "Enter") commit();
             }}
           />
-          <span className="t-label">{unit}</span>
-        </span>
       </Row>
       {wrong && (
         <p id={`${id}-wrong`} className="field-error" role="alert">

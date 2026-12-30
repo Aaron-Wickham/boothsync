@@ -75,7 +75,6 @@
 .seg-dot { display: inline-block; width: var(--dot); height: var(--dot); margin-right: var(--sp-1); background: currentColor; border-radius: var(--r-pill); }
 .tool-actions { display: flex; gap: var(--sp-3); }
 .grade-rows { container-type: inline-size; }
-.grade-rows .amount-value > .input { width: calc(5ch + var(--sp-3)); }
 .colour-panel .btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 
 .wheels { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); }
