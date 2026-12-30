@@ -2,6 +2,8 @@ import { desktop } from "../lib/desktop";
 import { tellOffline } from "../lib/offline";
 import type {
   AddedSounds,
+  AiConnection,
+  AiStep,
   AnalysisView,
   FolderPlan,
   OverrideOp,
@@ -763,4 +765,14 @@ export const videoApi = {
   addPreset: (name: string, recipe: Recipe) => request<OwnVideoPreset>("POST", "/api/export-presets", { name, recipe }),
   changePreset: (presetId: string, patch: { name?: string; recipe?: Recipe }) => request<OwnVideoPreset>("PATCH", `/api/export-presets/${seg(presetId)}`, patch),
   removePreset: (presetId: string) => request<{ ok: true }>("DELETE", `/api/export-presets/${seg(presetId)}`),
+};
+
+/** Connect an AI: the switch, its key, and what an AI changed in a project. */
+export const aiApi = {
+  get: () => request<AiConnection>("GET", "/api/ai"),
+  turn: (on: boolean) => request<AiConnection>("PATCH", "/api/ai", { on }),
+  /** the old key stops working at once */
+  newKey: () => request<AiConnection>("POST", "/api/ai/key"),
+  steps: (id: string) => request<AiStep[]>("GET", `${base(id)}/ai/steps`),
+  move: (id: string, n: number, undo: boolean) => request<AiStep>("POST", `${base(id)}/ai/steps/${n}/${undo ? "undo" : "redo"}`),
 };

@@ -50,6 +50,8 @@ A project walks through eight steps, each a tab in the app:
 
 Under the hood: a Python engine (FastAPI) does the media work, analysis, edit and export; a React UI shows it; an Electron shell makes it a Mac app that starts and stops its own engine. The app gives its engine a new key at every launch, so a website open in your browser can't talk to it.
 
+An AI app on the same Mac (Claude, ChatGPT's Mac app, Cursor, Gemini CLI) can work in BoothSync through MCP, once **Settings › Connect an AI** is turned on. It has a key of its own that opens `/mcp` and nothing else (`engine/src/boothsync/ai/`). How to connect: [the user guide](docs/USER-GUIDE.md#connect-an-ai).
+
 ```
 BoothSync.app (Electron, desktop/)
  ├─ window: the React UI (ui/, built to ui/dist)

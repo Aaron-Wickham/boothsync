@@ -3,16 +3,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
-  return { ...actual, getLooks: vi.fn(), subscribe: vi.fn(() => () => {}), api: { getMotion: vi.fn(), pick: vi.fn(), getDefaults: vi.fn(), patchDefaults: vi.fn(), health: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn() }, music: { settings: vi.fn(), patchSettings: vi.fn(), forget: vi.fn(), learning: vi.fn() } };
+  return { ...actual, aiApi: { get: vi.fn() }, getLooks: vi.fn(), subscribe: vi.fn(() => () => {}), api: { getMotion: vi.fn(), pick: vi.fn(), getDefaults: vi.fn(), patchDefaults: vi.fn(), health: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn() }, music: { settings: vi.fn(), patchSettings: vi.fn(), forget: vi.fn(), learning: vi.fn() } };
 });
 
-import { api, ApiError, getLooks, music, subscribe } from "../api/client";
+import { aiApi, api, ApiError, getLooks, music, subscribe } from "../api/client";
 import type { EffectSettings, EngineEvent, MotionPreset, MusicSettingsView, ProjectDefaults } from "../api/types";
 import { EngineProvider } from "../lib/engine";
 import { LOOKS } from "../lib/looks";
 import { resetLooks } from "../lib/useLooks";
 import { resetMotionCatalogue } from "../lib/useMotionCatalogue";
 import engine from "../test/motionEngine.json";
+import { quiet } from "../test/quiet";
 import { SLOW_MS } from "../ui/SlowNote";
 import SettingsScreen, { shortPath } from "./SettingsScreen";
 
@@ -37,6 +38,7 @@ beforeEach(() => {
   a.health.mockResolvedValue({ ok: true, ffmpeg: "ffmpeg version 9.0.2 Copyright", ffprobe: "", gplog_lut: false, default_project_dir: "/Users/me/.boothsync/projects", analysis: { ready: true, device: "mps", detail: "" } });
   a.soundcloudStatus.mockResolvedValue({ connected: false, key_help: "https://developers.soundcloud.com/docs/api/register-app" });
   m.settings.mockResolvedValue(MUSIC);
+  vi.mocked(aiApi.get).mockResolvedValue({ on: false, key: null, apps: [], used_at: null });
 });
 
 describe("Settings", () => {
@@ -198,6 +200,9 @@ describe("Settings", () => {
     vi.mocked(getLooks).mockRejectedValueOnce(new ApiError(0, "network", ""));
     render(<EngineProvider><SettingsScreen /></EngineProvider>);
     expect(await screen.findByRole("radio", { name: /^DJ focus/ })).toBeInTheDocument();
+    // the tiles can be drawn before the Looks are asked for: only once that has failed is there something to ask again
+    await waitFor(() => expect(getLooks).toHaveBeenCalledTimes(1));
+    await quiet();
     vi.mocked(getLooks).mockResolvedValue({ looks: [...LOOKS, { id: "user-1", name: "Late night", builtin: false, settings: { ...LOOKS[1].settings, plan: "even" } }] });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     act(() => emit({ type: "disconnected" }));

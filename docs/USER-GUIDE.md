@@ -170,6 +170,32 @@ Clips are upright videos for Reels, TikTok and Shorts. The first time you open t
 
 Changes to a clip's cuts and length never touch your full set. Framing counts for that camera in every clip.
 
+## Connect an AI
+
+An AI app on your Mac can work in BoothSync for you: set up a project, bring in the files, make the cuts, grade the color, add clips and save the videos. It is off until you turn it on.
+
+1. Open **Settings** and turn on **Let an AI work in BoothSync**.
+2. Pick your AI and press **Copy**.
+3. Paste it where the **Paste into** line says. If that file already has other servers in it, add only the `boothsync` part next to them.
+4. Restart the AI app. Settings says **Connected** the first time it asks BoothSync for something.
+
+Then ask in your own words: "Set up a project from this folder, then stop so I can check the drops."
+
+| AI | Works |
+|---|---|
+| Claude (the Mac app), Claude Code, Cursor, Gemini CLI | Yes |
+| ChatGPT's Mac app and Codex | Yes |
+| ChatGPT in a browser | No. It can only reach servers on the internet |
+| Another app | If it can start an MCP server on your Mac |
+
+- **BoothSync has to be open.** If it is closed, the AI is told so.
+- **You check the drops.** The AI is told to stop there and wait for you.
+- **Undo** works on what the AI changed: `⌘Z` on the timeline, until you close BoothSync. It doesn't cover imports, sync, how a camera was filmed, or saved videos.
+- **It can't** delete a project or change your recordings. It can take a clip off the list, which you can undo.
+- **To stop it**, turn the switch off. **New key…** shuts out every app you connected before. The key is kept in the AI app's own settings file, so don't share that file.
+- **What it sees.** Names, times, settings and still pictures from your set go to the company that makes the AI.
+- **Folders.** To import, it can look in any folder you can open, by its path, and see the names of the video and sound files there.
+
 ## Which cameras work
 
 Any camera that records sound, because that sound is what BoothSync lines up. It has been tested on sets filmed with two and three cameras: GoPro HERO13 Black and DJI Osmo Pocket 3.
@@ -206,7 +232,7 @@ Folders that start with a dot are hidden. In Finder, press `⇧⌘G` and paste t
 
 ## What goes online
 
-BoothSync never sends your footage or your music. It goes online for these:
+BoothSync never sends your footage or your music by itself. It goes online for these:
 
 | When | What | Where |
 |---|---|---|
@@ -215,6 +241,7 @@ BoothSync never sends your footage or your music. It goes online for these:
 | The first time a set is analyzed | Downloads the model that separates the music (84 MB) | Hugging Face |
 | If you add a SoundCloud link | Reads the tracklist, with your SoundCloud key if you gave one | SoundCloud |
 | If you press **Look up online** | Sends your AcoustID key and, for each unnamed song, a fingerprint of its sound and a length. A fingerprint is a string of numbers, not audio | AcoustID |
+| If you connect an AI | Your AI app sends what it looks at to its maker: names, settings and still pictures. BoothSync itself sends nothing | The AI's company |
 
 **Look up online** is only there after you enter your own AcoustID key in Settings.
 
