@@ -459,7 +459,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 | Export | Save as MP4; once saved, its Show in Finder until something changes | gray |
 | Clips | Save all clips (Save 3 clips when some are saved); Re-cut all while nothing can go before it; Add a clip for every drop with none. One clip open: Save clip | none |
 
-- Off, it is gray and says why in a few words under it (`.next-why`), one thing at a time ("Add the music first", then "Add a camera first"). An off button's reason is on the screen, never only in a tooltip or for a screen reader. It is off only when the next step has nothing to work on ("Make your cuts first"); drops left to check never turn it off.
+- Off, it is gray and says why in a few words in place of its name (`.next-why`: "Waiting for sync", never a second line in the bar), one thing at a time ("Add the music first", then "Add a camera first"). An off button's reason is on the screen, never only in a tooltip or for a screen reader. It is off only when the next step has nothing to work on ("Make your cuts first"); drops left to check never turn it off.
 
 ### NextStepStrip
 - The older form of PageHeader, kept only in `/_design`. New screens use PageHeader.

@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { shotAt } from "./edit";
 import { NO_SELECTION_SAY, shotsIn } from "./useEditActions";
 import { cutTarget, extendBy, shotSelection, type EditSelection } from "./editSelection";
-import { controlKeeps, isTyping } from "./shortcuts";
+import { clickedControl, controlKeeps, isTyping } from "./shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { nextEdge, signedTimecode } from "./timeline";
 import type { Camera, EditRange, Fps, Shot } from "../api/types";
@@ -71,7 +71,7 @@ export function useTimelineKeys(editKeys: EditKeys, { map, edges, maximised, set
   keys.current = { toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection, preview, mapSelected, ...editKeys };
   useEffect(() => {
     let swallowSpaceUp = false;
-    const onKey = (e: KeyboardEvent) => {
+    const onKey = (e: KeyboardEvent, own = false) => {
       if (e.key === "Escape") {
         if (topLayerOpen()) return;
         if (keys.current.preview.playing) keys.current.preview.stop();
@@ -90,7 +90,7 @@ export function useTimelineKeys(editKeys: EditKeys, { map, edges, maximised, set
       }
       // nothing acts behind an open menu, popover, dialog or tour: a menu keeps arrows, Enter and
       // letters to itself, but ⌘Z, ⌫, ⌥ arrows and Space would otherwise act behind it
-      if (topLayerOpen() || controlKeeps(e)) return;
+      if (topLayerOpen() || (!own && controlKeeps(e))) return;
       const k = keys.current;
       // ⌘Z / ⇧⌘Z: one history, the song map's and the edit's, newest first
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.code === "KeyZ") {
@@ -228,16 +228,27 @@ export function useTimelineKeys(editKeys: EditKeys, { map, edges, maximised, set
           if (!e.repeat) speak(signedTimecode(now - k.clockFrom, fps));
         });
     };
+    // ← → ↑ ↓ are the playhead's, also after a click on a control in a panel or on a handle: the control lets go of
+    // the focus and never sees the key. One reached with Tab keeps its arrows, and so does a text field
+    const onArrow = (e: KeyboardEvent) => {
+      if (!/^Arrow/.test(e.key) || e.metaKey || e.ctrlKey || e.altKey || topLayerOpen() || keys.current.galleryOn || !clickedControl(e.target)) return;
+      e.stopPropagation();
+      (e.target as HTMLElement).blur();
+      onKey(e, true);
+    };
+    const heard = (e: KeyboardEvent) => onKey(e);
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.key === " " && swallowSpaceUp) {
         swallowSpaceUp = false;
         e.preventDefault();
       }
     };
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onArrow, true);
+    window.addEventListener("keydown", heard);
     window.addEventListener("keyup", onKeyUp, true);
     return () => {
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onArrow, true);
+      window.removeEventListener("keydown", heard);
       window.removeEventListener("keyup", onKeyUp, true);
     };
   }, [fps, speak, playhead, live, stopPreview, setMaximised]);
