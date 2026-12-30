@@ -15,8 +15,9 @@ export function FlatLight({ projectId, colour, cameras, seekTo }: { projectId: s
     if (!view || auto) return;
     let here = true;
     colourApi.flat(projectId).then(
-      (f) => here && setFound(f),
-      () => here && setFound([]), // only a hint: nothing to say about it
+      // nothing before and nothing now is no change: the same list back, so nothing is drawn again
+      (f) => here && setFound((was) => (was.length === 0 && f.length === 0 ? was : f)),
+      () => here && setFound((was) => (was.length === 0 ? was : [])), // only a hint: nothing to say about it
     );
     return () => {
       here = false;
