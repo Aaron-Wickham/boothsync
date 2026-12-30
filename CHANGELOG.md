@@ -2,6 +2,13 @@
 
 What changed for people using BoothSync, newest first. The same notes are on each [GitHub release](https://github.com/Aaron-Wickham/boothsync-releases/releases) and in the app under Help › What's New.
 
+## 1.0.84 (2026-12-30)
+
+- Auto grade now corrects a camera that films a white wall too warm, so its picture is closer to the others when the room lights are on.
+- Match color gets closer when one camera shows a white wall as cream. Projects you already matched stay as they are until you turn Match color on again.
+- The website shows more of the app straight away, is shorter to read, and works better on a phone. On a phone, one button sends the page to your Mac.
+- Fixed: if re-cutting fails while the To check list is open, BoothSync now says so on the Cuts row, with Try again.
+
 ## 1.0.79 (2026-12-30)
 
 **New**
