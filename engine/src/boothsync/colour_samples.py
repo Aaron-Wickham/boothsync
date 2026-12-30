@@ -1,6 +1,6 @@
 """What each camera saw at the same moments of a set, for Auto grade (boothsync.auto_grade).
 
-A moment is a few hundred pixels as filmed, with those of faces and of grey walls in ordinary room light. Black, blown-out
+A moment is a few hundred pixels as filmed, with those of the nearest faces and of grey walls in ordinary room light. Black, blown-out
 and strobing moments are left out. Reading them takes seconds, so they are kept in the project (`analysis/colour`), one
 file per camera, for as long as its files, its sync and how it was filmed stay the same."""
 from __future__ import annotations
@@ -27,13 +27,14 @@ from boothsync.sync.service import to_recording
 
 log = logging.getLogger(__name__)
 
-VERSION = 1  # raised when what is kept changes
+VERSION = 2  # raised when what is kept changes
 WIDTH, FRAMES = 480, 4  # a few frames of each moment: a strobe shows as a jump between them
 MOMENTS = 32
 FEWEST, CLEAR_S = 10, 3.0  # moments in a stretch of light, and how far they stay from its ends
 TOGETHER, TOGETHER_S = 8, 20.0  # moments two cameras share at least, when they filmed together this long
 EVERY = 97  # one pixel in this many is kept
 BLACK, BLOWN, STROBE = 0.06, 0.35, 1.35
+NEAR = 0.4  # a face this much the size of the largest one is as near the camera: the others are the crowd behind
 _LUMA = np.array([0.2126, 0.7152, 0.0722])
 _guard = threading.Lock()
 
@@ -134,7 +135,11 @@ def seen_in(frames: np.ndarray, look: Look, faces: Faces = find_faces) -> Moment
         return None
     h, w = first.shape[:2]
     skin = []
-    for x, y, fw, fh in faces(normal.reshape(h, w, 3)):  # the cheeks and nose: no hair, hat or background
+    found = faces(normal.reshape(h, w, 3))
+    near = max((fw * fh for _, _, fw, fh in found), default=0.0) * NEAR
+    for x, y, fw, fh in found:  # the cheeks and nose: no hair, hat or background
+        if fw * fh < near:  # someone in the dark at the back is meant to be dark
+            continue
         rows, cols = slice(max(int((y + 0.35 * fh) * h), 0), int((y + 0.8 * fh) * h)), slice(max(int((x + 0.25 * fw) * w), 0), int((x + 0.75 * fw) * w))
         px = first[rows, cols].reshape(-1, 3)
         if len(px) >= 6:
