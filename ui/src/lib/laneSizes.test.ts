@@ -90,8 +90,8 @@ describe("fit all rows", () => {
     expect(rowsShown(s, ["a"], false, false)).toEqual(["songs", "sections", "music", camRow("a")]);
   });
   it("the timeline's own height counts every row as designed, its ruler and the cameras' line", () => {
-    expect(defaultHeight(CAMS, true, true)).toBe(24 + 20 + 28 + 24 + 56 + 32 + 24 + 3 * 28);
-    expect(defaultHeight(["a"], false, false)).toBe(24 + 28 + 24 + 56 + 28);
+    expect(defaultHeight(CAMS, true, true)).toBe(28 + 20 + 28 + 24 + 56 + 32 + 24 + 3 * 28);
+    expect(defaultHeight(["a"], false, false)).toBe(28 + 28 + 24 + 56 + 28);
   });
 });
 

@@ -25,6 +25,7 @@ import {
   spanToSlider,
   throttle,
   tickLabel,
+  smallTicks,
   tickStep,
   tickTimes,
   timeToX,
@@ -104,6 +105,12 @@ describe("ruler ticks", () => {
   it("lists every multiple of the step inside the view", () => {
     expect(tickTimes({ start: 3, end: 21 }, 5)).toEqual([5, 10, 15, 20]);
     expect(tickTimes({ start: -12, end: 1 }, 5)).toEqual([-10, -5, 0]);
+  });
+
+  it("small ticks stand between the times, never under one", () => {
+    expect(smallTicks({ start: 0, end: 20 }, 10)).toEqual([2, 4, 6, 8, 12, 14, 16, 18]);
+    expect(smallTicks({ start: -2, end: 2 }, 2)).toEqual([-1, 1]);
+    expect(smallTicks({ start: 0, end: 60 }, 60)).toEqual([15, 30, 45]);
   });
 
   it("labels whole minutes as M:SS and hours as H:MM:SS", () => {

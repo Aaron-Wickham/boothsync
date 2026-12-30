@@ -5,7 +5,7 @@ import { formatTimecode } from "../lib/timecode";
 import { Slider } from "../ui/Slider";
 import { Segmented, type RadioOption } from "../ui/Segmented";
 import { Icon } from "../ui/Icon";
-import { IconButton } from "../ui/Button";
+import { Button, IconButton } from "../ui/Button";
 import { HistoryButtons, ViewMenu, type TransportHistory } from "./TransportExtras";
 
 export type VideoView = "program" | "cameras";
@@ -37,6 +37,8 @@ interface Props {
   stage?: ReactNode;
   /** the rows' heights: where they sit between the smallest (0) and the tallest (100); null hides the pair */
   rowZoom?: { pos: number; onPos: (pos: number) => void; onFit: () => void } | null;
+  /** a scrub lands on the beat (G); `why`: what it waits for, when there is nothing to land on */
+  snap?: { on: boolean; why: string | null; onToggle: () => void } | null;
   /** ↶ Undo / ↷ Redo over the one history (song map, edit, clips) */
   history?: TransportHistory;
   /** what the View menu holds (TransportExtras: ShowSwitches, ResetRows; Workspace: LayoutChoices) */
@@ -55,7 +57,7 @@ export function shortDuration(s: number): string {
 
 /**
  * The one bar between the picture and the timeline, the same on every step: Undo and Redo; play and the timecode;
- * Program or Cameras; the zoom in time and the height of the rows, each a Fit button and a slider. Everything else about how the screen looks is in the View menu at the right.
+ * Program or Cameras; Snap; the zoom in time and the height of the rows, each a Fit button and a slider. Everything else about how the screen looks is in the View menu at the right.
  */
 export default function Transport(p: Props) {
   const tcLabel = useId();
@@ -75,6 +77,12 @@ export default function Transport(p: Props) {
         <span className="sr-only">{`of ${formatTimecode(p.duration, p.fps)} · ${fpsLabel(p.fps)}`}</span>
       </div>
       {p.stage ?? (p.viewMode && <ViewToggle {...p.viewMode} />)}
+      {p.snap && (
+        <Button size="sm" variant="ghost" className="transport-snap" aria-pressed={p.snap.on && !p.snap.why} aria-keyshortcuts="G" title={p.snap.why ?? "Snap to the beat (G)"} disabled={!!p.snap.why} onClick={p.snap.onToggle}>
+          <Icon name="snap" />
+          Snap
+        </Button>
+      )}
       <div className="transport-group transport-zoom" data-visible-s={p.visibleS.toFixed(1)}>
         <IconButton label="Fit width" title={`${p.whole ?? "Fit the whole set"} (\\)`} disabled={!p.canZoom} onClick={p.onFit}>
           <Icon name="fitWidth" />

@@ -141,7 +141,7 @@
   --outside-export: color-mix(in srgb, var(--bg) 88%, transparent);
   --transport-h: 40px;
   --lane-head-w: 160px;
-  --ruler-h: 24px;
+  --ruler-h: 28px;
   /* the timeline's rows, the same on every step (each includes its bottom rule) */
   --master-lane-h: 56px;
   --room-lane-h: var(--row-folded-h); /* folded until opened, then 40px (lib/laneSizes.ts) */
@@ -150,7 +150,12 @@
   /* a dimmed row's content graphics (never its text: dimmed head text turns --text-muted instead) */
   --row-dim-opacity: 0.6;
   --status-edge: 3px;
-  /* the head stands in the ruler's upper strip; the times stand under it (8 + the ring either side + --fs-xs fits --ruler-h) */
+  /* the ruler, top to bottom: the playhead's head (8 + the ring either side), the times (--fs-xs), the ticks */
+  --tick-h: 6px;
+  --tick-small-h: 3px;
+  /* the lines a scrub lands on while Snap is on: a beat, and a bar among beats */
+  --snap-beat: color-mix(in srgb, var(--text) 13%, transparent);
+  --snap-bar: color-mix(in srgb, var(--text) 30%, transparent);
   --playhead-head: 13px;
   --playhead-head-h: 8px;
   /* the playhead is the only full-height white line; a ring of background keeps it clear of what it crosses */

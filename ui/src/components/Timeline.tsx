@@ -1,12 +1,15 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import PlayheadLine from "./PlayheadLine";
 import { usePlayheadSelect, type PlayheadStore } from "../lib/playhead";
-import type { Fps, Grid } from "../api/types";
+import type { AnalysisData, Fps, Grid } from "../api/types";
+import type { SnapHit } from "../lib/snap";
+import SnapGrid from "./SnapGrid";
 import { peakScale, prepare, token } from "../lib/canvas";
 import { beatLines, textWidth } from "../lib/songMap";
 import {
   frameTicks,
   signedTimecode,
+  smallTicks,
   tickLabel,
   tickStep,
   tickTimes,
@@ -47,8 +50,14 @@ export interface SongMapSlots {
   gridDim: boolean;
 }
 
-/** room between a ruler line and its time (px; `.tick`) */
-const TICK_PAD_PX = 8;
+/** the room a time keeps from the ruler's left end (px) */
+const TICK_EDGE_PX = 4;
+/** What a scrub lands on while Snap is on (lib/snap). */
+export interface TimelineSnap {
+  data: AnalysisData;
+  at: (t: number, view: View, widthPx: number) => SnapHit | null;
+}
+
 /** a press that moves less than this is a click, not a scrub */
 const CLICK_SLOP_PX = 4;
 
@@ -75,6 +84,8 @@ interface Props {
   onScrub: (t: number, phase: "start" | "move" | "end") => void;
   /** the time of an edge being dragged: a guide line through every row */
   dragGuide?: number | null;
+  /** Snap is on: where a scrub at a time lands (null: nowhere, it stays under the pointer), and the grid it lands on */
+  snap?: TimelineSnap | null;
   /** ↵ on a coverage block. */
   onSeek: (t: number) => void;
   /** a plain click (no drag) on the tracks' background, not on a cut, a section or any other block (Cuts: the whole set) */
@@ -105,8 +116,6 @@ interface Props {
   clockFrom?: number;
   /** false: no songs and sections rows (one clip's own timeline) */
   songRows?: boolean;
-  /** words the overlay puts in the ruler (`before`: they end at `t`): a time that would run under them is left out */
-  rulerLabels?: { t: number; text: string; before?: boolean }[];
   /** drawn over every row under the playhead (the Export step's Start and End handles) */
   overlay?: ReactNode;
   /** the rows' heights, which are folded, and the names column's width (absent: the design's sizes, nothing to drag) */
@@ -243,7 +252,7 @@ function usePlayheadAria(ref: RefObject<HTMLElement | null>, playhead: PlayheadS
 
 /** Ruler, master lane and one lane per camera under a shared playhead. Click or drag anywhere on the tracks seeks. */
 function Timeline(props: Props) {
-  const { projectId, lanes, view, extent, widthPx, onWidth, playhead, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, songRows = true, room, edit, light = null, clockFrom = 0, rulerLabels, rows, overlay, dragGuide, sizing, onFollow, cameraUse = null, musicSpan = null, masterNote } = props;
+  const { projectId, lanes, view, extent, widthPx, onWidth, playhead, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, songRows = true, room, edit, light = null, clockFrom = 0, rows, snap = null, overlay, dragGuide, sizing, onFollow, cameraUse = null, musicSpan = null, masterNote } = props;
   const tracks = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   const size = useCanvasSize(tracks);
@@ -298,6 +307,8 @@ function Timeline(props: Props) {
   }, []);
 
   const startDrag = useWindowDrag();
+  /** a scrub that snaps is under way: the playhead says what it landed on */
+  const [scrubbing, setScrubbing] = useState(false);
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target as Element).closest("a, .lane-note")) return;
     e.preventDefault(); // no text selection or focus jump while scrubbing
@@ -306,8 +317,12 @@ function Timeline(props: Props) {
     const at = (clientX: number) => {
       const p = live.current;
       const x = Math.min(p.widthPx, Math.max(0, clientX - el.getBoundingClientRect().left));
-      return xToTime(x, p.view, p.widthPx);
+      const t = xToTime(x, p.view, p.widthPx);
+      return snaps ? (p.snap?.at(t, p.view, p.widthPx)?.t ?? t) : t;
     };
+    // the ruler snaps from the press; on a row a click goes to its exact point (the cut or the song clicked), and only a drag snaps
+    let snaps = !!ruler.current?.contains(e.target as Node);
+    if (snaps) setScrubbing(true);
     live.current.onScrub(at(e.clientX), "start");
     const x0 = e.clientX;
     const empty = !(e.target as Element).closest("button, a, [role='button'], .edit-lane");
@@ -317,7 +332,11 @@ function Timeline(props: Props) {
     startDrag({
       move: (ev) => {
         lastX = ev.clientX;
-        if (Math.abs(ev.clientX - x0) > CLICK_SLOP_PX) dragged = true;
+        if (Math.abs(ev.clientX - x0) > CLICK_SLOP_PX) {
+          dragged = true;
+          snaps = true;
+          setScrubbing(true);
+        }
         live.current.onScrub(at(ev.clientX), "move");
       },
       pan: (ev, dt) => {
@@ -334,6 +353,7 @@ function Timeline(props: Props) {
       end: () => {
         if (el.hasPointerCapture?.(pid)) el.releasePointerCapture(pid);
         live.current.onScrub(at(lastX), "end");
+        setScrubbing(false);
       },
     });
   };
@@ -343,16 +363,22 @@ function Timeline(props: Props) {
   const frames = frameTicks(own, widthPx, fps);
   const step = widthPx > 0 && !frames?.labels.length ? tickStep(view.end - view.start, widthPx) : 0;
   const ticks = step ? tickTimes(own, step) : [];
-  // a time shows whole or not at all: not cut by the ruler's end, not under the overlay's words
-  const tickFits = (t: number, text: string) => {
-    const x0 = timeToX(t, own, widthPx);
-    const x1 = x0 + TICK_PAD_PX + textWidth(text);
-    if (x1 > widthPx) return false;
-    return !rulerLabels?.some((l) => {
-      const at = timeToX(l.t, view, widthPx);
-      const w = textWidth(l.text) + 2 * TICK_PAD_PX;
-      return x1 > (l.before ? at - w : at) && x0 < (l.before ? at : at + w);
-    });
+  const small = step ? smallTicks(own, step) : [];
+  // a time stands centered over its tick, whole or not at all: moved in at the left end, left out at the right one
+  const tick = (t: number, text: string) => {
+    const x = timeToX(t, own, widthPx);
+    const half = textWidth(text) / 2;
+    const atEdge = x < half + TICK_EDGE_PX;
+    return (
+      <Fragment key={`t${t}`}>
+        <span className="tick" style={{ left: `${x}px` }} aria-hidden="true" />
+        {x + half <= widthPx && (
+          <span className={atEdge ? "tick-time at-edge" : "tick-time"} style={{ left: `${atEdge ? TICK_EDGE_PX : x}px` }}>
+            {text}
+          </span>
+        )}
+      </Fragment>
+    );
   };
   const guideX = widthPx > 0 && dragGuide != null ? timeToX(dragGuide, view, widthPx) : -1;
 
@@ -463,19 +489,11 @@ function Timeline(props: Props) {
           aria-valuemax={Math.round(extent.end * 1000) / 1000}
         >
           <OutsideMaster view={view} widthPx={widthPx} masterDuration={masterDuration} />
-          {frames?.lines.map((s) => (
-            <span key={`f${s}`} className="frame-line" style={{ left: `${timeToX(s, own, widthPx)}px` }} aria-hidden="true" />
+          {[...(frames?.lines ?? []), ...small].map((t) => (
+            <span key={`s${t}`} className="tick small" style={{ left: `${timeToX(t, own, widthPx)}px` }} aria-hidden="true" />
           ))}
-          {frames?.labels.map((l) => (
-            <span key={`l${l.t}`} className="tick mono" style={{ left: `${timeToX(l.t, own, widthPx)}px` }}>
-              {tickFits(l.t, l.text) && <span className="tick-time">{l.text}</span>}
-            </span>
-          ))}
-          {ticks.map((s) => (
-            <span key={s} className="tick mono" style={{ left: `${timeToX(s, own, widthPx)}px` }}>
-              {tickFits(s, tickLabel(s)) && <span className="tick-time">{tickLabel(s)}</span>}
-            </span>
-          ))}
+          {frames?.labels.map((l) => tick(l.t, l.text))}
+          {ticks.map((t) => tick(t, tickLabel(t)))}
         </div>
         {/* pinned under the ruler however far the rows are scrolled */}
         <div className="tl-pins">{onFollow && playing && dragGuide == null && <PlayheadPill playhead={playhead} view={view} onFollow={onFollow} />}</div>
@@ -486,7 +504,7 @@ function Timeline(props: Props) {
         )}
         <div className={`tl-master${master === "offline" ? " hatch-offline" : ""}`} data-testid="master-lane" {...rowAttrs("music", rows)}>
           {master === "ok" && (
-            <MasterWave span={peaks.span} view={view} widthPx={widthPx} dim={peaks.error} grid={songMap?.grid ?? null} gridDim={songMap?.gridDim ?? false} />
+            <MasterWave span={peaks.span} view={view} widthPx={widthPx} dim={peaks.error} grid={snap ? null : (songMap?.grid ?? null)} gridDim={songMap?.gridDim ?? false} />
           )}
           {songMap?.masterOverlay}
           <OutsideMaster view={view} widthPx={widthPx} masterDuration={masterDuration} />
@@ -555,13 +573,14 @@ function Timeline(props: Props) {
             ))}
           </div>
         )}
+        {snap && master === "ok" && <SnapGrid grid={snap.data.grid} view={view} widthPx={widthPx} dim={songMap?.gridDim ?? false} songRows={songRows && !!songMap} />}
         {overlay}
         {guideX >= 0 && guideX <= widthPx && (
           <div className={guideX > widthPx - 110 ? "tl-drag-guide to-left" : "tl-drag-guide"} data-testid="drag-guide" style={{ left: `${guideX}px` }} aria-hidden="true">
             <span className="tl-drag-guide-time mono">{signedTimecode(dragGuide ?? 0, fps)}</span>
           </div>
         )}
-        <PlayheadLine playhead={playhead} view={view} widthPx={widthPx} playing={playing} />
+        <PlayheadLine playhead={playhead} view={view} widthPx={widthPx} playing={playing} landed={scrubbing && snap ? snap.at : null} />
       </div>
     </section>
     </RowToolsContext.Provider>

@@ -81,6 +81,8 @@ import { useSetTimelineStatus } from "../lib/timelineStatus";
 import { type TimelineStep } from "../lib/timelineStep";
 import { stepRows } from "../lib/stepRows";
 import { summaryCounts } from "../lib/syncReview";
+import { NO_BEATS, SNAP_KEY, snapAt } from "../lib/snap";
+import { readStored, writeNow } from "../lib/storage";
 import { cameraCountKey, coverageEdges, gateText, laneData, panBy, sliderToSpan, spanToSlider, timelineExtent, type View } from "../lib/timeline";
 import { musicOfflineText } from "../lib/missing";
 import { useMasterPeaks } from "../lib/useMasterPeaks";
@@ -378,12 +380,21 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     else actions.setCamera(at, cam.id);
   };
   useMenuHandler(SCREEN_ACTIONS.putCamera, step === "cuts" && hasEdit && !clipOpen ? (n) => putCamera(Number(n)) : null);
+  const [snapOn, setSnapOn] = useState(() => readStored(SNAP_KEY) !== false);
+  const hasBeats = (mapData?.grid.beats.length ?? 0) > 1;
+  const toggleSnap = () => {
+    if (!hasBeats) return speak(`${NO_BEATS}.`);
+    writeNow(SNAP_KEY, !snapOn);
+    setSnapOn(!snapOn);
+    speak(snapOn ? "Snap is off." : "Snap is on.");
+  };
+  const snap = useMemo(() => (snapOn && hasBeats && mapData ? { data: mapData, at: (t: number, v: View, w: number) => snapAt(mapData, v, w, t) } : null), [snapOn, hasBeats, mapData]);
   const editKeys = {
     putCamera,
     onColour, pickCamera: colourStage.pickCamera, hasEdit, shots, editSel, selectShots, toggleView, toggleFx, addClipKey, toggleTab, panelOn: master !== "unset" && lanes.length > 0,
     history, actions, target, cameras: project.cameras, playFrom: map.playFrom, speak, stepCutEdge: cutsHere && hasEdit ? stepCutEdge : null,
     clipOpen, moveClip: clipStep.move, backToClips: () => navigate(`/p/${project.id}/clips`), togglePhone: () => setPhoneGuide((on) => !on),
-    toggleSidePanels: ws.toggleSide, galleryOn, exportOn: step === "export", addClip: () => mapData && !readOnly && setAddingClip(true), clockFrom,
+    toggleSidePanels: ws.toggleSide, toggleSnap, galleryOn, exportOn: step === "export", addClip: () => mapData && !readOnly && setAddingClip(true), clockFrom,
   };
   const dropsKey = useTimelineKeys(editKeys, { map, edges, maximised, setMaximised, preview, fps, playback: { ...playback, toggle: playPause } });
 
@@ -956,6 +967,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           room={roomRow}
           selectedCam={selectedCam}
           onScrub={onScrub}
+          snap={snap}
           dragGuide={dragGuide}
           sizing={laneSizes}
           onFollow={following ? null : followNow}
@@ -1133,6 +1145,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         rowZoom={{ pos: scaleToSlider(laneSizes.sizes.scale), onPos: (pos) => laneSizes.setScale(sliderToScale(pos)), onFit: fitRowHeights }}
         stage={onColour && hasPicture ? <StageBar stage={colourStage} /> : undefined}
         viewMode={hasEdit && !clipOpen ? { value: videoView, onChange: setVideoView } : null}
+        snap={{ on: snapOn, why: hasBeats ? null : NO_BEATS, onToggle: toggleSnap }}
         history={history}
         menu={viewMenu}
       />

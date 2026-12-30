@@ -267,7 +267,7 @@ export function possibleHeadHidden(d: EffectiveDrop, drops: EffectiveDrop[], vie
 
 // ---- beat grid ----------------------------------------------------------------------------------------
 
-function beatsInView(g: Grid, view: View): GridBeat[] {
+export function beatsInView(g: Grid, view: View): GridBeat[] {
   const b = g.beats;
   let lo = 0;
   let hi = b.length;

@@ -385,6 +385,10 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* asks for its shortest sliders and grows to the full ones, so the bar stays one line in a narrow window */
 .transport-zoom { flex: 1 1 calc(2 * var(--zoom-slider-min-w) + 2 * var(--icon-hit) + var(--sp-5)); max-width: calc(2 * var(--zoom-slider-w) + 2 * var(--icon-hit) + var(--sp-5)); gap: var(--sp-1); }
 .slider + .btn { margin-left: var(--sp-2); }
+/* a small window: closer together, so View stays on the line */
+@media (max-width: 1200px) {
+  .transport { --zoom-slider-min-w: 40px; column-gap: var(--sp-2); }
+}
 .transport-note {
   position: absolute; bottom: calc(100% + var(--sp-4)); left: 50%; transform: translateX(-50%); max-width: calc(100% - 2 * var(--sp-4));
   padding: var(--sp-1) var(--sp-3); border-radius: var(--r-lg); background: var(--tile-cap-bg); font: var(--type-label);
@@ -403,7 +407,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   position: relative; display: flex; align-items: center; gap: var(--sp-2); height: var(--lane-h); padding: 0 var(--sp-1);
   font: var(--type-control); border-bottom: 1px solid var(--border); min-width: 0;
 }
-.tl-head.ruler-head { position: sticky; top: 0; z-index: var(--z-5); height: var(--ruler-h); background: var(--surface); }
+.tl-head.ruler-head { position: sticky; top: 0; z-index: var(--z-5); height: var(--ruler-h); background: var(--bg); border-bottom-color: transparent; }
 .tl-head.songs-head { height: var(--song-row-h); }
 .tl-head.sections-head { height: var(--part-row-h); }
 .tl-head.master-head { height: var(--master-lane-h); }
@@ -450,13 +454,27 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .check-next:hover .check-count { background: color-mix(in oklab, var(--rec) 45%, transparent); }
 .lane-head.selected { background: var(--selected-bg); box-shadow: inset var(--selected-bar) 0 0 var(--accent); }
 .tl-tracks { position: relative; min-width: 0; cursor: default; touch-action: none; }
-.tl-ruler { position: sticky; top: 0; z-index: var(--z-5); height: var(--ruler-h); background: var(--surface); border-bottom: 1px solid var(--border); overflow: hidden; cursor: ew-resize; }
+.tl-ruler { position: sticky; top: 0; z-index: var(--z-5); height: var(--ruler-h); background: var(--bg); overflow: hidden; cursor: ew-resize; } /* the page's black, no line under it: the song blocks start the rows */
 .tl-ruler:focus-visible, .vertical-window:focus-visible { outline-offset: -2px; } /* their boxes clip: the ring goes inside */
-.tl-ruler .tick {
-  position: absolute; bottom: 0; display: flex; align-items: flex-end; padding-left: var(--sp-2); font-size: var(--fs-xs); color: var(--text-muted);
-  border-left: 1px solid var(--border); line-height: 1; height: calc(var(--ruler-h) - var(--sp-1));
+.tl-ruler .tick { position: absolute; bottom: 0; width: 1px; height: var(--tick-h); background: var(--text-muted); }
+.tl-ruler .tick.small { height: var(--tick-small-h); background: var(--border-strong); }
+/* a time stands over its tick, under the playhead's head */
+.tl-ruler .tick-time {
+  position: absolute; bottom: calc(var(--tick-h) + 1px); transform: translateX(-50%); white-space: nowrap;
+  font: 500 var(--fs-xs)/1 var(--font-ui); font-variant-numeric: tabular-nums; color: var(--text-muted);
 }
-.tl-ruler .frame-line { position: absolute; bottom: 0; width: 1px; height: var(--sp-2); background: var(--border); }
+.tl-ruler .tick-time.at-edge { transform: none; }
+.tl-ruler .tick-time[data-under] { visibility: hidden; } /* the playhead or what it landed on stands there */
+/* Snap: the lines a scrub lands on, from under the songs and sections down */
+.tl-snap-grid {
+  position: absolute; left: 0; top: calc(var(--ruler-h) + var(--song-row-h) + var(--part-row-h)); z-index: var(--z-2);
+  width: 100%; height: calc(100% - var(--ruler-h) - var(--song-row-h) - var(--part-row-h)); pointer-events: none;
+}
+.tl-snap-grid.no-songs { top: var(--ruler-h); height: calc(100% - var(--ruler-h)); }
+.tl-snap-grid.dim { opacity: var(--disabled-opacity); }
+.tl-snap-grid path { fill: none; stroke-width: 1px; vector-effect: non-scaling-stroke; shape-rendering: crispEdges; }
+.tl-snap-grid .beat { stroke: var(--snap-beat); }
+.tl-snap-grid .bar { stroke: var(--snap-bar); }
 .tl-master { position: relative; height: var(--master-lane-h); border-bottom: 1px solid var(--border); background: var(--bg); overflow: hidden; cursor: ew-resize; }
 .tl-room { position: relative; height: var(--room-lane-h); border-bottom: 1px solid var(--border); background: var(--bg); overflow: hidden; }
 .outside-master { position: absolute; top: 0; bottom: 0; background: var(--outside-master); pointer-events: none; }
@@ -512,6 +530,12 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   margin-left: calc((var(--playhead-w) - var(--playhead-head)) / 2); background: var(--accent); clip-path: polygon(0 0, 100% 0, 50% 100%);
   filter: drop-shadow(0 0 var(--playhead-ring) var(--bg));
 }
+/* what a scrub landed on, beside the head, pinned in the ruler with it */
+.tl-snap-label {
+  position: sticky; top: 3px; z-index: var(--z-1); display: block; width: max-content; height: 22px; margin: -5px 0 0 14px; padding: 0 10px;
+  border-radius: var(--r-pill); background: var(--text); color: var(--accent-ink); font: 500 var(--fs-xs)/22px var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.tl-snap-label.to-left { margin-left: 0; transform: translateX(calc(-100% - 12px)); }
 /* the playhead left the view while playing: the way back, at the edge it left through */
 .tl-pins { position: sticky; top: var(--ruler-h); z-index: var(--z-5); height: 0; }
 .tl-playhead-pill { position: absolute; top: var(--sp-1); background: var(--surface-4); box-shadow: var(--shadow-pop); }
@@ -598,21 +622,24 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 
 .song-map { position: relative; }
 .song-map.dim .tl-songs > *, .song-map.dim .tl-parts > * { opacity: var(--disabled-opacity); }
-.tl-songs { position: relative; height: var(--song-row-h); background: var(--surface); border-bottom: 1px solid var(--border); overflow: hidden; }
+.tl-songs { position: relative; height: var(--song-row-h); background: var(--bg); border-bottom: 1px solid var(--border); overflow: hidden; }
 .tl-parts { position: relative; height: var(--part-row-h); background: var(--bg); border-bottom: 1px solid var(--border); overflow: hidden; }
 .song, .part {
   position: absolute; top: 0; bottom: 0; display: flex; align-items: center; min-width: 0; padding: 0 var(--sp-2);
   overflow: hidden; white-space: nowrap; border: 0; border-right: 1px solid var(--border); border-radius: 0;
   font: var(--type-caption); line-height: 1; color: var(--text-muted); text-align: left; cursor: pointer;
 }
-.song { background: var(--surface); }
-.song:hover { background: var(--surface-2); }
+/* a song is a block of its own on the black, with a gap to the next */
+.song { top: 2px; bottom: 2px; border: 0; border-radius: var(--r-sm); background: var(--surface-3); }
+.song:hover { background: var(--surface-4); }
+.song.clip-l { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.song.clip-r { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .song-name { font-weight: 500; color: var(--text); }
 /* a song too narrow for its name: its number, centred */
 .song:has(> .song-num) { justify-content: center; padding: 0; }
-.song-num { font: var(--type-data); }
+.song-num { font: 500 var(--fs-xs)/1 var(--font-ui); font-variant-numeric: tabular-nums; color: var(--text); }
 .song-bpm { font-size: var(--fs-xs); flex: none; }
-.song.clip-r, .part.clip-r { border-right-width: 0; }
+.part.clip-r { border-right-width: 0; }
 /* sections: a grey step per kind (--sec-*), drops in the REC red; the lane shows between two of them. An intro fades in,
    an outro fades out, a build rises, a hook carries a thin line on top. The label names each one when it fits. */
 .part { border-right-color: var(--bg); color: var(--text); }
@@ -633,7 +660,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   background: transparent; border: 0; border-radius: var(--r-sm); cursor: pointer;
 }
 .song-map:not(.read-only) .song-boundary { cursor: col-resize; }
-.song-boundary::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; transform: translateX(-50%); background: var(--border); }
+.song-boundary::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; transform: translateX(-50%); }
 .song-map:not(.read-only) .song-boundary:hover::after, .song-boundary:focus-visible::after { width: 2px; background: var(--text-muted); }
 .song-boundary.selected { background: var(--selected-bg); }
 /* a possible song change: a dashed line over the songs row, above the song it would split */

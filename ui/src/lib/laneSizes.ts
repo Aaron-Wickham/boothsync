@@ -30,7 +30,7 @@ export const SCALE = { min: 0.5, max: 4 };
 export const ROW_PX = { min: 20, max: 240 };
 /** A folded row, and the line that heads the cameras (tokens.css --row-folded-h). */
 export const FOLDED_PX = 20;
-export const RULER_PX = 24;
+export const RULER_PX = 28;
 export const HEAD_W = { min: 160, max: 360, def: 160 };
 
 export const DEFAULT_SIZES: LaneSizes = { scale: 1, rows: {}, folded: [], headW: null };

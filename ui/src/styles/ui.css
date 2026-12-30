@@ -177,7 +177,7 @@
    Every clickable thing answers the pointer: hover lifts it one step, a press nudges it, and keyboard focus draws
    inside the mark, because the timeline's rows clip anything drawn outside them. */
 .song, .part, .drop-flag, .disclosure-btn { transition: filter var(--t-fast), background-color var(--t-fast), color var(--t-fast); }
-.song:not(.selected):hover, .part:not(.selected):hover { filter: brightness(1.35); color: var(--text); }
+.part:not(.selected):hover { filter: brightness(1.35); color: var(--text); }
 .drop-flag:not(.selected):hover { background: color-mix(in oklab, var(--text) 8%, transparent); }
 /* the highlight reaches a little past the words and is round like every other one */
 .disclosure-btn:hover { background: var(--surface-2); }

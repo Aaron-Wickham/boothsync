@@ -113,10 +113,9 @@ describe("Booth tokens", () => {
     expect(css).toMatch(/--sec-drop: color-mix\(in srgb, var\(--rec\) 48%, var\(--bg\)\)/);
   });
 
-  test("the playhead's head stands clear above the ruler's times", () => {
+  test("the ruler holds the playhead's head, then the times, then the ticks: none covers another", () => {
     const px = (name: string) => Number(css.match(new RegExp(`${name}: (\\d+)px`))![1]);
-    // the ruler's bottom border takes 1px
-    expect(px("--playhead-head-h") + 2 * px("--playhead-ring") + px("--fs-xs")).toBeLessThanOrEqual(px("--ruler-h") - 1);
+    expect(px("--playhead-head-h") + 2 * px("--playhead-ring") + px("--fs-xs") + px("--tick-h")).toBeLessThanOrEqual(px("--ruler-h"));
   });
 
   test("manual and failed are told apart", () => {
@@ -163,7 +162,7 @@ describe("Booth tokens", () => {
   });
 
   test("the timeline's rows are one height on every step: nothing sizes a row by step", () => {
-    for (const [name, px] of Object.entries({ "--ruler-h": 24, "--song-row-h": 28, "--part-row-h": 24, "--master-lane-h": 56, "--edit-lane-h": 32, "--motion-lane-h": 24, "--lane-h": 28, "--row-folded-h": 20, "--lane-head-w": 160 })) {
+    for (const [name, px] of Object.entries({ "--ruler-h": 28, "--song-row-h": 28, "--part-row-h": 24, "--master-lane-h": 56, "--edit-lane-h": 32, "--motion-lane-h": 24, "--lane-h": 28, "--row-folded-h": 20, "--lane-head-w": 160 })) {
       expect(raw[name], name).toBe(`${px}px`);
       expect(appCss, `${name} set again`).not.toContain(`${name}:`);
     }

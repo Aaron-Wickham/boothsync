@@ -73,6 +73,8 @@ Rest the pointer on a Look to preview it on your own footage.
 
 The lines under it hold the detail: energy, shot plan, camera mix, how often it cuts in each type of section, and style. Each says what it is set to; click one to change it. If you like what you made, **Save as my Look** keeps it for every project.
 
+Drag along the timeline to move through the set. **Snap** (`G`) makes the drag land on drops, song starts, bars and beats. Zoom in to land on single beats, or turn Snap off to stop anywhere.
+
 Under the cuts, each camera has a row: its color shows where the video uses it. Zoom in, rest the pointer on another cut in that row and press **Use** with the camera's name to switch that cut to it. Stripes mean the camera wasn't filming.
 
 To change one cut, click it on the timeline:
