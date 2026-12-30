@@ -13,6 +13,7 @@ import { LOOKS } from "../lib/looks";
 import { resetLooks } from "../lib/useLooks";
 import { resetMotionCatalogue } from "../lib/useMotionCatalogue";
 import engine from "../test/motionEngine.json";
+import { quiet } from "../test/quiet";
 import { SLOW_MS } from "../ui/SlowNote";
 import SettingsScreen, { shortPath } from "./SettingsScreen";
 
@@ -199,6 +200,9 @@ describe("Settings", () => {
     vi.mocked(getLooks).mockRejectedValueOnce(new ApiError(0, "network", ""));
     render(<EngineProvider><SettingsScreen /></EngineProvider>);
     expect(await screen.findByRole("radio", { name: /^DJ focus/ })).toBeInTheDocument();
+    // the tiles can be drawn before the Looks are asked for: only once that has failed is there something to ask again
+    await waitFor(() => expect(getLooks).toHaveBeenCalledTimes(1));
+    await quiet();
     vi.mocked(getLooks).mockResolvedValue({ looks: [...LOOKS, { id: "user-1", name: "Late night", builtin: false, settings: { ...LOOKS[1].settings, plan: "even" } }] });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     act(() => emit({ type: "disconnected" }));
