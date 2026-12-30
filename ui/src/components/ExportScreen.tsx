@@ -184,6 +184,7 @@ export function ExportScreen({ project, exp, now = () => 0, onJump = noop, onPla
   /** the engine isn't answering: nothing can be saved until it does */
   const lost = useEngineLost();
   const lostId = useId();
+  const cantId = useId();
   // a file with the export's name is there: the question, and the save again with its answer
   const [taken, setTaken] = useState<Taken | null>(null);
   /** true when `e` is the engine asking (nothing was written): the foot asks, and `again` runs with the answer */
@@ -565,7 +566,7 @@ export function ExportScreen({ project, exp, now = () => 0, onJump = noop, onPla
   const count = n + (picks.full ? 1 : 0);
   const known = (!picks.full || !!setVideo.view) && (!n || !!clipVideo.view);
   /** why one of the picked kinds can't be saved as it is set; its column says it too */
-  const cant = (picks.full && setVideo.view?.off) || (n > 0 && clipVideo.view?.off) || null;
+  const cant = picks.full && setVideo.view?.off ? { of: "Full video", why: setVideo.view.off } : n > 0 && clipVideo.view?.off ? { of: "Clips", why: clipVideo.view.off } : null;
   const still = setVideo.view ? JSON.stringify([pictureKey, setVideo.view.recipe.watermark, setVideo.view.made.w]) : null;
 
   if (saving.items.length > 0)
@@ -658,10 +659,15 @@ export function ExportScreen({ project, exp, now = () => 0, onJump = noop, onPla
               { label: "Resolve / Final Cut", hint: editorBusy ? undefined : "A file for DaVinci Resolve or Final Cut Pro", disabled: !!editorBusy, onSelect: () => void writeFcp() },
             ]}
           />
-          <Button className="export-go" variant="primary" size="lg" busy={starting} busyLabel="Starting…" disabled={!count || !!cant || exp.saving || lost || (n > 0 && !!blocked)} aria-describedby={lost ? lostId : undefined} title={cant ?? "Finished videos, made from your original files"} onClick={() => void saveAll()}>
+          <Button className="export-go" variant="primary" size="lg" busy={starting} busyLabel="Starting…" disabled={!count || !!cant || exp.saving || lost || (n > 0 && !!blocked)} aria-describedby={lost ? lostId : cant ? cantId : undefined} title={cant ? undefined : "Finished videos, made from your original files"} onClick={() => void saveAll()}>
             {!count ? "Save" : picks.full ? (n ? `Save ${count} videos` : "Save the full video") : `Save ${plural(n, "clip")}`}
           </Button>
         </div>
+        {cant && (
+          <p id={cantId} className="field-error export-why">
+            {`${cant.of}: ${cant.why}`}
+          </p>
+        )}
         {view.saves.missing && (
           <p className="field-error" role="status">
             This folder isn't there. Is its drive connected?

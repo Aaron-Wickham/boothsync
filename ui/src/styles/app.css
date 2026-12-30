@@ -471,12 +471,13 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .check-head { height: var(--check-lane-h); padding-left: var(--sp-5); }
 .check-head .tl-head-icon { color: var(--st-review); }
 .check-lane { position: relative; height: var(--check-lane-h); border-bottom: 1px solid var(--border); background: var(--bg); overflow: hidden; }
-.check-span { position: absolute; top: 10px; height: 4px; min-width: 4px; border-radius: var(--r-pill); background: color-mix(in oklab, var(--st-review) 45%, var(--bg)); }
+.check-span { position: absolute; top: 11px; height: 4px; min-width: 4px; border-radius: var(--r-pill); background: color-mix(in oklab, var(--st-review) 45%, var(--bg)); }
 .check-flag {
-  position: absolute; top: 2px; transform: translateX(-50%); display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm);
+  position: absolute; top: 3px; transform: translateX(-50%); display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm);
   background: color-mix(in oklab, var(--st-review) 22%, var(--bg)); color: var(--st-review); font: 600 var(--fs-xs)/1 var(--font-ui); cursor: pointer;
 }
 .check-flag:has(.icon) { padding: 0; }
+.check-flag::after { content: ""; position: absolute; inset: -3px; } /* 24px to press */
 .check-flag:hover { background: color-mix(in oklab, var(--st-review) 38%, var(--bg)); }
 .check-flag[aria-pressed="true"] { background: var(--st-review); color: var(--accent-ink); z-index: var(--z-1); }
 .check-flag:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -652,6 +653,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .facts dt { color: var(--text-muted); flex: none; width: var(--label-w); }
 .facts dd { margin: 0; min-width: 0; }
 .menu-note { display: block; white-space: normal; margin: var(--sp-1) var(--sp-2); font-size: var(--fs-xs); color: var(--text-muted); max-width: 32ch; }
+.menu-slot { display: inline-block; width: 16px; margin-right: var(--sp-2); }
+.menu-note.under-name { margin-left: calc(16px + 2 * var(--sp-2)); margin-top: 0; }
 
 .song-map { position: relative; }
 .song-map.dim .tl-songs > *, .song-map.dim .tl-parts > * { opacity: var(--disabled-opacity); }
@@ -883,7 +886,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .vw-phone.bottom { bottom: 0; border-top-width: 1px; }
 .vw-followed { position: absolute; box-sizing: border-box; border: 1.5px dashed var(--text); border-radius: var(--r-sm); pointer-events: none; }
 .vw-chip { position: absolute; padding: 2px var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-xs); white-space: nowrap; pointer-events: none; }
-.vw-following { left: 50%; bottom: var(--sp-3); transform: translateX(-50%); background: var(--tile-cap-bg); color: var(--text); }
+.vw-following { left: 50%; bottom: var(--sp-3); transform: translateX(-50%); background: var(--surface); color: var(--text); }
 .vw-tip { top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--text); color: var(--bg); font-weight: 600; font-size: var(--fs-sm); }
 /* "This is the DJ": everyone in the picture, one click each */
 .vertical-window.picking { cursor: pointer; }

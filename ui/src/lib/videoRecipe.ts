@@ -88,15 +88,10 @@ export function withShape(r: Recipe, shape: VideoShape, view: VideoView): Recipe
   return to ? asPicked(to, next) : next;
 }
 
-/** An upright platform's (Shorts, Reels, TikTok): not made for the shape the set was filmed in, nor for every shape. */
-const upright = (p: VideoPreset) => !p.mine && p.shapes[0] === "9:16";
-
 /**
- * The presets the panel shows: the ones for the shape in use. A set in the shape it was filmed in shows the upright
- * platforms' too, so Shorts, Reels and TikTok are one press away; picking one turns the video to 9:16.
+ * The presets the panel shows: the user's own, and the ones made for the shape in use. Another shape is picked over them.
  */
-export const panelPresets = (view: VideoView, r: Recipe | null): VideoPreset[] =>
-  view.presets.filter((p) => p.mine || !r || p.shapes.includes(r.shape) || (view.for === "set" && r.shape === "own" && upright(p)));
+export const panelPresets = (view: VideoView, r: Recipe | null): VideoPreset[] => view.presets.filter((p) => p.mine || !r || p.shapes.includes(r.shape));
 
 /** What the video is set to, in a few words: "YouTube 4K", "TikTok · 9:16", "Vimeo, changed". */
 export function videoValue(view: VideoView, r: Recipe | null, changed = false): string {

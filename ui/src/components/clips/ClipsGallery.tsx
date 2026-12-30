@@ -29,6 +29,7 @@ import { MenuButton } from "../../ui/Menu";
 import { Notice } from "../../ui/Notice";
 import { PageHeader } from "../../ui/PageHeader";
 import { Segmented } from "../../ui/Segmented";
+import { StatusDot } from "../../ui/StatusDot";
 import { useToast } from "../../ui/Toast";
 import { Why } from "../EditControls";
 import { useRevealExport } from "../ExportRows";
@@ -102,6 +103,7 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
   const stale = sorted.filter(needsRecut);
   const waitingRecut = stale.filter((c) => !recut.busy.includes(c.id));
   const unsaved = sorted.filter((c) => !isSaved(c));
+  const changed = sorted.filter((c) => kindOf(c) === "changed").length;
   // the filter shows only while it would hide something and leave something
   const filterOn = unsaved.length > 0 && unsaved.length < sorted.length;
   const rows = filterOn && filter === "todo" ? unsaved : sorted;
@@ -484,16 +486,26 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
         label="Your clips"
         status={plural(clips.length, "clip")}
         links={
-          filterOn && (
-            <Segmented
-              label="Show"
-              value={filter}
-              onChange={setFilter}
-              options={[
-                { value: "all" as Filter, label: "All" },
-                { value: "todo" as Filter, label: "Not saved yet" },
-              ]}
-            />
+          (changed > 0 || filterOn) && (
+            <>
+              {changed > 0 && (
+                <span className="t-label clip-state">
+                  <StatusDot kind="review" />
+                  {`${changed} changed since saved`}
+                </span>
+              )}
+              {filterOn && (
+                <Segmented
+                  label="Show"
+                  value={filter}
+                  onChange={setFilter}
+                  options={[
+                    { value: "all" as Filter, label: "All" },
+                    { value: "todo" as Filter, label: "Not saved yet" },
+                  ]}
+                />
+              )}
+            </>
           )
         }
         secondary={

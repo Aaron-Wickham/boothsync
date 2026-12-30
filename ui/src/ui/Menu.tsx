@@ -105,9 +105,13 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
     const checked = subAt === null ? root?.querySelector<HTMLElement>(`${ITEM}[aria-checked="true"]`) : null;
     (back ?? checked ?? root?.querySelector<HTMLElement>(ITEM))?.focus();
   }, [subAt, returnTo, rootRef]);
+  const iconOf = (m: MenuItem) => (m.icon || m.checked !== undefined ? null : menuIcon(m.label));
+  /** one item with an icon gives every name the same start */
+  const icons = list.some((m) => iconOf(m) !== null);
   const rows: ReactNode[] = list.map((m, i) => {
     const hid = m.hint ? `${hintId}-${i}` : undefined;
-    const auto = m.icon || m.checked !== undefined ? null : menuIcon(m.label);
+    const auto = iconOf(m);
+    const slot = icons && !auto && !m.icon && m.checked === undefined;
     return (
       <Fragment key={`${m.label}-${i}`}>
         {m.divider && i > 0 && <div role="separator" className="menu-sep" />}
@@ -134,7 +138,7 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
             {m.checked && <Icon name="check" />}
           </span>
           <span className="menu-label">
-            {m.icon ?? (auto ? <Icon name={auto} /> : null)}
+            {m.icon ?? (auto ? <Icon name={auto} /> : slot ? <span className="menu-slot" aria-hidden="true" /> : null)}
             {m.icon && " "}
             {m.label}
             {m.detail && (
@@ -148,7 +152,7 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
           {m.submenu && <Icon name="chevronRight" className="menu-go" />}
         </button>
         {m.hint && (
-          <span role="none" id={hid} className="menu-note">
+          <span role="none" id={hid} className={icons && !m.icon && m.checked === undefined ? "menu-note under-name" : "menu-note"}>
             {m.hint}
           </span>
         )}

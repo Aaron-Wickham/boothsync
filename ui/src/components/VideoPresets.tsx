@@ -1,7 +1,7 @@
 /** The presets a video can be made as: the platforms', then the user's own, with what the pick comes to under them. */
 import { useState } from "react";
 import { videoApi } from "../api/client";
-import type { VideoPreset, VideoShape } from "../api/types";
+import type { VideoPreset } from "../api/types";
 import { describeError } from "../lib/errors";
 import { sameRecipe, type ExportVideo } from "../lib/useExportVideo";
 import { asPicked, comesTo, madeOf, panelPresets, toKeep, videoValue } from "../lib/videoRecipe";
@@ -17,8 +17,6 @@ import { NameForm } from "./NameForm";
 import { VideoShapeRows } from "./VideoShape";
 
 const tile = (p: VideoPreset): TileChoice<string> => ({ value: p.id, name: p.name, caption: p.what });
-/** In the panel a preset for another shape says so: picking it turns the video to it. */
-const panelTile = (p: VideoPreset, now: VideoShape | undefined): TileChoice<string> => (p.mine || !now || p.shapes.includes(now) ? tile(p) : { ...tile(p), caption: `${p.shapes[0]} · ${p.what.split(" · ")[0]}`, title: `Turns the video to ${p.shapes[0]}` });
 
 /** Picks one; with something changed since, none is lit. */
 function Tiles({ video, options, label, min, disabled }: { video: ExportVideo; options: TileChoice<string>[]; label: string; min?: number; disabled?: boolean }) {
@@ -119,7 +117,7 @@ export function VideoSection({ projectId, video, length, onAll, tip, disabled }:
       ) : (
         <>
           <VideoShapeRows projectId={projectId} video={video} disabled={disabled} />
-          <Tiles video={video} label="Video preset" options={panelPresets(view, recipe).map((p) => panelTile(p, recipe?.shape))} disabled={disabled} />
+          <Tiles video={video} label="Video preset" options={panelPresets(view, recipe).map(tile)} disabled={disabled} />
           <VideoSummary video={video} length={length} />
           <Button className="all-settings-open" disabled={disabled} onClick={onAll}>
             All settings

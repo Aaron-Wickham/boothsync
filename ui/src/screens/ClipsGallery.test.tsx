@@ -151,7 +151,6 @@ describe("the Clips page", () => {
     await p.findByText("Clip a");
     const want: [string, string][] = [
       ["Clip a", "In a Premiere file"],
-      ["Clip b", "Changed since saved"],
       ["Clip c", "Not saved yet"],
       ["Clip d", "Needs a re-cut"],
       ["Clip e", "Too short: 0:11"],
@@ -164,6 +163,10 @@ describe("the Clips page", () => {
       expect(r.getByRole("button", { name: new RegExp(`^Open .*, ${state.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) })).toHaveClass("clip-main");
       expect(r.getByTestId("clip-thumb")).toBeInTheDocument();
     }
+    // changed ones are counted once, over the clips; the card has the dot
+    expect(p.getByText("1 changed since saved")).toBeInTheDocument();
+    expect(within(row("Clip b")).getByTitle("Changed since saved").querySelector(".status-dot")).not.toBeNull();
+    expect(within(row("Clip b")).getByRole("button", { name: /^Open .*, Changed since saved$/ })).toHaveClass("clip-main");
     expect(within(row("Clip a")).getByText("0:42")).toBeInTheDocument();
     // without a picture (no thumb_key) it is the colour of the camera on screen at the clip's start
     expect(within(row("Clip a")).getByTestId("clip-thumb").style.getPropertyValue("--thumb-cam")).toBe("var(--cam-1)");

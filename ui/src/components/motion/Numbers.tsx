@@ -26,7 +26,9 @@ const SHORT: Partial<Record<NumberKey, string>> = {
 const nameOf = (f: MotionField) => SHORT[f.key as NumberKey] ?? f.label;
 const UNIT: Record<string, string> = { Hz: "a sec", s: "sec", "% a second": "% a sec" };
 const unitOf = (f: MotionField) => (f.unit ? (UNIT[f.unit] ?? f.unit) : "");
-const withUnit = (v: number, unit: string) => (unit.startsWith("%") ? `${v}${unit}` : `${v} ${unit}`.trim());
+/** "1 beat", "2 beats" */
+const unitFor = (v: number, unit: string) => (v === 1 && unit === "beats" ? "beat" : unit);
+const withUnit = (v: number, unit: string) => (unit.startsWith("%") ? `${v}${unit}` : `${v} ${unitFor(v, unit)}`.trim());
 
 const GROUPS: { title: string; keys: NumberKey[] }[] = [
   { title: "On the drop", keys: ["punch_pct", "punch_beats", "drop_in", "drop_in_s", "light", "light_pct", "light_beats"] },
@@ -105,7 +107,7 @@ export function AmountRow({ label, name = label, title, lead, field, unit, value
       <Slider label={name} fill={rest === undefined} value={value} min={field.min} max={field.max ?? 100} step={field.step} text={mixed ? "Mixed" : withUnit(value, unit)} disabled={no} describedBy={describedBy} onChange={onDrag && ((v) => (setMoving({ from: value, v }), onDrag(v)))} onCommit={send} />
       <span className="amount-value">
         <NumberBox
-          unit={mixed ? "mixed" : shownUnit}
+          unit={mixed ? "mixed" : unitFor(moving?.v ?? value, shownUnit)}
           wide={mixed || (shownUnit !== "" && shownUnit !== "%")}
           aria-label={`${name}, number`}
           aria-describedby={describedBy}

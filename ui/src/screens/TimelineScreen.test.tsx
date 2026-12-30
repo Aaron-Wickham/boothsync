@@ -847,7 +847,7 @@ describe("Timeline: transport and seeking", () => {
       const tl = await timeline();
       await screen.findByRole("separator", { name: "Music row height" });
       // 230 less the ruler, To check, Songs, Sections and the row that says which cameras aren't lined up: not all the cameras would lend
-      await waitFor(() => expect(h(tl, "--master-lane-h")).toBe(`${230 - 28 - 24 - 28 - 24 - 28}px`));
+      await waitFor(() => expect(h(tl, "--master-lane-h")).toBe(`${230 - 28 - 26 - 28 - 24 - 28}px`));
     });
 
     it("Row height and ⌥ + wheel scale them all; Fit height fills the timeline; View puts them back", async () => {
@@ -864,7 +864,7 @@ describe("Timeline: transport and seeking", () => {
       fireEvent.click(screen.getByRole("button", { name: "Fit height" }));
       const px = (v: string, def: number) => parseInt(h(tl, v) || String(def), 10);
       const cams = [...tl.querySelectorAll(".tl-lane")].map((_, i) => px(`--cam-h-${i}`, 28));
-      expect(28 + 24 + 20 + px("--song-row-h", 28) + px("--part-row-h", 24) + px("--master-lane-h", 56) + px("--edit-lane-h", 32) + px("--motion-lane-h", 24) + cams.reduce((a, b) => a + b, 0)).toBe(400);
+      expect(28 + 26 + 20 + px("--song-row-h", 28) + px("--part-row-h", 24) + px("--master-lane-h", 56) + px("--edit-lane-h", 32) + px("--motion-lane-h", 24) + cams.reduce((a, b) => a + b, 0)).toBe(400);
       openView();
       fireEvent.click(screen.getByRole("button", { name: "Reset row heights" }));
       expect(h(tl, "--song-row-h")).toBe("");
@@ -1927,7 +1927,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(place()).toBe(87);
   });
 
-  it("Cuts: the edit controls without Effects; the strip leads with the cuts and links the drops to check, and Watch Drop 1 plays from 2 bars before it", async () => {
+  it("Cuts: the edit controls without Effects; the strip leads with the cuts, the drops to check are left to the step bar and To check, and Watch Drop 1 plays from 2 bars before it", async () => {
     withEdit();
     await openScreen("/p/p1/cuts");
     const panel = await screen.findByRole("region", { name: "Edit controls" });
@@ -1938,7 +1938,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     const s = strip();
     expect(within(s).getByText("Your cut is ready", { selector: ".step-note *" })).toBeInTheDocument();
     expect(s).not.toHaveTextContent("Drops first");
-    expect(within(s).getByRole("link", { name: "3 drops to check" })).toHaveAttribute("href", "/p/p1/drops");
+    expect(within(s).queryByRole("link", { name: /to check/ })).toBeNull();
     const watch = within(panel).getByRole("button", { name: "Watch drop 1" });
     expect(watch).not.toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
@@ -1982,14 +1982,15 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(await screen.findByRole("button", { name: "Watch drop 1" })).toBeInTheDocument(); // past the last: wraps
   });
 
-  it("Cuts with one unchecked drop: the title stays the cuts line and the quiet link says 1 drop to check", async () => {
+  it("Cuts with one unchecked drop: the title stays the cuts line, and only the step bar counts it", async () => {
     a.getAnalysis.mockResolvedValue(ready({ drops: [drop(410)] }));
     withEdit();
     await openScreen("/p/p1/cuts");
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
     const s = within(strip());
     expect(await s.findByText("Your cut is ready", { selector: ".step-note *" })).toBeInTheDocument();
-    expect(s.getByRole("link", { name: "1 drop to check" })).toHaveAttribute("href", "/p/p1/drops");
+    expect(s.queryByRole("link", { name: /to check/ })).toBeNull();
+    expect(document.querySelector('.trail-step[data-step="drops"] .badge')).toHaveTextContent("1");
   });
 
   it("with every drop set the strip has no drops to check link", async () => {
@@ -2010,7 +2011,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(within(panel).queryByRole("button", { name: "Re-cut all" })).toBeNull();
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
     expect(within(strip()).getByText("Zooms, bigger on drops", { selector: ".step-note *" })).toBeInTheDocument();
-    expect(within(strip()).getByRole("link", { name: "3 drops to check" })).toHaveAttribute("href", "/p/p1/drops");
+    expect(within(strip()).queryByRole("link", { name: /to check/ })).toBeNull();
     expect(next()).toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Next: Color" }));

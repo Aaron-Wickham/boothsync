@@ -62,6 +62,8 @@ export interface ClipCardProps {
 export function ClipCard(p: ClipCardProps) {
   const { clip, playing } = p;
   const state = cardState(clip, p.work);
+  /** said once, over the clips, for all of them: a card has the dot */
+  const changed = state.kind === "changed";
   const pick = pickWord(clip, p.clips);
   const name = tileName(clip.name);
   const source = clipSource(clip);
@@ -121,7 +123,12 @@ export function ClipCard(p: ClipCardProps) {
               <span className="clip-name clamp" title={clip.name}>
                 {name.song}
               </span>
-              {(name.part || source) && <span className="clip-part t-caption">{name.part || source}</span>}
+              {(name.part || source || changed) && (
+                <span className="clip-part t-caption">
+                  {name.part || source}
+                  {changed && <span className="clip-changed" title={state.text}><StatusDot kind={state.dot} /></span>}
+                </span>
+              )}
             </>
           }
           onClick={choosing ? p.onPick : p.onOpen}
@@ -154,10 +161,12 @@ export function ClipCard(p: ClipCardProps) {
       </div>
       {p.renaming && <RenameField clip={clip} autoName={clipAutoName(clip)} hook={p.hook} say={p.say} onDone={p.onRenamed} />}
       <div className="clip-status">
-        <p className="t-caption clip-state" data-kind={state.kind}>
-          <StatusDot kind={state.dot} />
-          <span>{state.text}</span>
-        </p>
+        {!changed && (
+          <p className="t-caption clip-state" data-kind={state.kind}>
+            <StatusDot kind={state.dot} />
+            <span>{state.text}</span>
+          </p>
+        )}
         {!choosing && state.kind === "recut" && (
           <Button size="sm" disabled={!!p.blocked} onClick={p.onRecut}>
             Re-cut

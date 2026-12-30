@@ -140,36 +140,36 @@ export function nextStep(project: Project, allJobs: Job[], etaMin: number | null
 
   if (!project.master_audio) {
     return {
-      ...base, action: "master", reason: r.reason.text, title: "Add your music.",
+      ...base, action: "master", reason: r.reason.text, title: "Add your music",
       body: "The full-set recording from the mixer or XDJ: WAV, AIFF, FLAC or MP3. Every camera syncs to it.",
     };
   }
   if (filmed.length === 0) {
-    return { ...base, action: "camera", title: "Add a camera's footage.", body: "One per camera you filmed with. Then add its files or its folder." };
+    return { ...base, action: "camera", title: "Add a camera's footage", body: "One per camera you filmed with. Then add its files or its folder." };
   }
   if (filmedOnline.length === 0) {
     return allGone(filmed)
-      ? { ...base, action: "continue", enabled: false, reason: r.reason.text, title: "Locate your footage.", body: GONE }
-      : { ...base, action: "continue", enabled: false, reason: r.reason.text, title: "Connect your footage drive.", body: "All recordings are offline." };
+      ? { ...base, action: "continue", enabled: false, reason: r.reason.text, title: "Locate your footage", body: GONE }
+      : { ...base, action: "continue", enabled: false, reason: r.reason.text, title: "Connect your footage drive", body: "All recordings are offline." };
   }
   if (filmedOnline.every((x) => isFailedRecording(x, jobs))) {
     return {
       ...base, action: "continue", enabled: false, secondary: { kind: "jobs" }, reason: "Every recording failed",
-      title: "Every recording failed.", body: "Try them again from the jobs list, or remove them.",
+      title: "Every recording failed", body: "Try them again from the jobs list, or remove them.",
     };
   }
   if (project.master_offline && !r.ready) {
     const gone = musicGone(project);
     return {
       ...base, action: "continue", enabled: false, reason: gone ? "The music was moved or deleted" : "The music is offline",
-      title: gone ? "Locate your music." : "Connect the drive with your music.", body: "Syncing waits until BoothSync can read the music.",
+      title: gone ? "Locate your music" : "Connect the drive with your music", body: "Syncing waits until BoothSync can read the music.",
     };
   }
   if (r.stuckIds.length > 0) {
     const k = r.stuckIds.length;
     return {
       ...base, action: "restart", secondary: { kind: "jobs" },
-      title: `${k} ${k === 1 ? "recording isn't" : "recordings aren't"} being processed.`,
+      title: `${k} ${k === 1 ? "recording isn't" : "recordings aren't"} being processed`,
       body: "Nothing is running for them, so they won't move on their own.",
     };
   }
@@ -193,13 +193,13 @@ export function nextStep(project: Project, allJobs: Job[], etaMin: number | null
   if (r.failedSkipped > 0) {
     const k = r.failedSkipped;
     return {
-      ...base, action: "continue", secondary: { kind: "jobs" }, title: "Ready: continue to Sync.",
+      ...base, action: "continue", secondary: { kind: "jobs" }, title: "Ready: continue to Sync",
       body: k === 1
         ? "1 failed recording will be skipped. Try it again or remove it, below."
         : `${k} failed recordings will be skipped. Try them again or remove them, below.`,
     };
   }
   if (r.proxyDone < r.proxyTotal)
-    return { ...base, action: "continue", title: "Ready: continue to Sync.", body: "Previews are still being made. Until then your original files play." };
-  return { ...base, action: "continue", title: "Ready: continue to Sync.", body: "Every recording has a preview and a sync. Next, listen to anything that needs it." };
+    return { ...base, action: "continue", title: "Ready: continue to Sync", body: "Previews are still being made. Until then your original files play." };
+  return { ...base, action: "continue", title: "Ready: continue to Sync", body: "Every recording has a preview and a sync. Next, listen to anything that needs it." };
 }

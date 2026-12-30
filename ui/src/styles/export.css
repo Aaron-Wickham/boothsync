@@ -51,6 +51,7 @@ button.save-tile:hover:not(:disabled) { background: var(--surface-3); }
 /* the foot of the screen: what it comes to, where it goes, and the save */
 .export-bar { flex: none; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--surface); }
 .export-bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); min-height: var(--btn-h-lg); }
+.export-why { text-align: right; overflow-wrap: anywhere; }
 .export-comes-to { min-width: 180px; display: flex; flex-direction: column; gap: 2px; }
 .export-folder { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 
