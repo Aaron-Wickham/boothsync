@@ -35,7 +35,7 @@ unset BOOTHSYNC_AI_KEY
 say() { # one answer at a time, whole
   until mkdir "$work/lock" 2>/dev/null; do sleep 0.02; done
   cat "$1"
-  rmdir "$work/lock"
+  rmdir "$work/lock" 2>/dev/null
 }
 
 offline() { # request, answer, why
@@ -88,13 +88,15 @@ ask() { # request number
 }
 
 n=0
+jobs=
 while IFS= read -r line || [ -n "$line" ]; do
   [ -n "$line" ] || continue
   n=$((n + 1))
   printf '%s\n' "$line" >"$work/$n.in"
   ask "$n" </dev/null &
+  jobs="$jobs $!"
 done
-wait
+for job in $jobs; do wait "$job"; done  # each by name: a bare wait can come back early, and the cleanup would run under an answer still being written
 """
 
 
