@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { controlKeeps, shortcutGroups, TIMELINE_SHORTCUTS } from "./shortcuts";
+import { clickedControl, controlKeeps, shortcutGroups, TIMELINE_SHORTCUTS } from "./shortcuts";
 
 const titles = (path: string) => shortcutGroups(path).map((g) => g.title);
 const keys = (path: string, title: string) => shortcutGroups(path).find((g) => g.title === title)!.items.map((s) => s.keys);
@@ -47,5 +47,34 @@ describe("controlKeeps", () => {
     expect(press('<input type="checkbox">', " ")).toBe(true);
     expect(press('<input type="checkbox">', "z", { metaKey: true })).toBe(false);
     expect(press("<button>Go</button>", " ")).toBe(false);
+  });
+});
+
+describe("clickedControl", () => {
+  const make = (html: string) => {
+    document.body.innerHTML = html;
+    return document.body.firstElementChild as HTMLElement;
+  };
+  const click = (el: HTMLElement) => {
+    el.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    el.focus();
+    el.dispatchEvent(new Event("pointerup", { bubbles: true }));
+    return el;
+  };
+  it("a clicked button, segment or slider gives the arrows back; a text field never does", () => {
+    expect(clickedControl(click(make("<button>Club</button>")))).toBe(true);
+    expect(clickedControl(click(make('<input type="range">')))).toBe(true);
+    expect(clickedControl(click(make('<input type="text">')))).toBe(false);
+    expect(clickedControl(click(make("<textarea></textarea>")))).toBe(false);
+    expect(clickedControl(document.body)).toBe(false);
+  });
+  it("a control the keys or the app put the focus on keeps them, until it is clicked", () => {
+    const [a, b] = [...make("<div><button>Smooth</button><button>Club</button></div>").querySelectorAll("button")];
+    click(a);
+    b.focus(); // Tab, or the app moving on
+    expect(clickedControl(b)).toBe(false);
+    b.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    b.dispatchEvent(new Event("pointerup", { bubbles: true })); // it had the focus already
+    expect(clickedControl(b)).toBe(true);
   });
 });
