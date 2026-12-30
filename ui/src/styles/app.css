@@ -1,5 +1,7 @@
 *, *::before, *::after { box-sizing: border-box; }
-html, body, #root { height: 100%; }
+html, body { height: 100%; }
+/* at least the window, and as tall as the screen in it: a bar stuck to the top stays only for as long as this box lasts */
+#root { min-height: 100%; }
 /* no sideways rubber-band on the page, so a swipe never turns into Back (Chrome); vertical bounce stays */
 html, body { overscroll-behavior-x: none; }
 body {

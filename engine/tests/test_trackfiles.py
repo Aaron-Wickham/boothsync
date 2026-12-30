@@ -138,14 +138,56 @@ def tagged(path, artist, title):
 
 
 def test_a_title_that_repeats_its_artist_drops_it_and_a_number_in_a_name_stays(tmp_path):
-    assert T.read_tags(tagged(tmp_path / "z.mp3", "NIMO", "NIMO - Harbor Lane Dub [FREE DOWNLOAD]")) == ("NIMO", "Harbor Lane Dub [FREE DOWNLOAD]")
+    assert T.read_tags(tagged(tmp_path / "z.mp3", "NIMO", "NIMO - Harbor Lane Dub [FREE DOWNLOAD]")) == ("NIMO", "Harbor Lane Dub")
     assert T.read_tags(tagged(tmp_path / "s.mp3", "SKEPTIC", "Skeptic – Jump Around")) == ("SKEPTIC", "Jump Around")
-    # another artist in the title is the track's own (a label uploaded it): kept as it is
-    assert T.read_tags(tagged(tmp_path / "h.mp3", "Cold Plate Records", "Perry Nolan - TURN IT DOWN")) == ("Cold Plate Records", "Perry Nolan - TURN IT DOWN")
+    # a label uploaded it: the artist is the one in the title
+    assert T.read_tags(tagged(tmp_path / "h.mp3", "Cold Plate Records", "Perry Nolan - TURN IT DOWN")) == ("Perry Nolan", "TURN IT DOWN")
     named = {n: T.read_tags(write(tmp_path / n, np.zeros(SR // 10, np.float32))) for n in
              ("2 Unlimited - No Limit.wav", "808 State - Pacific State.wav", "01 Song.wav", "3. A - B.wav", "12) C - D.wav", "07 - E - F.wav")}
     assert named == {"2 Unlimited - No Limit.wav": ("2 Unlimited", "No Limit"), "808 State - Pacific State.wav": ("808 State", "Pacific State"),
                      "01 Song.wav": (None, "Song"), "3. A - B.wav": ("A", "B"), "12) C - D.wav": ("C", "D"), "07 - E - F.wav": ("E", "F")}
+
+
+@pytest.mark.parametrize("artist,title,want", [
+    # what an upload adds
+    ("Mara Voss", "Low Tide [Remapped] Out Now", ("Mara Voss", "Low Tide")),
+    ("Mara Voss", "Low Tide (Extended Mix) [OUT NOW]", ("Mara Voss", "Low Tide (Extended Mix)")),
+    ("Mara Voss", "Low Tide (Free Download)", ("Mara Voss", "Low Tide")),
+    ("Mara Voss", "Low Tide FREE DL", ("Mara Voss", "Low Tide")),
+    ("Mara Voss", "Low Tide - Out Now!", ("Mara Voss", "Low Tide")),
+    ("Mara Voss", "Low Tide | Out now on Cold Plate", ("Mara Voss", "Low Tide")),
+    ("Mara Voss", "Low Tide [Cold Plate Records]", ("Mara Voss", "Low Tide")),
+    ("Mara Voss", "Low Tide [CPR012]", ("Mara Voss", "Low Tide")),
+    ("Mara  Voss ", "Low   Tide", ("Mara Voss", "Low Tide")),
+    # the song's own
+    ("Mara Voss", "Low Tide (Radio Mix)", ("Mara Voss", "Low Tide (Radio Mix)")),
+    ("Mara Voss", "Low Tide [Nimo Remix]", ("Mara Voss", "Low Tide [Nimo Remix]")),
+    ("Mara Voss", "Low Tide [VIP]", ("Mara Voss", "Low Tide [VIP]")),
+    ("Mara Voss", "Low Tide (feat. Nimo)", ("Mara Voss", "Low Tide (feat. Nimo)")),
+    ("Mara Voss", "Low Tide [Live 2019]", ("Mara Voss", "Low Tide [Live 2019]")),
+    ("Mara Voss", "Get Out Now", ("Mara Voss", "Get Out Now")),
+    ("Mara Voss", "Out Now", ("Mara Voss", "Out Now")),
+    ("Mara Voss", "[Out Now]", ("Mara Voss", "[Out Now]")),
+    (None, "Low Tide", (None, "Low Tide")),
+    # a label where the artist goes
+    ("HARBOR", "Mara Voss & Perry Nolan  - Let's Stay", ("Mara Voss & Perry Nolan", "Let's Stay")),
+    ("HARBOR", "Mara Voss & Perry Nolan - Let's Stay (Club Mix) [Free DL]", ("Mara Voss & Perry Nolan", "Let's Stay (Club Mix)")),
+    ("Cold Plate Records", "Perry Nolan - Turn", ("Perry Nolan", "Turn")),
+    # an artist whose title has a dash in it
+    ("Mara Voss", "Salt & Stone - Night", ("Mara Voss", "Salt & Stone - Night")),
+    ("NIMO", "Low Tide - Night", ("NIMO", "Low Tide - Night")),
+    ("NIMO", "Salt & Stone - Extended Mix", ("NIMO", "Salt & Stone - Extended Mix")),
+])
+def test_a_name_loses_what_its_upload_added_and_keeps_its_own(artist, title, want):
+    from boothsync.tracklist import clean_name
+
+    assert clean_name(artist, title) == want
+    assert clean_name(*want) == want
+
+
+def test_a_file_named_label_artist_title(tmp_path):
+    f = write(tmp_path / "HARBOR – Mara Voss & Perry Nolan  - Let's Stay.wav", np.zeros(SR // 10, np.float32))
+    assert T.read_tags(f) == ("Mara Voss & Perry Nolan", "Let's Stay")
 
 
 def test_every_track_found_sets_the_songs_between_them():

@@ -11,7 +11,7 @@ from boothsync import watermarks
 from boothsync.export.recipe import Spec
 from boothsync.export.render import RenderFailed, render_mp4
 from boothsync.export.timeline import ClipItem, ExportSequence, Keyframe, Light, Media, Param, Rate
-from boothsync.export.watermark import MarkDraw, drawn, shape_of
+from boothsync.export.watermark import MarkDraw, drawn, first_place_said, shape_of
 from boothsync.jobs.failure import JobError
 from boothsync.project.models import Watermark, WatermarkPlace
 
@@ -51,10 +51,51 @@ def test_480p_is_the_same_shape_as_1080p():
 
 def test_a_new_shape_keeps_the_corner_its_margin_and_its_share_of_the_short_side():
     m = mark(400, 100, places={"1.78": WatermarkPlace(x=1 - (43.2 + 100) / 1920, y=1 - (43.2 + 25) / 1080, size=200 / 1080)})
-    wide, tall, square = drawn(m, 1920, 1080), drawn(m, 1080, 1920), drawn(m, 1080, 1080)
-    for d, (w, h) in ((wide, (1920, 1080)), (tall, (1080, 1920)), (square, (1080, 1080))):
+    wide, square = drawn(m, 1920, 1080), drawn(m, 1080, 1080)
+    for d, (w, h) in ((wide, (1920, 1080)), (square, (1080, 1080))):
         assert (d.w, d.h) == (200, 50)
         assert abs(w - d.x - d.w - 43) <= 1 and abs(h - d.y - d.h - 43) <= 1
+
+
+def test_on_an_upright_video_it_starts_top_right_clear_of_the_phone_apps():
+    m = mark(400, 100, places={"1.78": WatermarkPlace(x=1 - (43.2 + 100) / 1920, y=1 - (43.2 + 25) / 1080, size=200 / 1080)})
+    d = drawn(m, 1080, 1920)
+    assert (d.w, d.h) == (200, 50) and abs(1080 - d.x - d.w - 65) <= 1 and abs(d.y - 269) <= 1
+    feed = drawn(m, 1080, 1350)  # 4:5 shows in a feed, with nothing over it
+    assert abs(1080 - feed.x - feed.w - 43) <= 1 and abs(feed.y - 43) <= 1
+    mine = m.model_copy(update={"places": m.places | {"0.56": WatermarkPlace(x=0.2, y=0.8, size=0.2)}})
+    assert drawn(mine, 1080, 1350).x < 200  # an upright place the user chose is what another one starts from
+
+
+@pytest.fixture
+def overlay(tmp_path):
+    """A full 16:9 overlay: see-through but for a logo of 384 x 108 at the bottom left, 96 from both edges."""
+    got = watermarks.add(image(tmp_path / "overlay.png", 1920, 1080, "white", 0.0, ",drawbox=x=96:y=876:w=384:h=108:color=white@1:t=fill:replace=1"))
+    return Watermark(image=got["id"], name="overlay.png", width=1920, height=1080, places={"1.78": WatermarkPlace(x=0.5, y=0.5, size=1920 / 1080)})
+
+
+def _logo(d):
+    k = d.w / 1920
+    return round(d.x + 96 * k), round(d.y + 876 * k), round(384 * k), round(108 * k)
+
+
+@needs_sips
+def test_a_full_overlay_goes_by_the_part_that_shows(overlay):
+    assert np.allclose(watermarks.seen_box(overlay.image), (96 / 1920, 876 / 1080, 480 / 1920, 984 / 1080), atol=1e-3)
+    x, y, w, h = _logo(drawn(overlay, 1080, 1920))
+    assert abs(x + w - (1080 - 65)) <= 2 and abs(y - 269) <= 2 and abs(w - 324) <= 2  # top right, not across the middle
+    x, y, w, h = _logo(drawn(overlay, 1080, 1080))
+    assert abs(x - 96) <= 2 and abs(y + h - 984) <= 2 and abs(w - 384) <= 2  # the same corner
+    assert _logo(drawn(overlay, 1920, 1080)) == (96, 876, 384, 108)
+
+
+@needs_sips
+def test_a_video_saved_with_the_old_place_is_told_from_one_with_the_new(overlay):
+    assert first_place_said(overlay, 1920, 1080) == ""  # its own place
+    assert first_place_said(overlay, 1080, 1920).startswith("@")
+    assert first_place_said(overlay.model_copy(update={"on": False}), 1080, 1920) == ""
+    logo = mark(400, 100, places={"1.78": WatermarkPlace(x=0.9, y=0.9, size=0.2)})
+    assert first_place_said(logo, 1080, 1080) == ""  # a logo on a square one is where it was
 
 
 def test_one_that_fills_a_wide_frame_fits_inside_an_upright_one():

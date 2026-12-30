@@ -1,12 +1,15 @@
 """The tools that finish a set: color, clips, and saving the videos."""
 from __future__ import annotations
 
-from boothsync.ai.read_tools import LIGHT, clips_said, color_said, export_said, save_progress
-from boothsync.ai.toolbox import PROJECT, Ctx, Refused, find_clip, many, num, text, thing, tool, yes
-from boothsync.api import auto_colour, clips as clips_api, colour, export_features, export_video
+from boothsync.ai.read_tools import LIGHT, clips_said, color_said, save_progress
+from boothsync.ai.toolbox import PROJECT, Ctx, Refused, analysis, find_camera_of, find_clip, many, num, text, thing, tool, yes
+from boothsync.analysis.effective import snap_downbeat
+from boothsync.api import auto_colour, clips as clips_api, colour, export_features
 from boothsync.api.services import ApiError
 from boothsync.clips import CLIP_MAX_S, CLIP_MIN_S
 from boothsync.looks import LOOKS
+from boothsync.project.grading import Grade
+from boothsync.project.models import Project
 
 LEVEL = {
     "camera_id": text("Only this camera."), "section_at": num("Only the section of the music at this time (seconds on the set).", 0),
@@ -14,7 +17,7 @@ LEVEL = {
 }
 
 
-def _level(camera_id: str | None, section_at: float | None, cut_at: float | None) -> dict:
+def level_of(camera_id: str | None, section_at: float | None, cut_at: float | None) -> dict:
     """A level as the color routes take it."""
     level = {k: v for k, v in {"camera_id": camera_id, "section_t": section_at, "cut_t": cut_at}.items() if v is not None}
     if len(level) > 1:
@@ -25,8 +28,16 @@ def _level(camera_id: str | None, section_at: float | None, cut_at: float | None
 @tool("auto_grade", "Run Auto grade",
       "Makes one camera look good and brings the others to it, by measuring them all through the set. The best first step in color: run it, look with see_cameras, then "
       "adjust with set_light. What the user set by hand is kept unless `replace`. Takes up to a minute or so.",
-      {"project_id": PROJECT, "match_to": text("The camera to bring the others to, by id. Left out: BoothSync picks."), "replace": yes("Also replace what was set by hand. Ask the user first.")}, ("project_id",))
-def auto_grade(ctx: Ctx, project_id: str, match_to: str | None = None, replace: bool = False) -> dict:
+      {"project_id": PROJECT, "match_to": text("The camera to bring the others to, by id. Left out: BoothSync picks."), "replace": yes("Also replace what was set by hand. Ask the user first."),
+       "remove": yes("Take off what Auto grade did instead. What was set by hand stays.")}, ("project_id",))
+def auto_grade(ctx: Ctx, project_id: str, match_to: str | None = None, replace: bool = False, remove: bool = False) -> dict:
+    if remove:
+        if match_to is not None or replace:
+            raise Refused("remove goes alone.")
+        if ctx.svc.load(project_id).grade.auto is None:
+            raise Refused("Auto grade hasn't been run, so there is nothing to take off.")
+        ctx.steps.change(project_id, "AI: Auto grade off", lambda: auto_colour.remove(project_id, ctx.es, ctx.svc))
+        return color_said(ctx, project_id, colour.get_colour(project_id, ctx.es, ctx.svc))
     ask = auto_colour.Ask(reference_id=match_to, replace=replace)
     return color_said(ctx, project_id, ctx.steps.change(project_id, "AI: Auto grade", lambda: auto_colour.grade(project_id, ask, ctx.es, ctx.svc)))
 
@@ -36,7 +47,7 @@ def auto_grade(ctx: Ctx, project_id: str, match_to: str | None = None, replace: 
       {"project_id": PROJECT, "look": text("A look's id."), "strength": num("0 to 100.", 0, 100, whole=True), "same_as_set": yes("Go back to the set's look."), **LEVEL}, ("project_id",))
 def set_look(ctx: Ctx, project_id: str, look: str | None = None, strength: int | None = None, same_as_set: bool = False,
              camera_id: str | None = None, section_at: float | None = None, cut_at: float | None = None) -> dict:
-    level = _level(camera_id, section_at, cut_at)
+    level = level_of(camera_id, section_at, cut_at)
     change: dict = {}
     if same_as_set:
         if level == {"camera_id": None}:
@@ -58,13 +69,20 @@ def set_look(ctx: Ctx, project_id: str, look: str | None = None, strength: int |
 @tool("set_light", "Set the light",
       "The Light settings of the whole set, or of one camera, section or cut. Only what you give changes; each is the setting itself, not added to what is there (color_state shows it). "
       "exposure is in stops, -3 to 3. saturation is 0 to 200, 100 as filmed. The rest are -100 to 100, 0 as filmed: contrast, highlights, shadows, whites, blacks, "
-      "temperature (more is warmer), tint (more is pinker), vibrance. Small steps: 5 to 15 shows. `reset` puts them all back first. A camera's own adds to the whole set's.",
+      "temperature (more is warmer), tint (more is pinker), vibrance. Small steps: 5 to 15 shows. `reset` puts them all back first. A camera's own adds to the whole set's. "
+      "`light_at` changes one stretch of room light only (color_state `room_light`): what is added there on top of the camera's own, for `camera_id`, or for every camera without it. Auto grade writes over it when it is run again.",
       {"project_id": PROJECT, "exposure": num("In stops.", -3, 3), "saturation": num("100 is as filmed.", 0, 200),
-       **{k: num("0 is as filmed.", -100, 100) for k in LIGHT if k not in ("exposure", "saturation")}, "reset": yes("Put every Light setting back first."), **LEVEL}, ("project_id",))
-def set_light(ctx: Ctx, project_id: str, camera_id: str | None = None, section_at: float | None = None, cut_at: float | None = None, reset: bool = False, **light: float) -> dict:
+       **{k: num("0 is as filmed.", -100, 100) for k in LIGHT if k not in ("exposure", "saturation")}, "reset": yes("Put every Light setting back first."), **LEVEL,
+       "light_at": num("Only the stretch of room light at this time (seconds on the set). With camera_id: only that camera.", 0)}, ("project_id",))
+def set_light(ctx: Ctx, project_id: str, camera_id: str | None = None, section_at: float | None = None, cut_at: float | None = None, reset: bool = False,
+              light_at: float | None = None, **light: float) -> dict:
     if not light and not reset:
         raise Refused("Say what to change.")
-    level = _level(camera_id, section_at, cut_at)
+    if light_at is not None:
+        if section_at is not None or cut_at is not None:
+            raise Refused("light_at goes with camera_id, or alone.")
+        return _stretch(ctx, project_id, light_at, camera_id, reset, light)
+    level = level_of(camera_id, section_at, cut_at)
 
     def change() -> dict:
         grade, _ = colour._own(ctx.es, ctx.svc, project_id, colour.At.model_validate(level))
@@ -75,6 +93,35 @@ def set_light(ctx: Ctx, project_id: str, camera_id: str | None = None, section_a
         return colour.put_grade(project_id, level | {"grade": new | light}, ctx.es, ctx.svc)
 
     return color_said(ctx, project_id, ctx.steps.change(project_id, "AI: light", change))
+
+
+def _stretch(ctx: Ctx, pid: str, t: float, camera_id: str | None, reset: bool, light: dict[str, float]) -> dict:
+    """The Light a stretch of room light adds to one camera, or to each."""
+    p = ctx.svc.load(pid)
+    ids = [find_camera_of(p, camera_id).id] if camera_id else [c.id for c in p.cameras]
+    if not p.grade.lights:
+        raise Refused("The room light is one stretch all through, so there is nothing to tell apart: use camera_id alone, or section_at.")
+
+    def change(p: Project) -> None:
+        lights = p.grade.lights
+        i = max((i for i, x in enumerate(lights) if x.start <= t), default=0)
+        cams = dict(lights[i].cameras)
+        for cam in ids:
+            # a camera whose Light was put back draws no stretch: from now it does, so the others' must not come back with this one
+            if cam in p.grade.unlit:
+                for x in lights:
+                    x.cameras.pop(cam, None)
+                cams.pop(cam, None)
+            had = Grade() if reset else cams.get(cam, Grade())
+            new = Grade.model_validate(had.model_dump() | light)
+            cams.pop(cam, None)
+            if not new.plain:
+                cams[cam] = new
+        p.grade.unlit = [x for x in p.grade.unlit if x not in ids]
+        lights[i].cameras = cams
+
+    ctx.steps.change(pid, "AI: light in one stretch", lambda: ctx.svc.mutate(pid, change))
+    return color_said(ctx, pid, colour.get_colour(pid, ctx.es, ctx.svc))
 
 
 # -- clips ---------------------------------------------------------------------------
@@ -98,7 +145,7 @@ def add_clips(ctx: Ctx, project_id: str, every_drop: bool = False, drops: list[f
     return {"added": sum(c["id"] not in before for c in got["clips"]), "clips": clips_said(got["clips"])}
 
 
-@tool("set_clip_length", "Set clips' length", "Makes clips as long as you say, in whole bars. Each keeps its start.",
+@tool("set_clip_length", "Set clips' length", "Makes clips as long as you say, in whole bars. Each keeps its start: change_clip moves it.",
       {"project_id": PROJECT, "clip_ids": many("Which clips. Left out: all.", text("A clip's id.")), "seconds": SECONDS}, ("project_id", "seconds"))
 def set_clip_length(ctx: Ctx, project_id: str, seconds: float, clip_ids: list[str] | None = None) -> dict:
     ids = clip_ids or [c.id for c in ctx.svc.load(project_id).clips]
@@ -108,36 +155,50 @@ def set_clip_length(ctx: Ctx, project_id: str, seconds: float, clip_ids: list[st
     return {"changed": len(got["changed"]), "refused": got["refused"], "clips": clips_said(got["clips"])}
 
 
-@tool("change_clip", "Rename or remove a clip", "Renames a clip, or takes it off the list. A saved video stays where it is.",
-      {"project_id": PROJECT, "clip_id": text("The clip's id."), "name": text("Its new name."), "remove": yes("Take it off the list.")}, ("project_id", "clip_id"))
-def change_clip(ctx: Ctx, project_id: str, clip_id: str, name: str | None = None, remove: bool = False) -> dict:
-    find_clip(ctx.svc.load(project_id), clip_id)
-    if remove == (name is not None):
-        raise Refused("Give a name, or remove: one of the two.")
-    op = {"op": "remove", "id": clip_id} if remove else {"op": "rename", "id": clip_id, "name": name}
-    got = ctx.steps.change(project_id, "AI: remove a clip" if remove else "AI: rename a clip", lambda: clips_api.patch_clips(project_id, {"ops": [op]}, ctx.svc, ctx.es))
-    return {"clips": clips_said(got["clips"])}
+@tool("change_clip", "Change or remove a clip",
+      "One clip's name, where it starts and ends, its fade out and its poster; or `remove` takes it off the list (a saved video stays where it is). "
+      "Start and end go to the nearest bar line, 15 to 60 seconds apart; give one and the other stays. The clips' sound is one setting for all: set_sound.",
+      {"project_id": PROJECT, "clip_id": text("The clip's id."), "name": text("Its new name. Empty: the automatic one."), "start": num("Its new start, seconds on the set.", 0), "end": num("Its new end.", 0),
+       "fade_out": num("Seconds it fades out for, 0 to 4 in steps of 0.5.", 0, 4), "poster_at": num("The moment its poster shows, seconds on the set.", 0), "automatic_poster": yes("BoothSync picks the poster again."),
+       "remove": yes("Take it off the list.")}, ("project_id", "clip_id"))
+def change_clip(ctx: Ctx, project_id: str, clip_id: str, name: str | None = None, start: float | None = None, end: float | None = None, fade_out: float | None = None,
+                poster_at: float | None = None, automatic_poster: bool = False, remove: bool = False) -> dict:
+    clip = find_clip(ctx.svc.load(project_id), clip_id)
+    if poster_at is not None and automatic_poster:
+        raise Refused("Give poster_at or automatic_poster, not both.")
+    ops = ([{"op": "rename", "id": clip_id, "name": name}] if name is not None else []) + ([{"op": "set_fade_out", "id": clip_id, "seconds": fade_out}] if fade_out is not None else [])
+    if poster_at is not None or automatic_poster:
+        ops.append({"op": "set_poster", "id": clip_id, "t": poster_at})
+    moves = start is not None or end is not None
+    if moves:
+        a = analysis(ctx, project_id).a
+
+        def bar(t: float) -> float:
+            line = snap_downbeat(a.grid, t)
+            return t if line is None else line.t
+
+        start, end = None if start is None else bar(start), None if end is None else bar(end)
+        first, last = clip.start if start is None else start, clip.end if end is None else end
+        if first < 0 or last > a.duration_s + 0.01:
+            raise Refused(f"The music's recording runs from 0 to {round(a.duration_s, 1)}.")
+    if remove == (bool(ops) or moves):
+        raise Refused("Remove the clip, or say what to change: one of the two.")
+    if remove:
+        ops = [{"op": "remove", "id": clip_id}]
+
+    def change() -> None:
+        if moves:
+            span = {"id": clip_id, "start": first, "end": last}
+            if refused := clips_api.set_length(project_id, {"spans": [span]}, ctx.svc, ctx.es)["refused"]:
+                raise Refused(refused[0]["detail"])
+        if ops:
+            clips_api.patch_clips(project_id, {"ops": ops}, ctx.svc, ctx.es)
+
+    ctx.steps.change(project_id, "AI: remove a clip" if remove else "AI: rename a clip" if name is not None and len(ops) == 1 and not moves else "AI: a clip", change)
+    return {"clips": clips_said(clips_api.get_clips(project_id, ctx.svc, ctx.es)["clips"])}
 
 
 # -- saving --------------------------------------------------------------------------
-
-
-@tool("set_export", "Set how videos are saved",
-      "How the full set or all the clips are saved: a preset from list_choices (YouTube, Shorts, Instagram and so on). For one platform after another: set_export, save_videos, "
-      "then set_export for the next. Videos in line keep the settings they were added with.",
-      {"project_id": PROJECT, "what": text("Which videos.", "full_set", "clips"), "preset": text("An export preset's id.")}, ("project_id", "what", "preset"))
-def set_export(ctx: Ctx, project_id: str, what: str, preset: str) -> dict:
-    which = "set" if what == "full_set" else "clip"
-    v = export_video.get_video(project_id, which, ctx.es)
-    found = next((x for x in v["presets"] if x["id"] == preset), None)
-    if found is None:
-        raise Refused(f"No such preset. For {what.replace('_', ' ')}: {', '.join(x['id'] for x in v['presets'])}.")
-    now = v["recipe"]
-    # as the Export screen does (ui/src/lib/videoRecipe.ts): a built-in one keeps the watermark, and the shape when it suits it
-    shape = now["shape"] if now["shape"] in found["shapes"] else (found["shapes"] or ["own"])[0]
-    recipe = found["recipe"] if found["mine"] else found["recipe"] | {"watermark": now["watermark"], "shape": shape, "fit": shape == now["shape"] and now["fit"]}
-    ctx.steps.change(project_id, f"AI: save as {found['name']}", lambda: export_video.put_video(project_id, {"for": which, "recipe": recipe}, ctx.es, ctx.svc))
-    return export_said(ctx, project_id, which)
 
 
 @tool("save_videos", "Save videos",

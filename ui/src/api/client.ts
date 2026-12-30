@@ -668,10 +668,12 @@ export const music = {
 };
 
 // ---- Colour (engine boothsync/api/colour.py): every change answers the whole view ----
-import type { AddedColourFiles, AutoGraded, AutoState, ColorProfile as Profile, ColourFile, ColourLevel, ColourLook, ColourSettings, Grade, GradeBack, GradeDraft, GradePreset, LogProfileId, OwnFileChanged } from "./types";
+import type { AddedColourFiles, AutoGraded, AutoState, ColorProfile as Profile, ColourFile, ColourLevel, ColourLook, ColourSettings, FlatColour, Grade, GradeBack, GradeDraft, GradePreset, LogProfileId, OwnFileChanged } from "./types";
 
 export const colourApi = {
   get: (id: string) => request<ColourSettings>("GET", `${base(id)}/colour`, undefined, LONG),
+  /** The cameras whose strong colored light comes out flat, by the moments Auto grade has read. */
+  flat: (id: string) => request<FlatColour[]>("GET", `${base(id)}/colour/flat`, undefined, LONG),
   /** How a camera was filmed; null = Auto. It shows at once; only a preview with another colour in it is made again.
    *  `match`: match the cameras in the same change. `asked`: only the clips whose files don't say. */
   setCamera: (id: string, camId: string, profile: Profile | null, also: { match?: true; asked?: true } = {}) =>

@@ -178,12 +178,12 @@ def test_import_goes_in_the_order_it_needs_and_failures_are_said(client, media, 
     assert got["added"] == ["the music", "Wide"] and [f["what"] for f in got["failed"]] == ["Gone"]
     wait_idle(client, pid)
     status = ai("project_status", project_id=pid)
-    assert status["music"]["file"] and [c["recordings"] for c in status["cameras"]] == [1, 0]
+    assert status["music"]["file"] and [len(c["recordings"]) for c in status["cameras"]] == [1, 0]
     # the same again: the empty camera is used, not made twice
     shutil.copy(media[1], tmp_path / "no.mp4")
     ai("import_media", project_id=pid, cameras=[{"name": "Gone", "files": [str(tmp_path / "no.mp4")]}])
     wait_idle(client, pid)
-    assert [(c["name"], c["recordings"]) for c in ai("project_status", project_id=pid)["cameras"]] == [("Wide", 1), ("Gone", 1)]
+    assert [(c["name"], len(c["recordings"])) for c in ai("project_status", project_id=pid)["cameras"]] == [("Wide", 1), ("Gone", 1)]
     # real files now: a picture comes back for every camera that filmed then
     shown = ai.raw("see_cameras", project_id=pid, t=3)
     assert not shown["isError"], shown["content"][0]["text"]

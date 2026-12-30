@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, colourApi } from "../api/client";
 import type { CameraColour, ColorProfile, ColourSettings } from "../api/types";
-import { useColour } from "../lib/colour";
+import { filmedValue, useColour } from "../lib/colour";
 import { SettingStepsContext, useSettingHistory, type SettingHistory } from "../lib/settingSteps";
 import { fileSize, saveTime } from "../lib/exportVideo";
 import { ToastProvider } from "../ui/Toast";
@@ -47,6 +47,23 @@ describe("how a camera was filmed", () => {
     expect(screen.getByRole("radio", { name: "Auto" })).toBeChecked();
     expect(screen.getByText("Approximate")).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup", { name: "GOPRO 1, which log" })).toBeNull();
+  });
+
+  it("a conversion that was tried on real clips says Tested", async () => {
+    view = settings({ cameras: [state({ tested: true })] });
+    show(<Setting />);
+    expect(await screen.findByText("Tested")).toBeInTheDocument();
+    expect(screen.queryByText("Approximate")).toBeNull();
+    expect(filmedValue(state({ tested: true })).say).toBe("GP-Log · tested");
+  });
+
+  it("a maker's file that flattens strong color says so, with one way back", async () => {
+    view = settings({ cameras: [state({ own_file: true, file_clips: true, approximate: false })] });
+    const file = vi.spyOn(colourApi, "setFile").mockResolvedValue({ ...settings(), replaced: "k0" });
+    show(<Setting />);
+    expect(await screen.findByText("Your color file flattens strong colors.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Use BoothSync's conversion" })); // the only one of that name
+    await waitFor(() => expect(file).toHaveBeenCalledWith("p1", "gp_log", null));
   });
 
   it("Normal and Log are one press; Log then offers each kind", async () => {
@@ -185,12 +202,12 @@ describe("undo of how a camera was filmed", () => {
       used = "last week's.cube";
       view = settings({ cameras: [state({ own_file: true })] });
       show(<WithSteps />);
-      fireEvent.click(await screen.findByRole("button", { name: "Stop using your color file" }));
-      await waitFor(() => expect(steps.undoLabel).toBe("Stop using your color file"));
+      fireEvent.click(await screen.findByRole("button", { name: "Use BoothSync's conversion" }));
+      await waitFor(() => expect(steps.undoLabel).toBe("Use BoothSync's conversion"));
       expect(used).toBeNull();
       await step("undo");
       expect(used).toBe("last week's.cube");
-      expect(await screen.findByRole("button", { name: "Stop using your color file" })).toBeInTheDocument();
+      expect(await screen.findByRole("button", { name: "Use BoothSync's conversion" })).toBeInTheDocument();
       await step("redo");
       expect(used).toBeNull();
       await step("undo");
@@ -229,11 +246,11 @@ describe("undo of how a camera was filmed", () => {
       view = settings({ cameras: [state({ own_file: true })] });
       vi.mocked(colourApi.putOwnFileBack).mockRejectedValue(new ApiError(404, "file_gone", ""));
       show(<WithSteps />);
-      fireEvent.click(await screen.findByRole("button", { name: "Stop using your color file" }));
-      await waitFor(() => expect(steps.undoLabel).toBe("Stop using your color file"));
+      fireEvent.click(await screen.findByRole("button", { name: "Use BoothSync's conversion" }));
+      await waitFor(() => expect(steps.undoLabel).toBe("Use BoothSync's conversion"));
       await step("undo");
       expect(steps.undoLabel).toBeNull();
-      expect(failed).toHaveBeenCalledWith("undo", "Stop using your color file", true);
+      expect(failed).toHaveBeenCalledWith("undo", "Use BoothSync's conversion", true);
     });
   });
 });

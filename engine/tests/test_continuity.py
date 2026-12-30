@@ -202,12 +202,16 @@ def test_sync_confidence_leaves_unconfirmed_and_short_recordings_out():
 def test_zoom_caps_never_past_the_cameras_pixels():
     p = _three(seq=(3840, 2160), size={"a1": (1920, 1080), "b1": (3840, 2160)})
     caps = guard.zoom_caps(p)
-    assert caps["a"] == 1.0 and caps["b"] == 1.0
+    assert caps["a"] == 1.0  # already enlarged: no zoom
+    assert caps["b"] == pytest.approx(1 + guard.SMALL_ZOOM)  # just enough pixels: a little
     p2 = _three(seq=(1920, 1080), size={"a1": (1920, 1080), "b1": (3840, 2160)})
-    assert guard.zoom_caps(p2)["b"] == pytest.approx(2.0) and guard.zoom_caps(p2)["a"] == 1.0
+    assert guard.zoom_caps(p2)["b"] == pytest.approx(2.0) and guard.zoom_caps(p2)["a"] == pytest.approx(1.04)
     assert guard.zoom_caps(p2, guard.SEQ_SIZE_CLIP)["b"] == pytest.approx(2160 / 1920)
     e = make_edit(A, p, {}, EditSettings(), 3, fx=EffectSettings(snap_on_drop=True, beat_pulse=True))
-    assert all(not ev.scale_to or ev.scale_to <= 1.0 + 1e-9 for s in e.shots for ev in s.effects if ev.kind == "motion")
+    top = {c: [max([ev.scale_from or 1, ev.scale_to or 1, *(k.scale for k in ev.keys or [])]) for s in e.shots if s.camera_id == c
+               for ev in s.effects if ev.kind == "motion"] for c in ("a", "b")}
+    assert not top["a"] and max(top["b"]) == pytest.approx(1 + guard.SMALL_ZOOM)
+    assert not [i for i in check_edit(e, p, A) if i.kind == "soft_zoom"]
 
 
 def test_odd_aspect_camera_is_left_out_of_the_full_set_until_switched_on():

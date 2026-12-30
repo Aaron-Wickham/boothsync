@@ -26,8 +26,12 @@ with no new analysis.
    A stretch rekordbox has phrases for (`given`: boothsync.rekordbox, when the user turned it on) keeps
    rekordbox's lines instead of ours, and its names (`_given_kind`) where they agree with what every
    section is held to: a drop section starts at a shown drop, and a build leads into one.
-5. Neighbours with one name join up to MAX_BARS, except two grooves with a clear change between them
-   (KEEP_SPLIT) or a line of rekordbox's.
+5. `_as_heard`: no quiet name over lows in full (LOWS_IN). The names above come from the kick and from where the
+   drops are, and both can be wrong about it: a deep or broken kick is in the bass stem, so a groove can look
+   kickless, and the phrase before a shown drop is a build only if something builds there. Such a breakdown is
+   a groove (or the drop, still going), and so is such a build where none was heard.
+6. Neighbours with one name join up to MAX_BARS, except two grooves with a clear change between them
+   (KEEP_SPLIT) or a line of rekordbox's. Renaming (5) never takes a line away: the user's section edits hang on them.
 
 `energy_level`: how hard a stretch plays, "high" / "mid" / "low", from its kick, bass and loudness.
 """
@@ -57,6 +61,7 @@ MIX_EDGE = 1.0  # a tempo glide starts or ends here
 PLAYS_KICK = 0.55
 PLAYS_BASS = 0.45
 NO_KICK = 0.35
+LOWS_IN = 0.8  # the low band within 4 dB of the level the music around it plays at (as structure.FULL_LEVEL)
 SUNG_SHARE = 0.5
 HIGH, LOW = 0.75, 0.45
 
@@ -218,6 +223,28 @@ def _name(pieces: list[tuple[int, int]], song: _Song, cols: dict, energy: np.nda
     return kinds  # type: ignore[return-value]
 
 
+def _as_heard(named: list[tuple[int, int, str]], low: np.ndarray, mixed: np.ndarray, vocal: np.ndarray | None,
+              keep: set[int], heard: dict[int, int]) -> list[tuple[int, int, str]]:
+    """The pieces with no breakdown, and no build nobody heard, where the lows play in full (module docstring, 5).
+    `keep`: the first bars of the pieces rekordbox calls a breakdown; `heard`: the drops with a build heard before them."""
+    out: list[tuple[int, int, str]] = []
+    since = None  # the bar of the drop still playing
+    build = {z for _, z, k in named if k == "build" and z in heard}  # pieces of a heard build, last to first
+    for a, z, k in reversed(named):
+        if k == "build" and z in build:
+            build.add(a)
+    for a, z, k in named:
+        if k in ("breakdown", "build") and a not in keep and z not in build and float(np.median(low[_body(a, z)])) >= LOWS_IN:
+            blend = mixed[a:z].mean() > 0.5
+            if k == "breakdown" and since is not None and z - since <= DROP_MAX_BARS and not blend:
+                k = "drop"
+            else:
+                k = "mix" if blend else "verse" if vocal is not None and vocal[a:z].mean() >= SUNG_SHARE else "groove"
+        since = (a if since is None else since) if k == "drop" else None
+        out.append((a, z, k))
+    return out
+
+
 def _given_kind(word: str, kind: str, no_kick: bool, bass: float, sung: bool) -> str:
     """BoothSync's name for a phrase rekordbox calls `word`; `kind` is what we would have called it. Our
     "drop", "build" (they belong to the drops) and "mix" stand, and a chorus no shown drop starts is a
@@ -236,11 +263,12 @@ def _given_kind(word: str, kind: str, no_kick: bool, bass: float, sung: bool) ->
 
 
 def _join(pieces: list[tuple[int, int, str]], gain: np.ndarray, fixed: set[int],
-          clear: set[int]) -> list[tuple[int, int, str]]:
+          clear: set[int], first: list[str]) -> list[tuple[int, int, str]]:
+    """`first`: each piece's name before `_as_heard`; two that had different ones stay two."""
     out: list[tuple[int, int, str]] = []
-    for a, z, k in pieces:
-        if out and out[-1][2] == k and a not in fixed and z - out[-1][0] <= MAX_BARS and not (
-                k in ("groove", "verse", "hook") and (gain[a] >= KEEP_SPLIT or a in clear)):
+    for j, (a, z, k) in enumerate(pieces):
+        if out and out[-1][2] == k and first[j] == first[j - 1] and a not in fixed and z - out[-1][0] <= MAX_BARS and not (
+                first[j] in ("groove", "verse", "hook") and (gain[a] >= KEEP_SPLIT or a in clear)):
             out[-1] = (out[-1][0], z, k)
         else:
             out.append((a, z, k))
@@ -274,6 +302,7 @@ def phrase_sections(features: list[BarFeatures], drops: list[tuple[int, int | No
     for lo, hi in zip(fixed, fixed[1:]):
         cuts.update(_cut(gain, lo, hi, from_drop=lo in drop_at, to_drop=hi in drop_at, hold=hold))
     cols = {k: _col(features, k) for k in ("kick", "bass")}
+    low = _col(features, "low")
     word: list[str | None] = [None] * n
     lines = set()
     for a, z, w in given or []:
@@ -299,16 +328,19 @@ def phrase_sections(features: list[BarFeatures], drops: list[tuple[int, int | No
         z = songs[j + 1] if j + 1 < len(songs) else n
         mine = [(p, q) for p, q in zip(edges, edges[1:]) if a <= p < z]
         song = _Song(a, z, j == 0, j == len(songs) - 1)
-        named = []
+        named, down = [], set()
         for (p, q), k in zip(mine, _name(mine, song, cols, energy, mixed, vocal, tone, drop_at, heard)):
             words = [w for w in word[p:q] if w]
             if 2 * len(words) > q - p:
-                k = _given_kind(max(set(words), key=words.count), k,
+                word_ = max(set(words), key=words.count)
+                if word_ == "down":
+                    down.add(p)
+                k = _given_kind(word_, k,
                                 float(np.mean(cols["kick"][_body(p, q)] < NO_KICK)) > 0.5,
                                 float(np.median(cols["bass"][_body(p, q)])),
                                 vocal is not None and vocal[p:q].mean() >= SUNG_SHARE)
             named.append((p, q, k))
-        out += _join(named, gain, drop_at, lines)
+        out += _join(_as_heard(named, low, mixed, vocal, down, heard), gain, drop_at, lines, [k for _, _, k in named])
     return out
 
 

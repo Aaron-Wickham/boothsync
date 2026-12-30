@@ -1,6 +1,7 @@
 /**
  * How much of the Motion each camera takes, and how far it can zoom before its picture goes soft. While "Keep the
- * picture sharp" is on, a camera with no spare pixels stays still: said on the panel, with the way out beside it.
+ * picture sharp" is on, a camera smaller than the video stays still and one just its size zooms a little (SMALL_ZOOM_PCT):
+ * said at the top of the panel, with the way out beside it.
  */
 import { useContext, useState } from "react";
 import { api } from "../../api/client";
@@ -19,22 +20,29 @@ import CamChip from "../CamChip";
 import { AmountRow, type RowState } from "./Numbers";
 
 type CamInfo = MotionInfo["cameras"][number];
+/** The zoom a camera with no pixels to spare still gets under Keep sharp (engine edit/guard.SMALL_ZOOM). */
+export const SMALL_ZOOM_PCT = 4;
+export const SHARP_TIP = `Zooms a camera at most ${SMALL_ZOOM_PCT}% past its own pixels`;
 const PCT = { min: 0, max: 100, step: 5 };
 
 const keepSharp = (a: EditActions, on: boolean) => a.setMotionStyle({ keep_sharp: on }, `Keep the picture sharp ${on ? "on" : "off"}.`, `Keep sharp ${on ? "on" : "off"}`);
 
 export function KeepSharp({ on, actions, disabled, describedBy }: RowState & { on: boolean; actions: EditActions }) {
-  return <Switch label="Keep the picture sharp" title="Never zooms a camera past its own pixels" checked={on} disabled={disabled} describedBy={describedBy} onChange={() => keepSharp(actions, !on)} />;
+  return <Switch label="Keep the picture sharp" title={SHARP_TIP} checked={on} disabled={disabled} describedBy={describedBy} onChange={() => keepSharp(actions, !on)} />;
 }
 
-/** Which cameras Keep sharp holds still (`only`: the one camera of a cut); nothing when none is. */
-export function StillCameras({ cameras, only, project, actions, disabled }: { cameras: CamInfo[]; only?: string | null; project: Project | null; actions: EditActions; disabled: boolean }) {
+/** Which cameras Keep sharp holds still, or to a small zoom when more is asked for (`asked`, in %); one line, nothing
+ * when it holds none. `only`: the one camera of a cut. */
+export function StillCameras({ cameras, asked, only, project, actions, disabled }: { cameras: CamInfo[]; asked: number; only?: string | null; project: Project | null; actions: EditActions; disabled: boolean }) {
   const among = only ? cameras.filter((c) => c.id === only) : cameras.filter((c) => !project || project.cameras.some((p) => p.id === c.id && p.recordings.length > 0));
-  const stuck = among.filter((c) => c.sharp_zoom_pct !== null && c.sharp_zoom_pct <= 0);
-  if (!stuck.length) return null;
-  const label = project?.cameras.find((c) => c.id === stuck[0].id)?.label;
-  const who = only ? "This camera has" : stuck.length === 1 ? `${label ?? "One camera"} has` : stuck.length === among.length ? "Your cameras have" : `${plural(stuck.length, "camera")} have`;
-  const text = `${who} no spare pixels, so ${only || stuck.length === 1 ? "it stays" : "they stay"} still.`;
+  const held = among.filter((c) => c.sharp_zoom_pct !== null && (c.sharp_zoom_pct <= 0 || (c.sharp_zoom_pct <= SMALL_ZOOM_PCT && asked > c.sharp_zoom_pct)));
+  if (!held.length) return null;
+  const still = held.filter((c) => c.sharp_zoom_pct! <= 0).length;
+  const one = !!only || held.length === 1;
+  const label = project?.cameras.find((c) => c.id === held[0].id)?.label;
+  const who = only ? "This camera has" : one ? `${label ?? "One camera"} has` : held.length === among.length ? "Your cameras have" : `${plural(held.length, "camera")} have`;
+  const what = still === held.length ? `${one ? "it stays" : "they stay"} still` : still ? "they hardly move" : `${one ? "it zooms" : "they zoom"} ${SMALL_ZOOM_PCT}% at most`;
+  const text = `${who} no spare pixels, so ${what}.`;
   return (
     <Notice tone="info" action={{ label: "Turn off Keep sharp", disabled, onClick: () => keepSharp(actions, false) }}>
       {text}
@@ -94,7 +102,13 @@ export function EachCamera({ project, cameras, sharp, disabled, describedBy, say
             />
             {most !== null && (
               <p className="t-caption">
-                {most > 0 ? `Stays sharp up to ${Math.floor(most)}% zoom` : sharp ? "This camera has no spare pixels, so it stays still. Turn off Keep sharp to move it." : "No spare pixels: any zoom softens it"}
+                {most > SMALL_ZOOM_PCT
+                  ? `Stays sharp up to ${Math.floor(most)}% zoom`
+                  : most > 0
+                    ? sharp
+                      ? `No spare pixels: zooms ${SMALL_ZOOM_PCT}% at most`
+                      : `No spare pixels: more than ${SMALL_ZOOM_PCT}% zoom softens it`
+                    : sharp ? "This camera has no spare pixels, so it stays still. Turn off Keep sharp to move it." : "No spare pixels: any zoom softens it"}
               </p>
             )}
           </div>

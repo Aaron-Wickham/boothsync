@@ -194,10 +194,10 @@ def test_the_cuts_a_set_is_given():
     beat = a.grid.beats[1].t
     edit = gen(a, tracks, recs, seed=3)
     got = " ".join(f"{s.camera_id}{round(s.start / beat, 1):g}" for s in edit.shots)
-    assert (edit_store.GENERATOR_VERSION, got) == (5, (
-        "a0 b32 c36 b40 a44 c48 b50 c52 a54 c56 b58 c60 a62 c64 b72 a76 b78 c84 a90 b92 a96 c98 b102 c106 a108 b112 a116 c124 a126 b128 "
-        "c144 a152 c160 b164 c168 a172 c176 b178 a180 c182 a184 b186 c188 a190 b192 c200 a204 c208 b210 a212 c220 a222 b224 c228 b236 "
-        "a240 c244 b246 c250 a254")), "other cuts for the same set: raise GENERATOR_VERSION, then write both here"
+    assert (edit_store.GENERATOR_VERSION, got) == (6, (
+        "a0 b32 c36 b40 a44 c48 b50 c52 a54 c56 b58 c60 a62 b64 c72 a76 b78 c84 b90 a92 c96 b98 c102 a106 b108 c112 b116 a124 c126 "
+        "a128 b144 c152 b160 a164 c168 b172 c176 a178 b180 c182 b184 a186 c188 b190 c192 a200 b204 c208 a210 b212 a220 c222 a224 b228 "
+        "c236 a240 c244 b246 a250 c254")), "other cuts for the same set: raise GENERATOR_VERSION, then write both here"
 
 
 def test_what_is_heard_in_a_set(synth_set):  # noqa: F811

@@ -65,7 +65,10 @@ def audio_files(paths: list[str]) -> list[Path]:
 
 
 def read_tags(path: Path) -> tuple[str | None, str]:
-    """(artist, title) from the file's tags, else from its name ("Artist - Title.mp3")."""
+    """(artist, title) from the file's tags, else from its name ("Artist - Title.mp3"), without what an
+    upload added to them (boothsync.tracklist.clean_name)."""
+    from boothsync.tracklist import clean_name
+
     artist = title = None
     try:
         # Ogg and Opus keep them with the sound, not with the file
@@ -78,9 +81,9 @@ def read_tags(path: Path) -> tuple[str | None, str]:
         pass
     if not title:
         stem = _LEAD_NUMBER.sub("", path.stem)
-        a, sep, t = stem.partition(" - ")
+        a, sep, t = re.sub(r"\s+[-–—]\s+", " - ", stem).partition(" - ")
         artist, title = (a.strip(), t.strip()) if sep else (artist, stem.strip())
-    return _own_artist(artist, title)
+    return clean_name(*_own_artist(artist, title))
 
 
 # a track number before the name: "01 ", "3. ", "12) ", "07 - ", "4_" (not the "2" of "2 Unlimited")
@@ -605,7 +608,9 @@ def match_files(tl, paths: list[str], master: Path, beat_times: np.ndarray, prog
     # ones of an earlier batch that weren't given again
     have = {track_name(t.artist, t.title).casefold() for t in tracks}
     given = {track_name(m[0], m[1]).casefold() for m in meta}
-    lost = [t for t in (tl.not_found if tl is not None else []) if track_name(t.artist, t.title).casefold() not in have | given]
+    again = {str(f) for f in files}  # by its file too: an older version kept the name as the upload had it
+    lost = [t for t in (tl.not_found if tl is not None else [])
+            if track_name(t.artist, t.title).casefold() not in have | given and t.file not in again]
     lost += [Track(artist=t.artist, title=t.title, file=t.file) for t in [*tried, *unlisted] if t.found_by != "file"]
     if sung is not None:
         sung.extend(x for x in found if any(x[0] is t for t in tracks))

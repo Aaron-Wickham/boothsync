@@ -405,6 +405,27 @@ describe("staying sharp", () => {
     fireEvent.click(p.getByRole("switch", { name: "Keep the picture sharp" }));
     await waitFor(() => expect(lastPatch()).toEqual({ keep_sharp: true }));
   });
+  it("a camera just the video's size moves a little: said over the presets once the Motion asks for more", async () => {
+    sharp = 4;
+    begin({ motion: byId("club").setting });
+    renderScreen();
+    const p = await panel();
+    await ready_(p);
+    const note = p.getByText("Cam 2 has no spare pixels, so it zooms 4% at most.");
+    expect(note.compareDocumentPosition(p.getByRole("radio", { name: /Still/ })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(p.getByText("No spare pixels: zooms 4% at most")).toBeInTheDocument();
+    fireEvent.click(p.getByRole("button", { name: "Turn off Keep sharp" }));
+    await waitFor(() => expect(p.queryByText("Cam 2 has no spare pixels, so it zooms 4% at most.")).toBeNull());
+    expect(p.getByText("No spare pixels: more than 4% zoom softens it")).toBeInTheDocument();
+  });
+  it("nothing is said while the Motion asks for no more than it gets", async () => {
+    sharp = 4;
+    begin({ motion: { on: true, intensity: 100, params: { zoom_pct: 3 } } });
+    renderScreen();
+    const p = await panel();
+    await ready_(p);
+    expect(p.queryByRole("button", { name: "Turn off Keep sharp" })).toBeNull();
+  });
   it("each camera's share is saved on the camera", async () => {
     a.patchCamera.mockResolvedValue({} as never);
     renderScreen();

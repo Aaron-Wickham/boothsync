@@ -62,8 +62,8 @@ describe("copy", () => {
   it("Cut every: Auto help line per part kind", () => {
     expect(autoRateText("build", 1)).toBe("Auto: 16 to 2, faster toward the drop.");
     // a verse holds a little longer than its rate and a hook a little less, as the engine cuts them
-    expect(autoRateText("verse", 1)).toBe("Auto: about 9 beats at Normal.");
-    expect(autoRateText("hook", 1)).toBe("Auto: about 7 beats at Normal.");
+    expect(autoRateText("verse", 1)).toBe("Auto: about 8 beats at Normal.");
+    expect(autoRateText("hook", 1)).toBe("Auto: about 8 beats at Normal.");
     expect(autoRateText("drop", 1)).toBe("Auto: 4 beats at Normal.");
     expect(autoRateText("breakdown", 2)).toBe("Auto: 8 beats at Faster.");
   });

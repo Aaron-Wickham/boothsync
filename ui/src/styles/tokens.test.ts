@@ -291,3 +291,8 @@ describe("clip names on the tiles", () => {
     expect(read("../components/clips/ClipCard.tsx")).toContain('className="clip-name clamp"');
   });
 });
+
+test("the page's root is as tall as its screen, or the bar stuck to the top leaves with it when a long page scrolls", () => {
+  expect(appCss).toMatch(/#root\s*{\s*min-height: 100%;\s*}/);
+  expect(appCss).not.toMatch(/#root[^{]*{[^}]*[^-]height: 100%/);
+});

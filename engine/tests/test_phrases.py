@@ -48,13 +48,57 @@ def test_odd_bars_never_sit_between_two_changes():
     assert [(a, z) for a, z, _ in got][-2:] == [(29, 37), (37, 69)]
 
 
-def test_every_drop_has_a_build_and_starts_a_drop_section():
-    feats = bars((64, FULL))
+def test_every_drop_starts_a_drop_section_after_a_build():
     for d in (8, 21, 40):
-        got = sections(feats, drops=[d])
+        got = sections(bars((d, KICK), (64 - d, FULL)), drops=[d])
         assert (d, "drop") in [(a, k) for a, _, k in got]
         assert next(k for _, z, k in got if z == d) == "build"
         assert max(z - a for a, z, k in got if k == "build") <= 16
+
+
+def test_no_build_before_a_drop_the_lows_play_right_up_to():
+    # a drop the user marked in the middle of a groove: nothing builds up to it
+    for d in (8, 21, 40):
+        got = sections(bars((64, FULL)), drops=[d])
+        assert (d, "drop") in [(a, k) for a, _, k in got]
+        assert next(k for _, z, k in got if z == d) == "groove"
+        assert not {"build", "breakdown"} & {k for _, _, k in got}
+
+
+def test_a_build_that_is_heard_is_one_with_the_lows_in_too():
+    feats = bars((64, FULL))
+    e = np.full(64, 0.9)
+    got = phrase_sections(feats, [(40, 16)], [0], e, np.zeros(64, bool))
+    assert [(a, z) for a, z, k in got if k == "build"][0][0] == 24 and "breakdown" not in {k for _, _, k in got}
+
+
+def test_a_groove_whose_kick_the_splitter_took_for_bass_is_no_breakdown():
+    deep = dict(FULL, kick=0.1)
+    feats = bars((16, KICK), (16, BREAK), (16, FULL), (24, deep), (16, BREAK), (32, FULL))
+    got = sections(feats, drops=[32, 88])
+    for a, z, k in got:
+        quiet = np.median([f.low for f in feats[a:z]]) < 0.5
+        assert quiet or k not in ("breakdown", "build"), got
+    kinds = {b: k for a, z, k in got for b in range(a, z)}
+    assert kinds[50] == "drop" and kinds[66] == "groove"  # the drop goes on for its 32 bars, then a groove
+    assert kinds[75] in ("breakdown", "build") and kinds[90] == "drop"
+
+
+def test_a_breakdown_with_a_quiet_bassline_is_still_one():
+    feats = bars((32, FULL), (16, dict(BREAK, bass=0.6, low=0.55)), (32, FULL))
+    assert (32, 48, "breakdown") in sections(feats)
+
+
+def test_the_new_names_take_no_line_away():
+    # section edits the user made hang on the lines: two pieces that were a groove and a breakdown stay two
+    deep = dict(FULL, kick=0.1)
+    got = sections(bars((32, FULL), (16, deep), (32, FULL)), songs=[0])
+    assert {32, 48} <= {a for a, _, _ in got} and "breakdown" not in {k for _, _, k in got}
+
+
+def test_a_breakdown_of_rekordboxs_stands():
+    got = sections(bars((64, FULL)), given=[(0, 32, "up"), (32, 48, "down"), (48, 64, "up")])
+    assert (32, 48, "breakdown") in got
 
 
 def test_two_drops_close_together_keep_both():

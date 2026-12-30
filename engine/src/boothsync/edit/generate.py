@@ -44,8 +44,9 @@ With three cameras or more a song is cut the same whatever is on screen when it 
 camera is already there, another stands in for that one shot (`stand_in`).
 
 Cut features, from the edit settings:
-- hero drops: a drop's first shot prefers a DJ / decks camera, or without one a camera with the DJ in
-  frame (the people check), and is never the camera that opened the song's last drop (when another can). The
+- hero drops: a drop's first shot prefers a DJ / decks camera, without one the side of the booth, and without
+  that a camera with the DJ in frame (the people check). With two of them the one that didn't open the song's
+  last drop goes first; with one, it opens every drop. The
   shot plan's own favourite in drops opens where there is no such camera, and always under the crowd plan.
 - role rules: a crowd camera only while its crowd moves (footage check), a crowd shot no longer
   than its rate (two bars where that is less, and never over CROWD_MAX beats), and a wide shot again
@@ -122,7 +123,8 @@ OPENER_BEATS = 8  # a drop's first shot runs at least two bars, and longer than 
 PHRASE_BEATS = 32  # an 8-bar phrase: every line is a cut (16 bars where two shots of the rate run longer)
 PACE_GAIN = 2.0  # how hard the bars' energy (against the part's typical bar) tilts the lengths
 PACE_RANGE = (0.6, 1.6)
-HERO_ROLES = frozenset({"dj_face", "decks"})
+# the cameras a drop opens on, best first: the DJ's own, then the side of the booth (it shows the DJ too)
+HERO_ROLES = (frozenset({"dj_face", "decks"}), frozenset({"booth"}))
 HERO_GAIN = 12.0  # log-odds the DJ gets to open a drop under a plan: how far behind the others are hardly matters
 HERO_PRESENT = 0.6  # a camera "has the DJ in frame" from this share of the time
 CROWD_MOVE = 0.35  # a crowd camera whose movement (0-1, its own footage) is under this is not cut to
@@ -669,7 +671,7 @@ class _Gen:
         if not self.s.hero_drops or (self.s.plan == "crowd" and plan):
             return plan, False
         # the DJ's own cameras; only without one, any with the DJ in frame (a wide shot has the DJ in it all night)
-        heroes = {c for c in cams if self.roles[c] in HERO_ROLES}
+        heroes = next((h for roles in HERO_ROLES if (h := {c for c in cams if self.roles[c] in roles})), set())
         if not heroes:
             seen = {c: self._mean(self.by_id[c].present, self.by_id[c], t0, t1) for c in cams}
             heroes = {c for c, x in seen.items() if x is not None and x >= HERO_PRESENT}
@@ -727,9 +729,33 @@ class _Gen:
         return int(np.searchsorted(self.song_t, t + _EPS, "right"))
 
     def opener_choices(self, choices: list[str], t: float) -> list[str]:
-        """A drop's opener is never the camera that opened the song's last drop, when another can."""
+        """A drop's opener is not the camera that opened the song's last drop when another can, unless it is the
+        only one there for the DJ ("each drop opens on the DJ"; not under "even", where no camera is favoured)."""
         last = self.openers.get(self.song_of(t)) if self.s.hero_drops else None
+        if last in choices and self.s.plan != "even":
+            fav, heroes = self.drop_favourites(choices, t, t + OPENER_BEATS * self.beats.period)
+            if heroes and fav == {last}:
+                return choices
         return [x for x in choices if x != last] or choices
+
+    def step_aside(self, open_: _Open, p: float, q: float, pool: list[str], targ: dict[str, float]) -> bool:
+        """The shot on screen when a drop lands at `p` is on the only camera there for the DJ (with two cameras it often
+        is): a cut changes camera, so the drop couldn't open on it. Another camera takes that last shot, if one has
+        the picture. Never the edit's opening shot, and with two cameras never in a build (the shot before is on the
+        other one: they would be one shot, and the build cuts on every step)."""
+        fav, heroes = self.drop_favourites(pool, p, q)
+        if self.s.plan == "even" or not heroes or fav != {open_.cam} or open_.start < self.open_end - _EPS:
+            return False
+        found = {c: covers(self.by_id[c], open_.start, p, self.recs) for c in pool if c != open_.cam}
+        found = {c: rid for c, rid in found.items() if rid is not None}
+        before = self.out[-1].camera_id if self.out else None
+        able = [c for c in found if c != before] or ([] if self.mix.kind_of.get(open_.part_id) == "build" else list(found))
+        if not able:
+            return False
+        cam = self.pick(able, self.row(None, open_.start), open_.start, p, targ, pool, len(found))
+        open_.cam, open_.rid = cam, found[cam]
+        open_.flags.discard("held_ratio")
+        return True
 
     def pick(self, choices: list[str], row: np.ndarray, t0: float, t1: float, targ: dict[str, float],
              pool: list[str], ncover: int, opener: bool = False) -> str:
@@ -968,6 +994,9 @@ class _Gen:
             elif not forced and can_hold and self.realign_at(c, p, open_):
                 cut = False  # once: two cameras take turns as the song's own numbers say again
                 self.realign = None
+            elif kind == "drop" and can_hold and self.step_aside(open_, p, q, pool, targ):
+                cam = screen  # the only camera there for the DJ was on just before: another shows that shot instead
+                self.seq[-1] = open_.cam
             elif others:
                 ch = self.opener_choices(others, p) if kind == "drop" else others
                 keys = self.keys(ch, row, p, q, targ, pool, len(cov), opener=kind == "drop")

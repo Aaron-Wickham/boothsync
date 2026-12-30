@@ -30,6 +30,7 @@ vi.mock("../api/client", async (orig) => {
 
 import { api, applyShuffle, shuffleEdit, subscribe } from "../api/client";
 import App from "../App";
+import { HERO_HELP } from "../components/cuts/Style";
 
 const a = vi.mocked(api);
 const shuffle = vi.mocked(shuffleEdit);
@@ -165,7 +166,11 @@ describe("Cuts panel: Style", () => {
     renderScreen();
     const s = style(await cutsPanel());
     expect(s.getByRole("switch", { name: "Pace follows the music" })).not.toHaveAttribute("aria-describedby");
-    expect(s.getByRole("switch", { name: "Hero camera on drops" })).toHaveAccessibleDescription("Each drop opens on the DJ.");
+    expect(s.getByRole("switch", { name: "Hero camera on drops" })).toHaveAccessibleDescription("Drops take turns between cameras."); // Favor: Even
+  });
+
+  it("the hero camera line says what drops do under each Favor choice", () => {
+    expect(HERO_HELP).toEqual({ club: "Each drop opens on the DJ.", dj: "Each drop opens on the DJ.", crowd: "Drops open on the crowd or a wide.", even: "Drops take turns between cameras." });
   });
 
   it("Cut every reads as an average: shots now run half to twice the rate", async () => {

@@ -35,6 +35,11 @@ describe("a watermark's place", () => {
     expect(b).toEqual({ x: 3840 - 86 - 400, y: 2160 - 86 - 100, w: 400, h: 100 });
     expect(spotOf(b, F)).toBe("bottom-right");
   });
+  it("on an upright video a new one has no place there yet: the engine says it (top right)", () => {
+    const upright = videoView({}, { shape: "0.56", made: { ...videoView().made, w: 1080, h: 1920 } });
+    for (const m of [added(image(400, 100), upright), added(image(1920, 1080), upright)]) expect(Object.keys(m.places)).toEqual(["1.78"]);
+    expect(Object.keys(added(image(1080, 1920), upright).places)).toEqual(["0.56"]); // made as an upright overlay: it fills
+  });
   it("typed pixels come back as typed, at every size and place", () => {
     const m = mark(333, 77);
     for (const b of [{ x: 1, y: 2, w: 333, h: 77 }, { x: 3001, y: 1999, w: 501, h: 116 }, { x: -20, y: -5, w: 87, h: 20 }]) expect(boxOf(withBox(m, b, F, "1.78"), videoView())).toEqual(b);

@@ -19,6 +19,8 @@ changed here.
 - Every other audio file shorter than TRACK_MAX_S is a track file (the user's own copy of a song
   played in the set); longer ones, and any a recorder named (122326_163110_Mic), are room sound (`rooms`),
   recorded in the room on its own recorder, and never the master while another audio file could be.
+  A long file that is the master again is neither (`_master_again`: a shorter version made for an upload),
+  and is counted in `left_out`.
   Each of `rooms` is one take: the files a recorder wrote side by side, or one after another, are one.
 - A subfolder with nothing to import is named in `skipped`, with why ("empty", "no audio or video",
   or "not read": a name BoothSync leaves out, like proxies or exports).
@@ -27,12 +29,16 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 
-from boothsync.media.ffmpeg import FFmpegError
+import numpy as np
+from scipy.signal import butter, oaconvolve, sosfiltfilt
+
+from boothsync.media.ffmpeg import FFmpegError, one_shot
 from boothsync.media.camera_notes import camera_notes
 from boothsync.media.gopro import _VIDEO_EXTS, elsewhere, left_out, natural_key, parse_gopro_name
 from boothsync.media.probe import CantUse, probe_file
@@ -54,6 +60,15 @@ _AUDIO_EXT = AUDIO_EXT - _VIDEO_EXTS
 _COUNTED = re.compile(r"^(G[XHSP]\d{6}|GOPR\d{4}|DJI_.*\d{4}(_\w+)?|(IMG|MVI|DSC|DSCF|MAH|C|P|A\d{3}C)_?\d{3,8})$", re.IGNORECASE)
 _SECOND = re.compile(r"(?: (?:copy ?)?\d{0,2}| ?\(\d{1,2}\)| copy)$", re.IGNORECASE)
 _MASTER_NAME = re.compile(r"master|mix|(^|[^a-z])set([^a-z]|$)|rec(ording)?([^a-z]|$)", re.IGNORECASE)
+# a version of the master made to post: "Night 014 - SoundCloud", "Night 014 (YouTube upload)"
+_UPLOAD_NAME = re.compile(r"(?:^|[^a-z])(?:soundcloud|mixcloud|youtube|upload)(?:[^a-z]|$)", re.IGNORECASE)
+# hearing whether a file is the master again: stretches of it looked for in the master, sample by sample
+AGAIN_SR = 2000
+AGAIN_BAND = (300.0, 900.0)  # Hz: above the bass, which a room leaves alike; here its echoes pull a mic's sound apart
+AGAIN_S = 20.0
+AGAIN_AT = (0.2, 0.5, 0.8)  # of its length; two of the three must be in the master
+AGAIN_ALIKE = 0.8  # the same recording is ~1 after a limiter or an MP3, a mic in the room well under
+AGAIN_ONE_PLACE = 0.99  # as alike somewhere else in the master: a plain tone, which says nothing
 _BRACKETED = re.compile(r"\([^)]*\)|\[[^\]]*\]")  # "(Extended Mix)", "[Free DL]"
 # folders of finished videos, not camera footage: shown, but not ticked. Whole words ("Edits",
 # "final_export"), not parts of one ("Credit cam", "Shortcut")
@@ -321,6 +336,51 @@ def _room_takes(files: list[Path], infos: dict[Path, MediaInfo]) -> list[dict]:
     return out
 
 
+def _listen(f: Path, start: float = 0.0, seconds: float | None = None) -> np.ndarray:
+    """The file's sound at AGAIN_SR, in AGAIN_BAND; empty when it can't be read."""
+    cut = ["-ss", f"{start:.3f}"] + (["-t", f"{seconds:.3f}"] if seconds else [])
+    try:
+        out = one_shot(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", *cut, "-i", str(f), "-vn", "-ac", "1",
+                        "-ar", str(AGAIN_SR), "-f", "f32le", "-"], timeout=600).stdout or b""
+    except (OSError, subprocess.SubprocessError):
+        return np.zeros(0)
+    y = np.nan_to_num(np.frombuffer(out[: len(out) - len(out) % 4], dtype="<f4").astype(np.float64))
+    if len(y) < AGAIN_SR:
+        return np.zeros(0)
+    return sosfiltfilt(butter(4, AGAIN_BAND, "bandpass", fs=AGAIN_SR, output="sos"), y)
+
+
+def _is_in(piece: np.ndarray, whole: np.ndarray) -> bool:
+    """Whether `piece` is a stretch of `whole`: the same recording at one place in it."""
+    n = len(piece)
+    power = float(np.sum(piece ** 2))
+    if not n or n > len(whole) or power / n < 1e-8:
+        return False
+    total = np.concatenate([[0.0], np.cumsum(whole ** 2)])
+    level = np.sqrt(np.maximum(total[n:] - total[:-n], 1e-8 * n) * power)
+    alike = np.abs(oaconvolve(whole, piece[::-1], mode="valid")) / level
+    i = int(np.argmax(alike))
+    best = float(alike[i])
+    alike[max(0, i - AGAIN_SR): i + AGAIN_SR] = 0.0
+    return best >= AGAIN_ALIKE and float(alike.max()) < AGAIN_ONE_PLACE * best
+
+
+def _master_again(files: list[Path], master: Path, infos: dict[Path, MediaInfo]) -> set[Path]:
+    """Those of `files` (long ones, beside the master) that are the master once more, not the room: by a name an
+    upload gets, or no longer than it and the same recording. A recorder's own file is always the room's."""
+    left = [f for f in files if not is_recorder_name(f)]
+    again = {f for f in left if _UPLOAD_NAME.search(f.stem)}
+    left = [f for f in left if f not in again and infos[f].duration_s <= infos[master].duration_s + 1.0]
+    whole = _listen(master) if left else np.zeros(0)
+    if len(whole):
+        for f in left:
+            d = infos[f].duration_s
+            s = min(AGAIN_S, d / 4)
+            if sum(_is_in(_listen(f, at * (d - s), s), whole) for at in AGAIN_AT) >= 2:
+                again.add(f)
+    return again
+
+
 def sort_folder(root: Path, files: list[Path] | None = None) -> dict:
     """The plan for a dropped folder (see the module docstring), or for `files` in it alone when files
     were dropped, not their folder. FolderError when it is not a folder or holds no media."""
@@ -395,6 +455,8 @@ def sort_folder(root: Path, files: list[Path] | None = None) -> dict:
     room = lambda f: infos[f].duration_s >= TRACK_MAX_S or is_recorder_name(f)  # noqa: E731
     tracks = [f for f in sounds if f != master and not room(f)]
     long_left = [f for f in sounds if f != master and room(f)]
+    again = _master_again(long_left, master, infos) if master else set()
+    long_left = [f for f in long_left if f not in again]
 
     if master is None and not cameras and not tracks:
         if refused:
@@ -408,7 +470,7 @@ def sort_folder(root: Path, files: list[Path] | None = None) -> dict:
         "tracks": [str(f) for f in tracks],
         # a long recording beside the music is the room's: a recorder left running (boothsync.room)
         "rooms": _room_takes(long_left, infos) if master else [],
-        "left_out": {"long_audio": 0 if master else len(long_left), "unreadable": unreadable + len(refused), "over_limit": over},
+        "left_out": {"long_audio": len(again) if master else len(long_left), "unreadable": unreadable + len(refused), "over_limit": over},
         "refused": refused,
         "skipped": skipped,
     }

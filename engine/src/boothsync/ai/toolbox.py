@@ -18,7 +18,7 @@ from pydantic import ValidationError
 from boothsync.ai.steps import Steps
 from boothsync.api.edit_service import EditService, InvalidOp
 from boothsync.api.services import ApiError, Services
-from boothsync.project.models import Clip, Project
+from boothsync.project.models import Camera, Clip, Project
 from boothsync.project.store import NotFound, RegistryUnreadableError
 
 log = logging.getLogger(__name__)
@@ -30,6 +30,8 @@ class Refused(Exception):
 
 @dataclass
 class Ctx:
+    """Also stands in for the request of a route that only asks it for the app."""
+
     app: Any
 
     @property
@@ -191,6 +193,17 @@ def _failed(words: str) -> dict:
     return {"content": [{"type": "text", "text": words}], "isError": True}
 
 
+def in_order(changes: list[dict], run: Callable[[dict], Any]) -> None:
+    """Each change by itself: one that can't be made says which, and that those before it were."""
+    for i, x in enumerate(changes):
+        try:
+            run(x)
+        except (Refused, ApiError) as exc:
+            why = _api_words(exc) if isinstance(exc, ApiError) else str(exc)
+            made = f" The {i} before it {'was' if i == 1 else 'were'} made: undo_last_change takes {'it' if i == 1 else 'them'} back." if i else ""
+            raise Refused(f"changes[{i}]: {why}{made}") from None
+
+
 # -- words and numbers the tools share -------------------------------------------------
 
 
@@ -211,6 +224,13 @@ def find_clip(p: Project, clip_id: str) -> Clip:
     got = next((c for c in p.clips if c.id == clip_id), None)
     if got is None:
         raise Refused("That clip isn't there. list_clips has the ids.")
+    return got
+
+
+def find_camera_of(p: Project, camera_id: str) -> Camera:
+    got = next((c for c in p.cameras if c.id == camera_id), None)
+    if got is None:
+        raise Refused("No such camera. project_status has the ids.")
     return got
 
 

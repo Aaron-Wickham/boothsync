@@ -130,6 +130,26 @@ def test_flat_folder_splits_cameras_by_picture_and_takes_the_longest_audio(tmp_p
     assert plan["left_out"]["long_audio"] == 0
 
 
+def test_the_master_made_again_for_an_upload_is_not_the_room(tmp_path):
+    """Shorter versions of the master, by name or by ear; a mic in the room plays the same music and stays."""
+    root, sr = tmp_path / "Set", 8000
+    root.mkdir()
+    rng = np.random.default_rng(3)
+    music = 0.2 * rng.standard_normal(12 * sr)
+    echoes = np.zeros(sr // 2)
+    echoes[rng.integers(0, sr // 2, 300)] = rng.standard_normal(300) * np.exp(-np.linspace(0, 4, 300))
+    room = np.convolve(music, echoes)[: len(music)]
+    make_wav(root, "Night 014 Master.wav", music, sr=sr)
+    make_wav(root, "Night 014 - SoundCloud.wav", 0.1 * rng.standard_normal(9 * sr), sr=sr)  # by its name alone
+    make_wav(root, "Night 014 short.wav", np.tanh(3 * music[sr: 10 * sr]) / 3, sr=sr)  # louder, limited, no word on what it is
+    make_wav(root, "booth mic.wav", 0.2 * room[: 11 * sr] / np.abs(room).max(), sr=sr)
+    make_wav(root, "122326_163110_Mic.wav", music[: 8 * sr], sr=sr)  # a recorder's, plugged into the mixer
+    plan = sort_folder(root)
+    assert Path(plan["master"]["path"]).name == "Night 014 Master.wav"
+    assert sorted(Path(f).name for r in plan["rooms"] for f in r["files"]) == ["122326_163110_Mic.wav", "booth mic.wav"]
+    assert plan["tracks"] == [] and plan["left_out"]["long_audio"] == 2
+
+
 # -- two cameras alike in one folder
 
 T0 = datetime(2026, 12, 23, 21, 30, tzinfo=timezone.utc)
