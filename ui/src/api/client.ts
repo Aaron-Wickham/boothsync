@@ -24,6 +24,7 @@ import type {
   PeopleSamples,
   ExportSettings,
   ExportView,
+  ClipsLengthResult,
   ClipsResult,
   ClipCrowd,
   Clip,
@@ -450,6 +451,10 @@ export const api = {
   patchClipCrowd: (id: string, patch: Partial<ClipCrowd>) => request<ClipCrowd>("PATCH", `${base(id)}/clips/crowd`, patch),
   /** Clip ops, all or nothing. 400 invalid_op (with index), 409 no_analysis for add_drop / add_span. */
   patchClips: (id: string, ops: ClipOp[]) => request<ClipsResult>("PATCH", `${base(id)}/clips`, { ops }),
+  /** Several clips made as long as `seconds` allows, in whole bars (15 to 60): each keeps its start. Each clip stands alone. */
+  setClipsLength: (id: string, ids: string[], seconds: number) => request<ClipsLengthResult>("POST", `${base(id)}/clips/length`, { ids, seconds }),
+  /** Clips put back where `before` of a length change says they were. */
+  setClipsSpans: (id: string, spans: ClipsLengthResult["before"]) => request<ClipsLengthResult>("POST", `${base(id)}/clips/length`, { spans }),
 
   /** The Premiere export: its settings, what they come to, and whether it can run. */
   // the first answer after a launch works out the whole sequence: a busy Mac can need longer than a read gets

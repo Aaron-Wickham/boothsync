@@ -70,15 +70,28 @@ export function liveColours(projectId: string, view: ColourSettings | null, stag
 
 /**
  * The finer colours over the cuts on screen, the set's or a clip's. As in the export (engine: export/common.py
- * `apply_cuts`), a cut has one colour from end to end: it is in the section and in the set's cut its middle is in.
+ * `apply_cuts`), a cut has one colour from end to end: it is in the section and in the set's cut its middle is in,
+ * and a clip's cut in the section of that whole cut of the set.
  * `beyond`: the first cut's colour also before it, and the last one's after it, as an export holds the picture there.
  */
-export function placeColours(colours: Record<string, LiveColour>, shots: Shot[], beyond = false): Record<string, LiveColour> {
+export function placeColours(colours: Record<string, LiveColour>, shots: Shot[], beyond = false, set: Shot[] | null = null): Record<string, LiveColour> {
   if (!Object.values(colours).some((c) => c.finer)) return colours;
+  // a clip's cut is in the section and the light of the set's cut its middle is in (`set`: the full set's cuts)
+  const whole: [number, number][] = [];
+  if (set && set !== shots)
+    for (let i = 0; i < set.length; ) {
+      const b = runOf(set, i)[1];
+      whole.push([set[i].start, set[b].end]);
+      i = b + 1;
+    }
+  const inSet = (mid: number) => {
+    const w = whole.find(([a, z]) => a - 1e-6 <= mid && mid < z - 1e-6);
+    return w ? (w[0] + w[1]) / 2 : mid;
+  };
   const runs: { start: number; end: number; mid: number; recs: Set<string | null> }[] = [];
   for (let i = 0; i < shots.length; ) {
     const b = runOf(shots, i)[1];
-    runs.push({ start: shots[i].start, end: shots[b].end, mid: (shots[i].start + shots[b].end) / 2, recs: new Set(shots.slice(i, b + 1).map((s) => s.recording_id)) });
+    runs.push({ start: shots[i].start, end: shots[b].end, mid: inSet((shots[i].start + shots[b].end) / 2), recs: new Set(shots.slice(i, b + 1).map((s) => s.recording_id)) });
     i = b + 1;
   }
   if (beyond && runs.length) {
@@ -89,6 +102,10 @@ export function placeColours(colours: Record<string, LiveColour>, shots: Shot[],
     const r = runs.find((x) => x.start < t && t < x.end);
     return !r ? t : r.mid < t - 1e-6 ? r.end : r.start;
   };
+  const setEdge = (t: number) => {
+    const w = whole.find(([a, z]) => a < t && t < z);
+    return !w ? t : (w[0] + w[1]) / 2 < t - 1e-6 ? w[1] : w[0];
+  };
   return Object.fromEntries(
     Object.entries(colours).map(([rec, c]) => {
       if (!c.finer) return [rec, c];
@@ -96,7 +113,13 @@ export function placeColours(colours: Record<string, LiveColour>, shots: Shot[],
         const own = (beyond || r.recs.has(rec)) && c.finer!.cuts.find((x) => x.start - 1e-6 <= r.mid && r.mid < x.end - 1e-6);
         return own ? [{ ...own, start: r.start, end: r.end, ...(own.to && { over: [own.start, own.end] as [number, number] }) }] : [];
       });
-      const sections = c.finer.sections.map((s) => ({ ...s, start: edge(s.start), end: edge(s.end) })).filter((s) => s.end > s.start);
+      const sections = whole.length
+        ? runs.flatMap((r) => {
+            // a clip: each of its cuts has the section the set shows at the middle of the set's cut it is in
+            const s = c.finer!.sections.map((x) => ({ ...x, start: setEdge(x.start), end: setEdge(x.end) })).find((x) => x.start - 1e-6 <= r.mid && r.mid < x.end - 1e-6);
+            return s ? [{ ...s, start: r.start, end: r.end }] : [];
+          })
+        : c.finer.sections.map((s) => ({ ...s, start: edge(s.start), end: edge(s.end) })).filter((s) => s.end > s.start);
       return [rec, { ...c, spans: [...cuts, ...sections] }];
     }),
   );

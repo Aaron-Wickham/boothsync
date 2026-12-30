@@ -15,6 +15,8 @@ import { ColourCanvas } from "../ColourCanvas";
 
 export interface PreviewCuts {
   shots: Shot[];
+  /** the full set's cuts, when `shots` are a clip's own: its colour is the set's at each moment */
+  set?: Shot[];
   framing: Record<string, Framing>;
   /** recording id -> who is where in it, for the cuts that follow the DJ */
   people: Record<string, PeopleSamples | null>;
@@ -56,7 +58,7 @@ export function ClipPreview({ project, clip, cuts, onShown, onFail, whole, clock
   const live = useRef({ onShown, onFail, clock, onEnd });
   live.current = { onShown, onFail, clock, onEnd };
   const all = useContext(LiveColourContext);
-  const colours = useMemo(() => placeColours(all, cuts.shots), [all, cuts.shots]);
+  const colours = useMemo(() => placeColours(all, cuts.shots, false, cuts.set), [all, cuts.shots, cuts.set]);
   const [playhead] = useState(() => new PlayheadStore(start));
   const full = !!whole;
   const motion = !!whole?.motion;

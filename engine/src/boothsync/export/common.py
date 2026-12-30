@@ -507,20 +507,24 @@ def apply_colour(project: Project, video: list[ClipItem], colour: dict[str, Lume
 def apply_cuts(b: Builder, project: Project, shots: Sequence[Shot], video: list[ClipItem], parts: Sequence, set_shots: Sequence[Shot]) -> None:
     """Each video item gets what the light, its section and its cut add to its camera's colour. A cut over several files of its
     camera is one cut; an item before the first cut is the first's, one past the last the last's. The colour is made on
-    the set's cuts (`set_shots`): a clip's cut has that of the set's cut its middle is in, when it shows the same camera,
-    with the light and the section of that whole cut, and as far on its way as it is there. Another camera standing in where a graded cut's has no picture has only its own."""
+    the set's cuts (`set_shots`): a clip's cut has the light and the section of the set's cut its middle is in, and that
+    cut's own colour when it shows the same camera, as far on its way as it is there. Another camera standing in where a graded cut's has no picture has only its own."""
     own = [s for s in set_shots if s.coloured]
     if not project.grade.sections and not project.grade.lights and not own:
         return
     graded = [(start, end, next(s for s in own if s.start == start)) for start, end in whole_shots(sorted(set_shots, key=lambda s: s.start))
               if any(s.start == start for s in own)]
+    spans = whole_shots(sorted(set_shots, key=lambda s: s.start))
     cuts: list[tuple[int, Callable[[str | None], CutColour | None]]] = []
     camera = {r.id: c.id for c in project.cameras for r in c.recordings}
     ordered = sorted(shots, key=lambda s: s.start)
     first = {s.start: s for s in reversed(ordered)}
     for start, end in whole_shots(ordered):
         mid = (start + end) / 2
-        x, y, cut = next((g for g in graded if g[0] - 1e-6 <= mid < g[1] - 1e-6 and g[2].camera_id == first[start].camera_id), (start, end, None))
+        # the set's cut its middle is in gives it its section and its light, graded or not and whatever camera it shows:
+        # a clip's first cut, trimmed to the clip's start, is in the section the main video shows that cut in
+        x, y = next(((a, z) for a, z in spans if a - 1e-6 <= mid < z - 1e-6), (start, end))
+        cut = next((g[2] for g in graded if g[0] == x and g[2].camera_id == first[start].camera_id), None)
 
         def made_of(cam: str | None, x=x, y=y, cut=cut, over=(b.frame(x), b.frame(y))) -> CutColour | None:
             own_ = cut if cut is not None and cut.camera_id == cam else None

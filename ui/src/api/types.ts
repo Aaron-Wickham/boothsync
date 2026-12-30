@@ -803,7 +803,8 @@ export interface Clip {
 }
 
 export type ClipOp =
-  | { op: "add_drop"; t: number }
+  /** `seconds`: as long as that allows in whole bars (15 to 60), in place of the length the music gives */
+  | { op: "add_drop"; t: number; seconds?: number }
   | { op: "add_span"; start: number; end: number; name?: string | null }
   | { op: "rename"; id: string; name: string | null }
   | { op: "remove"; id: string }
@@ -812,7 +813,7 @@ export type ClipOp =
   /** master s inside the clip; null: back to the app's own pick */
   | { op: "set_poster"; id: string; t: number | null }
   /** a clip for each visible drop without one; `added` is then the list of new ids */
-  | { op: "add_every_drop" }
+  | { op: "add_every_drop"; seconds?: number }
   /** undo / redo: put this whole bank back (the engine's stored shape; extra fields ignored by the view) */
   | { op: "restore"; clips: ClipRecord[] };
 
@@ -845,6 +846,16 @@ export interface ClipsResult {
   added: string | string[] | null;
   /** id of the clip an add_drop found already saved (nothing was added), else null */
   existing: string | null;
+}
+
+/** POST /clips/length (engine: api/clips.py `set_length`). */
+export interface ClipsLengthResult {
+  clips: Clip[];
+  changed: string[];
+  /** the clips left as they were, and why, in the engine's own sentence */
+  refused: { id: string; detail: string }[];
+  /** where the changed clips were: send it back as `spans` to undo */
+  before: { id: string; start: number; end: number }[];
 }
 
 export interface Shot {

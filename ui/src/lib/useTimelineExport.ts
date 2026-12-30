@@ -21,11 +21,13 @@ interface Inputs {
   step: TimelineStep;
   /** the cuts on screen */
   shots: Shot[];
+  /** the full set's cuts: a clip's colour follows them */
+  setShots: Shot[];
   setStatus: ReturnType<typeof useSetTimelineStatus>;
   playback: TimelinePlayback;
 }
 
-export function useTimelineExport({ project, step, shots, setStatus, playback }: Inputs) {
+export function useTimelineExport({ project, step, shots, setShots, setStatus, playback }: Inputs) {
   const { clock, applyT, applyView, live, pause, playhead, scrubThrottle, seekTo, stopPreview } = playback;
   // Export is done when the engine says the written project still matches the edit; the view is read
   // on load (for the ✓), on entering the step, and on changes only while on it or while the ✓ shows
@@ -34,7 +36,7 @@ export function useTimelineExport({ project, step, shots, setStatus, playback }:
   const colour = useColour(project.id, exportHook.view);
   const onColour = step === "colour";
   const coloured = useMemo(() => liveColours(project.id, colour.view, onColour), [project.id, colour.view, onColour]);
-  const liveColour = useMemo(() => placeColours(coloured, shots, step === "export"), [coloured, shots, step]);
+  const liveColour = useMemo(() => placeColours(coloured, shots, step === "export", setShots), [coloured, shots, step, setShots]);
   const exportDone = exportHook.view && (exportHook.view.done || exportHook.view.video_done || exportHook.view.editor_done);
   useEffect(() => {
     if (exportDone != null) setStatus({ exportDone });

@@ -1383,3 +1383,5 @@ body.ws-moving { cursor: grabbing; user-select: none; }
 .export-grip:hover { color: var(--text); }
 .export-row.dragged { background: var(--surface-3); border-radius: var(--r-sm); }
 .export-row.dragged .export-grip { cursor: grabbing; }
+/* Clips, several chosen: what they all get, beside Select all */
+.clips-length { display: inline-flex; align-items: center; gap: var(--sp-2); white-space: nowrap; }

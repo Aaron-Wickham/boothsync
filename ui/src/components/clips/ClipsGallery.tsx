@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { api } from "../../api/client";
 import type { AnalysisData, Clip, Project, Shot } from "../../api/types";
 import { addFailure, clipOp, type ClipSpec } from "../../lib/clipBank";
 import { addEveryDropError, addEveryDropText, bestFirst, cardState, exportableClips, needsRecut, NO_CAMERA_IN_TIME, NO_DROPS_YET, NOTHING_TO_SAVE, savedAs, type CardWork } from "../../lib/clipsStep";
@@ -64,6 +65,11 @@ interface Props {
 const READING: MapPhase[] = ["loading", "queued", "running", "stale"];
 type Filter = "all" | "todo";
 
+/** The lengths several clips can be given at once (s): a clip is 15 to 60 seconds. */
+const LENGTHS = [15, 30, 45, 60];
+/** a clip this much under one of them has it: it ends on the last bar line before (a bar of slow music is about 3 s) */
+const UNDER_S = 3.5;
+
 export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocked, say, onOpen, onShowInSet, thumbColor, focusReq, adding, onAdding }: Props) {
   const projectId = project.id;
   const toast = useToast();
@@ -83,6 +89,7 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
   /** choosing several: their ids; null outside that */
   const [picked, setPicked] = useState<string[] | null>(null);
   const [asking, setAsking] = useState<string[] | null>(null);
+  const [lengthBusy, setLengthBusy] = useState(false);
   const [delFailed, setDelFailed] = useState<string[] | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
 
@@ -254,6 +261,29 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
   // ---- choosing several ----
   const chosen = picked ? sorted.filter((c) => picked.includes(c.id)) : [];
   const chosenGo = noCamera ? [] : exportableClips(chosen);
+  // the length they all have now, if they have one: a clip ends on a bar line, so a little under counts
+  const lengthNow = LENGTHS.find((v) => chosen.length > 0 && chosen.every((c) => c.seconds <= v + 0.01 && c.seconds > v - UNDER_S)) ?? 0;
+  const setLength = async (seconds: number) => {
+    setLengthBusy(true);
+    setAddNote(null);
+    try {
+      const r = await api.setClipsLength(projectId, chosen.map((c) => c.id), seconds);
+      await refetch();
+      if (r.refused.length) setAddNote({ text: `${r.refused.length === 1 ? "1 clip was" : `${r.refused.length} clips were`} left as before. ${r.refused[0].detail}`, failed: true });
+      const undo = () =>
+        void api
+          .setClipsSpans(projectId, r.before)
+          .then(() => refetch())
+          .catch(() => setAddNote({ text: "Couldn't undo the length change. Try again.", failed: true }));
+      if (r.refused.length) return;
+      if (r.changed.length) toast(`${plural(r.changed.length, "clip")} made ${seconds} seconds long.`, { action: { label: "Undo", onClick: undo } });
+      else say("They are that long already.");
+    } catch {
+      setAddNote({ text: "Couldn't change the length. Try again.", failed: true });
+    } finally {
+      setLengthBusy(false);
+    }
+  };
   const stopChoosing = useCallback(() => setPicked(null), []);
   useLayer(picked !== null && !asking, stopChoosing);
   const toggle = (id: string) => setPicked((cur) => (cur ? (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]) : [id]));
@@ -412,9 +442,24 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
         label="Selected clips"
         status={picked.length ? `${plural(chosen.length, "clip")} selected` : "Choose the clips you want"}
         links={
-          <Button variant="ghost" onClick={() => setPicked(chosen.length === rows.length ? [] : rows.map((c) => c.id))}>
-            {chosen.length === rows.length ? "Select none" : "Select all"}
-          </Button>
+          <>
+            <Button variant="ghost" onClick={() => setPicked(chosen.length === rows.length ? [] : rows.map((c) => c.id))}>
+              {chosen.length === rows.length ? "Select none" : "Select all"}
+            </Button>
+            <span className="clips-length">
+              <span className="muted" id="clips-length-label">
+                Length
+              </span>
+              <Segmented
+                label="Length of the selected clips"
+                size="sm"
+                value={lengthNow}
+                disabled={!chosen.length || !!blocked || lengthBusy || anySaving}
+                onChange={(v) => void setLength(v)}
+                options={LENGTHS.map((v) => ({ value: v, label: `${v} s` }))}
+              />
+            </span>
+          </>
         }
         secondary={
           <>

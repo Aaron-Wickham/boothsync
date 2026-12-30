@@ -445,6 +445,24 @@ def test_a_clips_cut_is_in_the_light_the_graded_cut_is_in(cut):
     assert [g.exposure for g in item.colour.grades] == [1.0, 0]
 
 
+def test_a_clips_cut_is_in_the_light_of_the_sets_cut_with_no_grade_of_its_own_and_on_another_camera(cut):
+    """The main video shows the whole cut in the light before the change, so a clip that starts past the change does too."""
+    client, pid, loud, *_ = cut
+    _lights(client, pid, (0, {loud: 1.0}), (9, {}))
+    p, _, edit, a = _sequence(client, pid)
+    b = N(frame=lambda t: int(t * 30))
+    main = N(rec_id="r-loud", start=0, colour=None)
+    apply_cuts(b, p, edit.shots, [main], a.parts, edit.shots)
+    assert main.colour is not None
+    late = N(rec_id="r-loud", start=0, colour=None)
+    apply_cuts(b, p, [edit.shots[0].model_copy(update={"start": 10.0, "end": 14.0})], [late], a.parts, edit.shots)
+    assert late.colour == main.colour
+    other = next(c.id for c in p.cameras if c.id != edit.shots[0].camera_id)
+    swapped = N(rec_id="r-loud", start=0, colour=None)
+    apply_cuts(b, p, [edit.shots[0].model_copy(update={"start": 10.0, "end": 14.0, "camera_id": other})], [swapped], a.parts, edit.shots)
+    assert swapped.colour == main.colour
+
+
 def _colour_file(client, pid, tmp_path):
     return client.post(f"{_base(pid)}/files", json={"paths": [str(_file(tmp_path / "in"))]}).json()["files"][0]["id"]
 

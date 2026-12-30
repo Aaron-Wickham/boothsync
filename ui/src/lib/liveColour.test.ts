@@ -60,6 +60,19 @@ describe("live color", () => {
       expect(at([shot(41, 47, "r2")], "r2", 41)).toBe(AS_IS);
     });
 
+    it("a clip's cut is in the section of the set's cut it is in, also when the clip starts late in that cut", () => {
+      // the set's cut runs 20 to 44 and is in the section that ends at 40; the clip shows only its last three seconds
+      const set = [shot(20, 44, "r1"), shot(44, 50, "r2")];
+      const clip = [shot(41, 44, "r1")];
+      const url = (shots: typeof set, from: typeof set | null, t: number) => {
+        const u = colourAt(placeColours(liveColours("p", { ...view, grade: { ...view.grade, cuts: [] } } as unknown as ColourSettings), shots, false, from).r1, t)!.preview!;
+        return u === AS_IS ? AS_IS : /v=(\w+)/.exec(u)![1];
+      };
+      expect(url(set, null, 42)).toBe("s1");
+      expect(url(clip, set, 42)).toBe("s1");
+      expect(url(clip, null, 42)).not.toBe("s1"); // without the set's cuts it was on its own
+    });
+
     it("where the light changes, the lights and the sections come together", () => {
       const spans = [{ start: -1e6, end: 20, recs: { r1: tables("l1") } }, { start: 20, end: 40, recs: { r1: tables("l1s1") } }];
       const lit = { ...view, grade: { ...view.grade, lights: [{ start: 0, end: null, cameras: {} }], spans } } as unknown as ColourSettings;
