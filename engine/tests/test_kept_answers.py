@@ -112,7 +112,7 @@ def test_what_is_kept_of_a_moment():
     rng = np.random.default_rng(6)
     frame = np.clip(np.concatenate([np.full((60, 160, 3), 0.42), np.tile([0.55, 0.38, 0.3], (60, 160, 1))]) + rng.normal(0, 0.02, (120, 160, 3)), 0, 1)
     m = colour_samples.seen_in(np.stack([frame, frame]), grade.Look(), lambda rgb: [(0.3, 0.5, 0.3, 0.4)])
-    check(colour_samples, "VERSION", 2, [[len(x), *x.mean(axis=0)] for x in (m.raw, m.face, m.wall)],
+    check(colour_samples, "VERSION", 3, [[len(x), *x.mean(axis=0)] for x in (m.raw, m.face, m.wall)],
           [[198, 0.4839, 0.4029, 0.3598], [40, 0.5541, 0.3893, 0.3049], [200, 0.4665, 0.422, 0.382]], 0.001)
 
 
