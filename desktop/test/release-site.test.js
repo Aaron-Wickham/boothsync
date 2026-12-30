@@ -5,7 +5,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { camTag, setCaption, setFacts, stripLabel, videoShouldPlay } = require("../../site/site.js");
+const { camTag, deviceNote, setCaption, setFacts, stripLabel, videoShouldPlay } = require("../../site/site.js");
 const { variantNames } = require("../scripts/site-variants.js");
 
 const SITE = path.join(__dirname, "..", "..", "site");
@@ -201,4 +201,17 @@ test("help is one click away, and the page still loads nothing from anywhere els
   assert.match(html, /default-src 'self'; script-src 'self'; style-src 'self'/);
   assert.ok(!/<script(?![^>]*\ssrc=)/.test(html), "no inline scripts");
   assert.ok(!/\sstyle="/.test(html), "no inline styles");
+});
+
+test("the header's links follow the page's order, and each goes somewhere", () => {
+  const links = [...html.match(/<nav class="nav".*?<\/nav>/s)[0].matchAll(/href="#([\w-]+)"/g)].map((m) => m[1]);
+  const at = links.map((id) => html.search(new RegExp(`<section [^>]*id="${id}"`)));
+  assert.ok(at.every((x) => x > 0), "every link has its section");
+  assert.deepEqual(at, [...at].sort((a, b) => a - b));
+});
+
+test("on a phone the page offers to send itself to the Mac: the app can't run there", () => {
+  assert.match(deviceNote("send"), /Send yourself this page/);
+  assert.equal(deviceNote("mac"), "");
+  assert.match(fs.readFileSync(path.join(SITE, "site.js"), "utf8"), /device === "other" && typeof navigator\.share === "function"/);
 });
