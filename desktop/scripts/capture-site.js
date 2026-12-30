@@ -41,7 +41,7 @@ const SHOTS = [
   { name: "sync", path: `/p/${pid}/sync`, alt: "The Sync step: every camera recording lined up with the mixer recording, each marked In time." },
   { name: "motion", path: `/p/${pid}/motion`, keys: ["]", "]"], alt: "The Motion step: slow zooms that build into each drop, per camera." },
   { name: "color", path: `/p/${pid}/colour`, keys: ["]", "]", "]"], alt: "The Color step: the picture with its scopes, and light, color wheels and curves for the set, a camera, a section or one cut." },
-  { name: "export", path: `/p/${pid}/export`, alt: "The Export step: the set's start and end, sound, color and YouTube chapters, with the export buttons under them." },
+  { name: "export", path: `/p/${pid}/export`, alt: "The Export step: the full video and the clips to pick from, the settings beside them, and the save button." },
   { name: "clips", path: `/p/${pid}/clips`, alt: "The Clips step: vertical clips for socials around the drops." },
   { name: "import", path: `/p/${pid}/import`, alt: "The Import step: the mixer recording and each camera's files from the set folder." },
   { name: "clip", path: `/p/${pid}/clips/{clip}`, keys: ["]"], alt: "A vertical 9:16 clip around a drop, framed on the DJ, as it goes to Instagram or TikTok." },

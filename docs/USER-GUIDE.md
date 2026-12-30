@@ -123,7 +123,7 @@ What it sets are ordinary settings, so you can change any of them by hand. To gr
 
 **Before** and **Split** compare with what you filmed.
 
-**Scopes** beside the picture show its brightness and color as you change it: Wave, RGB or Vector.
+**Scopes** beside the picture show its brightness and color as you change it: Wave, RGB or Vector. **Warn on clipping** in the **View** menu puts stripes over parts that are pure white or pure black.
 
 **Presets** in the panel's ⋯ menu holds the grades you saved. **Save as a LUT…** there saves your grade as a file other apps can use.
 
@@ -134,6 +134,7 @@ Clips are upright videos for Reels, TikTok and Shorts. The first time you open t
 - To save them, go on to **Export**. To save one now, use **Save** in its card's ⋯ menu, or open it and press **Save clip**.
 - **Add a clip** makes one from another drop, or from any part of 15 to 60 seconds.
 - Click a card to open the clip. Drag either end to change its length.
+- A yellow dot on a card means the clip changed since you saved it. The top of the page says how many did.
 - Clips are 9:16 unless you pick 4:5 or 1:1. They have their own presets: Shorts, Reels and TikTok.
 - **Framing** is **Follow the DJ** or **Fixed**. If it follows someone else, press **Wrong person? Pick the DJ** and click the right one.
 
@@ -143,7 +144,7 @@ Changes to a clip's cuts and length never touch your full set. Framing counts fo
 
 1. **Pick what to save**: the full video, the clips, or both. **Not saved yet** picks the clips you haven't saved since you last changed them.
 2. **Check the settings.** The full video has its own. The clips share one set.
-3. **Press Save.** The bar at the bottom says how much space it takes and about how long.
+3. **Press Save.** The bar at the bottom says how much space it takes and about how long. If something can't be saved as it is set, the reason is written there.
 
 You see each video as it is saved, clips first. You can keep working meanwhile: it goes on in **Jobs**.
 
@@ -157,7 +158,7 @@ Every line in **Full video** says what it is set to. Click one to change it:
 | Loudness | Off keeps your music's own level. YouTube sets it for YouTube |
 | YouTube text | The chapters and the description, ready to copy |
 | Poster | Saves the picture at the playhead as a thumbnail |
-| Video | The shape, and where the video is going. **YouTube Shorts**, **Instagram Reels** and **TikTok** turn it upright. ProRes is for more editing, and takes a lot of space |
+| Video | The shape, and where the video is going. Pick **9:16** for **YouTube Shorts**, **Instagram Reels** and **TikTok**. ProRes is for more editing, and takes a lot of space |
 | Watermark | Your logo on the picture. Off by default |
 | File name | The name, and the sound on its own as a WAV, M4A or MP3 |
 | Editor's files | The frame rate of the file for your editor, and what goes with it |
