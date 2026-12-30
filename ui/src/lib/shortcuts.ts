@@ -91,7 +91,7 @@ export const DROPS_SHORTCUTS: Shortcut[] = [
   { keys: "D", action: "Add a drop at the playhead", hint: "Add a drop at the playhead" },
   { keys: "[ ]", action: "Previous or next drop", hint: "The drop before or after the playhead" },
   { keys: "⌥[ ⌥]", action: "Previous or next possible drop", hint: "From the playhead: the possible drops once every drop is checked, before that the drops' cards" },
-  { keys: "⇧N", action: "Next thing to check in the song map" },
+  { keys: "⇧N", action: "Next thing to check" },
   { keys: "A", action: "Play from 2 bars before the selection", hint: "Play from 2 bars before the selected drop, boundary or stretch; also the selected cut" },
   { keys: "⌫ Delete", action: "Remove a drop; merge songs at a boundary", hint: "Remove the selected drop; merge songs at the selected boundary" },
   { keys: "⌥← ⌥→", action: "Move the drop or song boundary a bar", hint: "Move the selected drop or song boundary one bar" },

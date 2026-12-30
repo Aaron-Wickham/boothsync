@@ -18,14 +18,10 @@ interface HeadProps {
   menuItems?: UiMenuItem[];
   /** the ⋯ menu opened */
   onMenuOpen?: () => void;
-  /** "{k} to check" as a button: select and seek to the next one (⇧N) */
-  onCheckNext?: () => void;
-  /** Off on Drops: its panel and its step already say how many are left. */
-  countShown?: boolean;
 }
 
-/** Two head cells beside the strip: Songs (how many, the ⋯) and Sections (how many need checking, the save state). */
-export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems, onMenuOpen, onCheckNext, countShown = true }: HeadProps) {
+/** Two head cells beside the strip: Songs (how many, the ⋯) and Sections (the save state). */
+export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems, onMenuOpen }: HeadProps) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,7 +56,6 @@ export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems
   const idleHead = /^\d+ drops?$/.test(state.head ?? "");
   const words = [state.badge, idleHead ? null : state.head].filter(Boolean).join(" · ");
   const tone = state.phase === "failed" ? "failed" : state.badge ? "review" : state.live ? "running" : "offline";
-  const checkWords = `${state.toCheck} to check`;
 
   return (
     <div className="song-map-head" data-testid="song-map-head">
@@ -75,17 +70,6 @@ export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems
       </TrackHead>
       <TrackHead row="sections" icon="drops" name="Sections" title={ready && idleHead ? state.head : undefined} className="sections-head">
         {ready && idleHead && <span className="sr-only">{state.head}</span>}
-        {ready && countShown && state.toCheck > 0 &&
-          (onCheckNext ? (
-            <button type="button" className="check-next" aria-label={checkWords} title={`${state.toCheckWhat}. Go to the next one (⇧N).`} onClick={onCheckNext}>
-              <span className="check-count">{state.toCheck}</span>
-            </button>
-          ) : (
-            <span className="check-count" title={state.toCheckWhat}>
-              {state.toCheck}
-              <span className="sr-only"> to check</span>
-            </span>
-          ))}
         {saveState}
       </TrackHead>
       {confirming && (

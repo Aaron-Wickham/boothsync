@@ -329,6 +329,8 @@ export const api = {
   deleteCamera: (id: string, camId: string) => request<{ ok: true; removed: Removed }>("DELETE", `${base(id)}/cameras/${seg(camId)}`),
   importFiles: (id: string, camId: string, paths: string[]) =>
     request<Job>("POST", `${base(id)}/cameras/${seg(camId)}/files`, { paths }, LONG),
+  /** One warning marked as fine, or waiting again. */
+  setChecked: (id: string, key: string, on: boolean) => request<Project>("PUT", `${base(id)}/checked`, { key, on }),
   patchSettings: (id: string, patch: ProjectSettingsPatch) => request<Project>("PATCH", `${base(id)}/settings`, patch),
 
   setColor: (id: string, recId: string, profile: ColorProfile | null) =>

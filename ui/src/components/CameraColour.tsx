@@ -6,9 +6,10 @@
 import "../styles/export-extras.css";
 import { useContext, useId } from "react";
 import { api, ApiError, colourApi } from "../api/client";
-import type { CameraColour, ColorProfile, Job, LogProfileId, OwnFileChanged, Recording } from "../api/types";
+import type { CameraColour, ColorProfile, Job, LogProfileId, Recording } from "../api/types";
 import { filmedText, isLog, isWide, runOrGone, type ColourHook } from "../lib/colour";
 import { describeError } from "../lib/errors";
+import { changeOwnFile, dropOwnFile } from "../lib/ownFile";
 import { useSettingSteps } from "../lib/settingSteps";
 import { ProjectContext } from "../lib/useProject";
 import { Button } from "../ui/Button";
@@ -92,24 +93,12 @@ export function CameraColourSetting({ projectId, state, label, colour, readOnly,
         why = e;
         throw e;
       });
-    if (await changeFile("Use your color file", use)) return void toast("Using your color file");
+    if (await changeOwnFile(steps, run, state.profile as LogProfileId, "Use your color file", use)) return void toast("Using your color file");
     const notOne = why instanceof ApiError && why.code === "bad_colour_file";
     toast(notOne ? "That isn't a color file BoothSync can use. Try the .cube version." : describeError(why, "Couldn't use that color file. Try again."));
   };
-  /** One step: the engine keeps the file a change takes the place of, so an undo and its redo each put back the one before. */
-  const changeFile = (label: string, change: (pid: string, p: LogProfileId) => Promise<OwnFileChanged>) => {
-    const profile = state.profile as LogProfileId;
-    let before: string | null = null;
-    const keeping = (doing: typeof change) => async (pid: string) => {
-      const v = await doing(pid, profile);
-      before = v.replaced;
-      return v;
-    };
-    const swap = () => runOrGone(run)(keeping((pid, p) => (before ? colourApi.putOwnFileBack(pid, p, before) : colourApi.setFile(pid, p, null))));
-    return steps.change(label, async () => ((await run(keeping(change))) ? { undo: swap, redo: swap } : null));
-  };
   const dropFile = async () => {
-    if (!(await changeFile("Use BoothSync's conversion", (pid, p) => colourApi.setFile(pid, p, null)))) toast("Couldn't change the color file. Try again.");
+    if (!(await dropOwnFile(steps, run, state.profile as LogProfileId))) toast("Couldn't change the color file. Try again.");
   };
   const who = profile?.maker ?? null;
   const logs = view?.profiles ?? [];

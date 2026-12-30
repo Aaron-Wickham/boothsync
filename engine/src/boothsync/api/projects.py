@@ -70,6 +70,9 @@ class FilesBody(BaseModel):
     paths: list[str]
 
 
+CHECKED_MAX = 500
+
+
 class SettingsPatch(BaseModel):
     """The project format. Only a size and rate an edit can be built at is taken (422 otherwise):
     a zero rate or size once saved made every later edit and export call fail."""
@@ -447,6 +450,24 @@ def patch_settings(project_id: str, body: SettingsPatch, svc: Services = Depends
         p.settings = p.settings.model_copy(update={k: (body.fps if k == "fps" else v) for k, v in changes.items()})
 
     svc.mutate(project_id, patch)
+    return project_view(svc.load(project_id))
+
+
+class CheckedBody(BaseModel):
+    key: str = Field(min_length=1, max_length=120)
+    on: bool
+
+
+@router.put("/{project_id}/checked")
+def set_checked(project_id: str, body: CheckedBody, svc: Services = Depends(get_services)) -> Project:
+    """One warning marked as fine, or waiting again. The oldest go once there are more than CHECKED_MAX: a cut's key holds
+    its time, so each new edit leaves its own behind."""
+
+    def mark(p: Project) -> None:
+        rest = [k for k in p.checked if k != body.key]
+        p.checked = [*rest, body.key][-CHECKED_MAX:] if body.on else rest
+
+    svc.mutate(project_id, mark)
     return project_view(svc.load(project_id))
 
 

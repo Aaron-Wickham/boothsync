@@ -825,3 +825,19 @@ def test_a_damaged_project_file_is_a_readable_409_not_a_500(client):
     assert r.status_code == 409
     assert r.json()["error"] == "project_unreadable"
     assert client.patch(f"/api/projects/{pid}/settings", json={"width": 1920}).status_code == 409
+
+
+def test_a_warning_is_marked_as_fine_and_waits_again(client, tmp_path):
+    pid = client.post("/api/projects", json={"name": "Checks"}).json()["id"]
+    url = f"/api/projects/{pid}/checked"
+    assert "checked" not in project(client, pid)
+    for key in ("cut:331.9", "song:304.2", "cut:331.9"):  # said twice, kept once
+        assert client.put(url, json={"key": key, "on": True}).status_code == 200
+    assert project(client, pid)["checked"] == ["song:304.2", "cut:331.9"]
+    assert client.put(url, json={"key": "song:304.2", "on": False}).json()["checked"] == ["cut:331.9"]
+    assert client.put(url, json={"key": "", "on": True}).status_code == 422
+    assert client.put(url, json={"key": "x" * 121, "on": True}).status_code == 422
+    for i in range(501):
+        client.put(url, json={"key": f"cut:{i}", "on": True})
+    kept = project(client, pid)["checked"]
+    assert len(kept) == 500 and kept[-1] == "cut:500" and "cut:0" not in kept

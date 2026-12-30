@@ -170,13 +170,19 @@ main:focus { outline: none; } /* reached by the skip link: the content itself is
 /* drops still to check are the one red count in the bar */
 .trail-step[data-step="drops"] .badge { --c: var(--text); background: color-mix(in oklab, var(--rec) 24%, var(--surface)); } /* white on a red wash: red words are too dim at this size */
 .app-bar .trail-step .badge { margin-left: var(--sp-1); }
-.app-bar-next:not(:empty) { display: flex; margin-right: var(--sp-1); }
+.app-bar-next:not(:empty) { display: flex; align-items: center; gap: var(--sp-2); margin-right: var(--sp-1); }
 /* one width for every step's name, so the pill and the steps beside it never shift */
 .next-pill .btn { min-width: 122px; height: var(--ctl-h-sm); gap: var(--sp-1); padding: 0 var(--sp-2) 0 var(--sp-3); }
 /* off, it says why in place of its name, on the bar's one line: as wide as the reason needs */
 .next-pill { display: flex; }
 .next-pill .btn:has(.next-why) { padding-inline: var(--sp-3); }
 .next-why { white-space: nowrap; }
+/* what is left to check, left of Next: opens the list */
+.checks-pill {
+  order: -1; display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--ctl-h-sm); padding: 0 var(--sp-3) 0 var(--sp-2); border: 0; border-radius: var(--r-pill);
+  background: color-mix(in oklab, var(--st-review) 14%, transparent); color: var(--st-review); font: var(--type-control); white-space: nowrap; cursor: pointer;
+}
+.checks-pill:hover, .checks-pill[aria-expanded="true"] { background: color-mix(in oklab, var(--st-review) 26%, transparent); }
 /* the padding keeps Next clear of the last step when a long project name takes the spare room */
 .app-bar-right { margin-left: auto; padding-left: var(--sp-3); display: flex; align-items: center; gap: var(--sp-2); }
 /* as high as Next and Help beside it */
@@ -446,12 +452,6 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   position: absolute; left: calc(100% + var(--sp-2)); top: 50%; transform: translateY(-50%); z-index: var(--z-5); padding: 2px var(--sp-2);
   border-radius: var(--r-pill); background: var(--surface-3); font: var(--type-caption); white-space: nowrap;
 }
-.check-next { display: grid; place-items: center; min-width: var(--hit-min); height: var(--hit-min); padding: 0; border: 0; border-radius: var(--r-pill); background: transparent; cursor: pointer; }
-.check-count {
-  display: grid; place-items: center; min-width: 18px; height: 16px; padding: 0 5px; border-radius: var(--r-pill);
-  background: color-mix(in oklab, var(--rec) 24%, transparent); color: var(--text); font: var(--type-data);
-}
-.check-next:hover .check-count { background: color-mix(in oklab, var(--rec) 45%, transparent); }
 .lane-head.selected { background: var(--selected-bg); box-shadow: inset var(--selected-bar) 0 0 var(--accent); }
 .tl-tracks { position: relative; min-width: 0; cursor: default; touch-action: none; }
 .tl-ruler { position: sticky; top: 0; z-index: var(--z-5); height: var(--ruler-h); background: var(--bg); overflow: hidden; cursor: ew-resize; } /* the page's black, no line under it: the song blocks start the rows */
@@ -465,10 +465,41 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 }
 .tl-ruler .tick-time.at-edge { transform: none; }
 .tl-ruler .tick-time[data-under] { visibility: hidden; } /* the playhead or what it landed on stands there */
+/* To check: a flag where each thing is, a bar over a stretch */
+.check-head { height: var(--check-lane-h); padding-left: var(--sp-5); }
+.check-head .tl-head-icon { color: var(--st-review); }
+.check-lane { position: relative; height: var(--check-lane-h); border-bottom: 1px solid var(--border); background: var(--bg); overflow: hidden; }
+.check-span { position: absolute; top: 10px; height: 4px; min-width: 4px; border-radius: var(--r-pill); background: color-mix(in oklab, var(--st-review) 45%, var(--bg)); }
+.check-flag {
+  position: absolute; top: 2px; transform: translateX(-50%); display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm);
+  background: color-mix(in oklab, var(--st-review) 22%, var(--bg)); color: var(--st-review); font: 600 var(--fs-xs)/1 var(--font-ui); cursor: pointer;
+}
+.check-flag:has(.icon) { padding: 0; }
+.check-flag:hover { background: color-mix(in oklab, var(--st-review) 38%, var(--bg)); }
+.check-flag[aria-pressed="true"] { background: var(--st-review); color: var(--accent-ink); z-index: var(--z-1); }
+.check-flag:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* the list beside the timeline: the picked line has its buttons under it */
+.checks-panel > .panel-body { display: flex; flex-direction: column; padding: var(--sp-2); }
+.check-list { list-style: none; margin: 0; padding: 0; }
+.check-item { border-radius: var(--r-md); }
+.check-item[data-picked] { background: var(--surface-2); }
+.check-line {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: var(--sp-2); align-items: start; width: 100%; padding: var(--sp-2); border: 0; border-radius: var(--r-md);
+  background: transparent; color: var(--text); font: var(--type-label); text-align: left; overflow-wrap: anywhere; cursor: pointer;
+}
+.check-line:hover { background: var(--surface-2); }
+.check-line > .icon { margin-top: 1px; color: var(--st-review); }
+.check-time { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.check-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: 0 var(--sp-2) var(--sp-3) calc(16px + 2 * var(--sp-2)); }
+.check-acts .btn { height: auto; min-height: var(--ctl-h-sm); white-space: normal; text-align: left; }
+.check-item.done .check-line, .check-item.done .check-line > .icon { color: var(--text-muted); }
+.checks-panel .empty { align-items: center; margin: auto; text-align: center; }
+.checks-done { margin-top: auto; padding: var(--sp-2) var(--sp-2) 0; border-top: 1px solid var(--border); }
+.checks-done .check-list { margin-inline: calc(-1 * var(--sp-2)); }
 /* Snap: the lines a scrub lands on, from under the songs and sections down */
 .tl-snap-grid {
-  position: absolute; left: 0; top: calc(var(--ruler-h) + var(--song-row-h) + var(--part-row-h)); z-index: var(--z-2);
-  width: 100%; height: calc(100% - var(--ruler-h) - var(--song-row-h) - var(--part-row-h)); pointer-events: none;
+  position: absolute; left: 0; top: calc(var(--ruler-h) + var(--check-h, 0px) + var(--song-row-h) + var(--part-row-h)); z-index: var(--z-2);
+  width: 100%; height: calc(100% - var(--ruler-h) - var(--check-h, 0px) - var(--song-row-h) - var(--part-row-h)); pointer-events: none;
 }
 .tl-snap-grid.no-songs { top: var(--ruler-h); height: calc(100% - var(--ruler-h)); }
 .tl-snap-grid.dim { opacity: var(--disabled-opacity); }
@@ -1107,6 +1138,7 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .import-layout.with-side { grid-template-columns: minmax(0, 1fr) 320px; }
 .import-side { position: sticky; top: calc(var(--appbar-h) + var(--notice-h) + var(--head-h) + var(--sp-3)); }
 @media (max-width: 1240px) {
+  .checks-pill-word { display: none; }
   /* the percent says what the bar did; beside a failure only the counts stay, and the list has the rest */
   .jobs-btn .mini, .jobs-btn:has(.badge.failed) .jobs-pct, .jobs-btn:has(.badge.failed) .badge.offline, .jobs-btn:has(.jobs-pct) .badge.offline { display: none; }
   .app-bar .trail-step { padding-inline: var(--sp-1); }

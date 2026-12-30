@@ -62,8 +62,7 @@
 .stage-bar .switch { white-space: nowrap; }
 
 /* ---- the panel ---- */
-.auto-grade, .flat-light { display: flex; flex-direction: column; gap: var(--sp-2); }
-.flat-light { margin: var(--sp-2) 0 var(--sp-4); }
+.auto-grade { display: flex; flex-direction: column; gap: var(--sp-2); }
 .auto-remove { align-self: flex-start; }
 .colour-level { container-type: inline-size; margin-block: var(--sp-3) var(--sp-2); }
 /* the panel at its narrowest: four levels stand two by two, so every name shows whole */

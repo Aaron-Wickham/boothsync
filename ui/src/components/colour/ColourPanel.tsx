@@ -28,7 +28,6 @@ import { ColourLooks, LookRow } from "../ColourLooks";
 import { ColourMatchSection } from "../ColourMatch";
 import { PanelMenu, type MenuItem } from "../SongMapActions";
 import { AutoGrade } from "./AutoGrade";
-import { FlatLight } from "./FlatLight";
 import { GradePresets } from "./Presets";
 import type { StageCamera } from "./Stage";
 import { AreasTool } from "./AreasTool";
@@ -165,7 +164,6 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
       {view && (
         <Rows open={open} onOpen={setOpen}>
           {(view.auto?.available || view.auto?.done) && <AutoGrade project={project} colour={colour} cameras={cameras} blocked={blocked} />}
-          <FlatLight projectId={project.id} colour={colour} cameras={cameras} seekTo={seekTo} />
           {exp.view && oldMatch && <ColourMatchSection project={project} view={exp.view} onChange={matchColour} disabled={!!blocked || busy} />}
           <div className="group colour-level">
             <Segmented<Level> label="What to grade" options={levels} value={stage.level} onChange={stage.setLevel} />

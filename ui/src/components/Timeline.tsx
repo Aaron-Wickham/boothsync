@@ -31,7 +31,7 @@ import { panAtEdge, useWindowDrag } from "./useWindowDrag";
 import { Divider } from "../ui/Divider";
 import type { RoomRow } from "../lib/useRoomSound";
 import { cameraProblems, toLineUp } from "../lib/cameraRows";
-import { CAMERAS, cameraGroup, camerasPx, camRow, DEFAULT_SIZES, defaultHeight, LIGHT_PX, PROBLEM_PX, ROW_PX, rowPx, rowsShown, RULER_PX, foldedRows, HEAD_W, isFolded, laneVars, rowVar, RowToolsContext, type LaneSizesApi, type RowTools } from "../lib/laneSizes";
+import { CAMERAS, cameraGroup, camerasPx, camRow, DEFAULT_SIZES, defaultHeight, CHECK_PX, LIGHT_PX, PROBLEM_PX, ROW_PX, rowPx, rowsShown, RULER_PX, foldedRows, HEAD_W, isFolded, laneVars, rowVar, RowToolsContext, type LaneSizesApi, type RowTools } from "../lib/laneSizes";
 import { Icon } from "../ui/Icon";
 
 export type MasterState = "ok" | "offline" | "unset";
@@ -106,6 +106,8 @@ interface Props {
   edit?: { head: ReactNode; lane: ReactNode; motion?: ReactNode; /** a Motion change wasn't saved: its row says so, with this */ onRetryMotion?: () => void; chips?: Record<string, CamChipInfo> } | null;
   /** the Light row under them, where the room's light changes (the Colour step) */
   light?: { head: ReactNode; lane: ReactNode } | null;
+  /** the To check row, first under the ruler; null when nothing is left to check */
+  checks?: { head: ReactNode; lane: ReactNode } | null;
   /** the camera rows, showing where the video uses each one (Cuts, an open clip); null: only what is wrong with a camera is said */
   cameraUse?: CameraUse | null;
   /** where the music starts and ends in its file, once known: a camera missing outside it is no problem */
@@ -252,7 +254,7 @@ function usePlayheadAria(ref: RefObject<HTMLElement | null>, playhead: PlayheadS
 
 /** Ruler, master lane and one lane per camera under a shared playhead. Click or drag anywhere on the tracks seeks. */
 function Timeline(props: Props) {
-  const { projectId, lanes, view, extent, widthPx, onWidth, playhead, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, songRows = true, room, edit, light = null, clockFrom = 0, rows, snap = null, overlay, dragGuide, sizing, onFollow, cameraUse = null, musicSpan = null, masterNote } = props;
+  const { projectId, lanes, view, extent, widthPx, onWidth, playhead, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, songRows = true, room, edit, light = null, checks = null, clockFrom = 0, rows, snap = null, overlay, dragGuide, sizing, onFollow, cameraUse = null, musicSpan = null, masterNote } = props;
   const tracks = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   const size = useCanvasSize(tracks);
@@ -392,7 +394,7 @@ function Timeline(props: Props) {
   const wrong = problems.length > 0 || lineUp.length > 0;
   // rows that aren't shown lend their height to the music: the timeline is as tall on every step, so the picture never moves
   // but never so tall that the rows under it leave the timeline
-  const others = RULER_PX + rowsShown(sizes, [], !!edit, !!edit?.motion, songRows, !!room).reduce((n, r) => n + rowPx(sizes, r), 0) + (wrong ? PROBLEM_PX : 0) + (light ? LIGHT_PX : 0);
+  const others = RULER_PX + rowsShown(sizes, [], !!edit, !!edit?.motion, songRows, !!room).reduce((n, r) => n + rowPx(sizes, r), 0) + (wrong ? PROBLEM_PX : 0) + (light ? LIGHT_PX : 0) + (checks ? CHECK_PX : 0);
   const spare = shownH > 0 ? Math.max(0, shownH - others) : Infinity;
   const lent = cameraUse || isFolded(sizes, "music") ? 0 : Math.max(ROW_PX.min - rowPx(sizes, "music"), Math.min(spare, camerasPx(sizes, cameraIds) - (wrong ? PROBLEM_PX : 0) - (light ? LIGHT_PX : 0)));
   const tools = useMemo<RowTools | null>(() => (sizing ? { ...sizing, cameraIds, lent } : null), [sizing, cameraIds, lent]);
@@ -404,7 +406,8 @@ function Timeline(props: Props) {
     ...(lent ? { "--master-lane-h": `${rowPx(sizes, "music") + lent}px` } : null),
     "--lane-head-w": `${headW}px`,
     // the timeline's own height until the picture's divider is dragged: its rows as designed, whatever they are now
-    "--tl-default-h": `${defaultHeight(cameraIds, !!edit, !!edit?.motion, songRows, !!room, sizes.floor)}px`,
+    "--tl-default-h": `${defaultHeight(cameraIds, !!edit, !!edit?.motion, songRows, !!room, sizes.floor) + (checks ? CHECK_PX : 0)}px`,
+    ...(checks ? { "--check-h": "var(--check-lane-h)" } : null),
   } as CSSProperties;
 
   return (
@@ -412,6 +415,11 @@ function Timeline(props: Props) {
     <section ref={root} className="timeline panel" aria-label="Timeline" style={style} data-folded={(sizing && foldedRows(sizing.sizes, !!room).join(" ")) || undefined}>
       <div className="tl-heads">
         <div className="tl-head ruler-head" />
+        {checks && (
+          <div className="tl-row" data-row="checks">
+            {checks.head}
+          </div>
+        )}
         {songMap && songRows && (
           <div className="tl-row" {...rowAttrs("sections", rows)}>
             {songMap.head}
@@ -497,6 +505,11 @@ function Timeline(props: Props) {
         </div>
         {/* pinned under the ruler however far the rows are scrolled */}
         <div className="tl-pins">{onFollow && playing && dragGuide == null && <PlayheadPill playhead={playhead} view={view} onFollow={onFollow} />}</div>
+        {checks && (
+          <div className="tl-row" data-row="checks">
+            {checks.lane}
+          </div>
+        )}
         {songMap && songRows && (
           <div className="tl-row" {...rowAttrs("sections", rows)}>
             {songMap.strip}
