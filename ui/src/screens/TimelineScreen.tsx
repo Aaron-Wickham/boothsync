@@ -34,6 +34,7 @@ import { useClipStep } from "../lib/useClipStep";
 import { LookPreview } from "../components/cuts/LookPreview";
 import { useFraming } from "../lib/useFraming";
 import { changeAuto } from "../lib/autoGrade";
+import { useAiSteps } from "../lib/useAiSteps";
 import { couldnt, SettingStepsContext, useSettingHistory } from "../lib/settingSteps";
 import { FramingSection } from "../components/clips/FramingSection";
 import { useVerticalMonitor } from "../lib/useVerticalMonitor";
@@ -315,6 +316,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const settings = useSettingHistory(project.id, (dir, label, gone) => speak(couldnt(dir, label, gone)));
   const { save: saveSetting, change: changeSetting } = settings;
   const settingSteps = useMemo(() => ({ save: saveSetting, change: changeSetting }), [saveSetting, changeSetting]);
+  useAiSteps(project.id, changeSetting);
   const { setAuto: setGrading } = colour;
   const moveLight = async (start: number, to: number | null) => {
     setGrading("light");

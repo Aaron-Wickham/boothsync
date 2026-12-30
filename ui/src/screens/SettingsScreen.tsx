@@ -8,6 +8,7 @@ import { api, music } from "../api/client";
 import type { EffectSetting, EffectSettings, Health, LookSettings, MusicSettingsPatch, MusicSettingsView, ProjectDefaults, SavedLook, SoundCloudStatus } from "../api/types";
 import { normalizePath } from "../lib/path";
 import { Switch } from "../ui/Switch";
+import { ConnectAi } from "../components/ConnectAi";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { FolderPath, folderText, useFolderPick } from "../components/FolderPick";
 import { LookStrip } from "../components/cuts/LookStrip";
@@ -271,6 +272,8 @@ export default function SettingsScreen() {
           )}
         </Row>
       </Section>
+
+      <ConnectAi />
 
       <Section title="About">
         <Row label="Analysis" aligned className="settings-row">

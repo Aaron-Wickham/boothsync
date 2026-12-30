@@ -302,6 +302,34 @@ export interface Track {
   vocals_checked?: boolean;
 }
 
+/** What to paste into one AI app (engine: ai/launcher.py). */
+export interface AiApp {
+  id: string;
+  name: string;
+  /** a command for Terminal, or text for a settings file */
+  how: "terminal" | "file";
+  text: string;
+  where: string;
+  then: string;
+}
+
+/** Settings, Connect an AI (engine: api/ai.py). */
+export interface AiConnection {
+  on: boolean;
+  /** null while it is off */
+  key: string | null;
+  apps: AiApp[];
+  /** when an AI last asked for something since BoothSync opened, in seconds; null: not yet */
+  used_at: number | null;
+}
+
+/** One change an AI made to a project, kept until BoothSync closes. */
+export interface AiStep {
+  n: number;
+  label: string;
+  undone: boolean;
+}
+
 export interface SoundCloudStatus {
   connected: boolean;
   /** where to get a key (SoundCloud's developer page) */
@@ -475,6 +503,8 @@ export type EngineEvent =
   | { type: "project_changed"; project_id: string }
   /** The videos in line changed: one was added, began, ended or moved. */
   | { type: "exports" }
+  /** A connected AI changed something, or its change was taken back or made again (engine: ai/steps.py). */
+  | ({ type: "ai_step"; project_id: string } & AiStep)
   /** Synthetic, emitted by subscribe() on every (re)connect. Refetch state when you get it. */
   | { type: "reconnected" }
   /** Synthetic, emitted by subscribe() whenever the socket closes without being unsubscribed. */
