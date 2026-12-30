@@ -53,7 +53,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - `ui/src/styles/language.test.ts` fails on a typed icon or a raw font size.
 
 **Cuts**
-- The first cut makes itself. Four Looks (Smooth, Club, Hype, DJ focus), your own beside them, the detail under Fine-tune.
+- The first cut makes itself. Four Looks (Smooth, Club, Hype, DJ focus), your own beside them, a line under it for each thing a Look is made of.
 - `GENERATOR_VERSION` is 5 (4 until the December audit), so a full-set edit made by an older version is made again on open. The seed and locked cuts are kept.
 - Drops cut every 4 beats at Normal. `RATE["drop"]` in `engine/src/boothsync/edit/cadence.py` and `KIND_RATE.drop` in `ui/src/lib/editPanel.ts` change together.
 - Undo gives the same cuts back: earlier cuts are kept in memory, 8 per project, and lost on restart.

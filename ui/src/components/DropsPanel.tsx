@@ -433,15 +433,17 @@ function DropsPanel(props: Props) {
             className="drops-suggest"
             title="Anything missed?"
             value={suggestions.length ? `${suggestions.length} possible` : hiddenUnlikely ? `${hiddenUnlikely} unlikely` : "All answered"}
-            action={
-              suggestions.length > 0 && (
-                <Button variant="ghost" size="sm" onClick={() => openRow(null)}>
-                  Skip the rest
-                </Button>
-              )
-            }
           >
-            {total > 0 && <p className="t-caption">{suggestions.length ? `${answeredRows.length + 1} of ${total}` : `${total} of ${total}`}</p>}
+            {total > 0 && (
+              <div className="drops-left">
+                <p className="t-caption">{suggestions.length ? `${answeredRows.length + 1} of ${total}` : `${total} of ${total}`}</p>
+                {suggestions.length > 0 && (
+                  <Button variant="ghost" size="sm" onClick={() => openRow(null)}>
+                    Skip the rest
+                  </Button>
+                )}
+              </div>
+            )}
             <ul className="drops-cards" aria-label="Anything missed?">
               {answeredRows.map((x) => (
                 <li key={`a-${x.t}`} className="drop-card answered">

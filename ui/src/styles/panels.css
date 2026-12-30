@@ -74,7 +74,7 @@
 /* the first crumb's words start on the panel's left edge */
 .edit-panel .ladder { margin-left: calc(-1 * var(--sp-3)); }
 /* where a level's value comes from, with its Reset at the right */
-.source { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.source, .drops-left { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 /* one cut: its time and why it cut here, its lock at the right */
 .level-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--sp-2); }
 .level-head > .t-caption { grid-column: 1; }

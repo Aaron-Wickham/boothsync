@@ -139,6 +139,20 @@ describe("one clip open", () => {
     expect(p.queryAllByRole("button").filter((b) => b.classList.contains("primary")).map((b) => b.textContent)).toEqual(["Save clip"]);
   });
 
+  it("reads as one line a setting, one open at a time, the watermark included", async () => {
+    renderAt();
+    const p = await panel();
+    await cutsRow();
+    const row = (name: string) => p.getByRole("button", { name, expanded: name === "Framing" });
+    for (const [name, value] of [["Cuts", /^Every \d+ beats$/], ["Length", "21 bars · 0:42"], ["Crowd sound", "Off"], ["Fade out", "2 s"], ["Watermark", "Off"]] as const) {
+      expect(row(name)).toHaveAccessibleDescription(value);
+    }
+    fireEvent.click(row("Watermark"));
+    expect(p.getByRole("button", { name: "Watermark", expanded: true })).toBeInTheDocument();
+    expect(p.getByRole("button", { name: "Framing", expanded: false })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { expanded: true }).filter((b) => b.classList.contains("ui-sum-hit"))).toHaveLength(1);
+  });
+
   it("has a timeline of just this clip: 0:00 at its start, no songs or sections rows, and only a little of the set around it", async () => {
     renderAt();
     await cutsRow();

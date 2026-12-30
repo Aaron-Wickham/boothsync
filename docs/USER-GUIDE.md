@@ -69,7 +69,7 @@ The first cut makes itself. Then pick a **Look**:
 
 Rest the pointer on a Look to preview it on your own footage.
 
-**Fine-tune** holds the detail: energy, shot plan, camera mix and how often it cuts in each type of section. If you like what you made, **Save as my Look** keeps it for every project.
+The lines under it hold the detail: energy, shot plan, camera mix, how often it cuts in each type of section, and style. Each says what it is set to; click one to change it. If you like what you made, **Save as my Look** keeps it for every project.
 
 Under the cuts, each camera has a row: its color shows where the video uses it. Zoom in, rest the pointer on another cut in that row and press **Use** with the camera's name to switch that cut to it. Stripes mean the camera wasn't filming.
 
@@ -85,7 +85,7 @@ A cut you change by hand is locked, so it stays when you re-cut the rest. Click 
 
 Motion is the zooms and hits. Pick a preset: Still, Subtle, Cinematic, Club, Bounce, Hype, Handheld or Strobe.
 
-**Fine-tune** has every number, and **Save as my preset** keeps your own. Click a song, section or cut on the timeline to give it its own motion.
+The lines under it have every number, and **Save as my preset** keeps your own. Click a song, section or cut on the timeline to give it its own motion.
 
 **Keep the picture sharp** is on by default. It stops a camera zooming past its own detail, so a camera with no spare detail stays still.
 
@@ -93,7 +93,7 @@ Motion is the zooms and hits. Pick a preset: Still, Subtle, Cinematic, Club, Bou
 
 Color is where every camera gets its look. Nothing here changes your original files.
 
-**Auto grade** is the quickest way. One press makes one camera look good and matches the others to it, on its own for each part of the set if the room's light changes. It takes about half a minute the first time. Changes you made yourself are kept. **Details** lets you pick the camera the others match, and **Remove** takes it all off. If it asks how a camera was filmed, answer that first.
+**Auto grade** is the quickest way. One press makes one camera look good and matches the others to it, on its own for each part of the set if the room's light changes. It takes about half a minute the first time. Changes you made yourself are kept. Open **Cameras matched** to pick the camera the others match, or to **Remove** it all. If it asks how a camera was filmed, answer that first.
 
 What it sets are ordinary settings, so you can change any of them by hand. To grade by hand, pick what you are grading in the panel: the whole set, one camera, a section or one cut. Then pick a tool:
 

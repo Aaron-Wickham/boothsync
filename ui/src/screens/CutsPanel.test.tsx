@@ -192,6 +192,9 @@ describe("Cuts panel: whole set", () => {
     fireEvent.keyDown(bar, { key: "Enter" });
     expect(await p.findByText("Drop 1 · Song 1 has its own setting (80 / 20).")).toBeInTheDocument();
     expect(a.patchEditSettings).not.toHaveBeenCalled();
+    // the row holds open while the question waits: pressing it doesn't hide the answer buttons
+    fireEvent.click(p.getByRole("button", { name: "Camera mix" }));
+    expect(p.getByRole("button", { name: "Camera mix" })).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(p.getByRole("button", { name: "Change it too" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledTimes(1));
     expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { ratios: { c1: 70, c2: 30 }, kind_overrides: {}, song_overrides: [], part_overrides: [] });
