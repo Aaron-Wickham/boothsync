@@ -53,6 +53,8 @@ export class MasterClock implements Clock {
   /** Virtual time at `since` (ms). */
   private base = 0;
   private since = 0;
+  /** Where a drag has the stopped clock, the audio left where it was (null: no drag). */
+  private dragged: number | null = null;
   /** Called when the audio refuses to play: the clock has stopped; say why. */
   onPlayError: (() => void) | null = null;
   private latency: (() => number) | null;
@@ -116,6 +118,7 @@ export class MasterClock implements Clock {
   }
 
   get currentTime(): number {
+    if (this.dragged !== null) return this.dragged;
     if (this.mode === "audio" && this.audio) return this.audio.currentTime;
     return this.isRunning ? this.clamp(this.base + (this.now() - this.since) / 1000) : this.base;
   }
@@ -124,8 +127,19 @@ export class MasterClock implements Clock {
     this.moveTo(this.clamp(v));
   }
 
+  /**
+   * One move of a drag, while stopped: the time moves and the audio doesn't. Seeking the music file on every move
+   * took the disk from the pictures (13 a second instead of 24 on #014), and nobody hears it. Setting `currentTime`
+   * or playing puts the audio there.
+   */
+  dragTo(t: number): void {
+    if (this.isRunning) this.moveTo(this.clamp(t));
+    else this.dragged = this.clamp(t);
+  }
+
   play(): void {
     if (this.isRunning) return;
+    if (this.dragged !== null) this.moveTo(this.dragged);
     this.isRunning = true;
     if (this.mode === "audio" && this.audio) this.startAudio();
     else this.since = this.now();
@@ -178,6 +192,7 @@ export class MasterClock implements Clock {
   }
 
   private moveTo(t: number): void {
+    this.dragged = null;
     if (this.audio && this.inMaster(t)) this.toAudio(t);
     else this.toVirtual(t);
   }

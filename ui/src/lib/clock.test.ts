@@ -34,6 +34,23 @@ describe("MasterClock: the master audio, extended by a virtual clock over camera
     expect(c.currentTime).toBe(43);
   });
 
+  it("a drag moves the time and leaves the audio alone until it lands or plays", () => {
+    const { c, a } = setup();
+    c.currentTime = 42;
+    c.dragTo(60);
+    c.dragTo(500); // past the end: held at the last footage
+    expect(c.currentTime).toBe(110);
+    c.dragTo(70);
+    expect([c.currentTime, a!.currentTime]).toEqual([70, 42]);
+    c.currentTime = 71;
+    expect([c.currentTime, a!.currentTime]).toEqual([71, 71]);
+    c.dragTo(80);
+    c.play();
+    expect([c.currentTime, a!.currentTime, a!.paused]).toEqual([80, 80, false]);
+    c.dragTo(90); // playing: a plain move
+    expect(a!.currentTime).toBe(90);
+  });
+
   it("before the master, time is virtual and the audio stays paused", () => {
     const { c, a } = setup();
     c.currentTime = -8;

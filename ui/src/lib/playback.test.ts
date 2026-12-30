@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SyncResult } from "../api/types";
 import { PlaybackController, type Follower, type FollowerVideo } from "./playback";
 import { toRecording } from "./syncMap";
@@ -62,24 +62,10 @@ describe("PlaybackController", () => {
     expect(other.paused).toBe(false);
   });
 
-  it("speeds up a follower 0.05 s behind (rate 1 + min(0.05, err*2))", () => {
-    const { c, v } = setup(600, -0.05);
-    c.tick();
-    expect(v.playbackRate).toBeGreaterThan(1);
-    expect(v.playbackRate).toBeCloseTo(1.05, 6);
-  });
-
-  it("slows a follower 0.02 s ahead in proportion to the error", () => {
-    const { c, v } = setup(600, 0.02);
-    c.tick();
-    expect(v.playbackRate).toBeCloseTo(1 - 0.04, 6);
-  });
-
   it("hard-seeks a follower 0.5 s off to the exact rec_t", () => {
     const { c, v, target } = setup(600, 0.5);
     c.tick();
     expect(v.currentTime).toBe(target);
-    expect(v.playbackRate).toBe(1);
   });
 
   it("does not re-seek a follower whose seek is still in flight", () => {
@@ -87,13 +73,6 @@ describe("PlaybackController", () => {
     (v as { seeking?: boolean }).seeking = true;
     c.tick();
     expect(v.currentTime).toBe(target + 0.5);
-  });
-
-  it("leaves rate at 1 within 10 ms", () => {
-    const { c, v } = setup(600, 0.005);
-    v.playbackRate = 1.03;
-    c.tick();
-    expect(v.playbackRate).toBe(1);
   });
 
   it("pauses and flags a follower when master time is before the recording starts", () => {
@@ -149,7 +128,7 @@ describe("PlaybackController", () => {
     expect(v.currentTime).toBe(toRecording(sync, 1200));
   });
 
-  it("seekFollowers() leaves the clock alone (scrub throttle)", () => {
+  it("seekFollowers() leaves the clock alone", () => {
     const { c, v, clock, sync } = setup(600, 0);
     c.seekFollowers(700);
     expect(clock.currentTime).toBe(600);
@@ -288,19 +267,6 @@ describe("PlaybackController: slow seeks and output latency (U27)", () => {
     expect(r.c.seekLead("r1")).toBeLessThanOrEqual(2);
   });
 
-  it("writes playbackRate only when it changes", () => {
-    const r = slowRig(0);
-    for (let i = 0; i < 600; i++) r.frame();
-    // in sync at 1x for ten seconds: the rate is touched a handful of times while it converges, not once a frame
-    expect(r.rateWrites()).toBeLessThan(20);
-    const { c, v } = setup(600, 0);
-    let writes = 0;
-    let rate = 1;
-    Object.defineProperty(v, "playbackRate", { get: () => rate, set: (x: number) => (writes++, (rate = x)) });
-    for (let i = 0; i < 100; i++) c.tick();
-    expect(writes).toBe(0);
-  });
-
   it("with a clock that runs ahead of what is heard, the picture shows the frame of what is heard while playing", () => {
     const sync = syncOf({ offset_s: 0, drift_ppm: 0 });
     const clock = { currentTime: 600, paused: false, outputLatency: 0.2 };
@@ -321,5 +287,171 @@ describe("PlaybackController: slow seeks and output latency (U27)", () => {
       new PlaybackController({ currentTime: 600, paused: false, outputLatency: lat }, [{ recId: "r1", sync, duration: 5000, video: v }]).tick();
       expect(v.currentTime).toBe(600);
     }
+  });
+});
+
+describe("PlaybackController: keeping time without the playback rate", () => {
+  /** A video as Chromium plays one: it starts `lateS` late after a play or a seek, a seek takes `seekS`. */
+  function rig({ lateS = 0.055, seekS = 0.012, drift = 0 } = {}) {
+    let nowMs = 0;
+    const clock = { currentTime: 100, paused: false };
+    let shown = 100;
+    let holdS = 0;
+    let landAt: number | null = null;
+    let to = 0;
+    const seeks: number[] = [];
+    const rates: number[] = [];
+    const v: FollowerVideo = {
+      get currentTime() { return shown; },
+      set currentTime(t: number) { seeks.push(nowMs); to = t; landAt = nowMs + seekS * 1000; },
+      get playbackRate() { return 1; },
+      set playbackRate(r: number) { rates.push(r); },
+      get seeking() { return landAt !== null; },
+      paused: true,
+      play: () => { v.paused = false; holdS = lateS; },
+      pause: () => void (v.paused = true),
+    };
+    const c = new PlaybackController(clock, [{ recId: "r1", sync: syncOf({ offset_s: 0, drift_ppm: 0 }), duration: 5000, video: v }], { now: () => nowMs });
+    const run = (s: number) => {
+      const dt = 1 / 60;
+      for (let i = 0; i < Math.round(s * 60); i++) {
+        nowMs += dt * 1000;
+        if (!clock.paused) clock.currentTime += dt;
+        if (landAt !== null) {
+          if (nowMs >= landAt) { shown = to; landAt = null; holdS = v.paused ? 0 : lateS; }
+        } else if (!v.paused) {
+          if (holdS > 0) holdS -= dt;
+          else shown += dt * (1 + drift);
+        }
+        c.tick();
+      }
+    };
+    const stop = () => { clock.paused = true; c.tick(); c.seek(clock.currentTime); run(0.2); };
+    return { c, clock, run, stop, late: (x: number) => void (lateS = x), seeks, rates, err: () => clock.currentTime - shown };
+  }
+
+  it("a video that starts late is put in time with a few small jumps, then left alone", () => {
+    const r = rig();
+    r.run(2);
+    expect(Math.abs(r.err())).toBeLessThan(0.02);
+    expect(r.seeks.length).toBeLessThanOrEqual(3);
+    const before = r.seeks.length;
+    r.run(30);
+    expect(r.seeks.length).toBe(before);
+    expect(r.rates).toEqual([]); // every change costs the browser frames
+  });
+
+  it("a start that is on time is left alone, also after a jump that ran late", () => {
+    const r = rig();
+    r.run(2);
+    r.stop();
+    const before = r.seeks.length;
+    r.late(0);
+    r.clock.paused = false;
+    r.run(2);
+    expect(r.seeks.length).toBe(before);
+    expect(Math.abs(r.err())).toBeLessThan(0.02);
+  });
+
+  it("clocks that part slowly are caught again before it shows", () => {
+    const r = rig({ drift: -0.001 }); // 60 ms a minute
+    r.run(2);
+    for (let i = 0; i < 60; i++) {
+      r.run(1);
+      expect(Math.abs(r.err())).toBeLessThan(0.05);
+    }
+    expect(r.seeks.length).toBeLessThan(8);
+  });
+
+  it("one that never keeps up doesn't jump all the time", () => {
+    const r = rig({ drift: -0.2 });
+    r.run(30);
+    expect(r.seeks.length).toBeLessThan(60); // about one a second, not one a frame
+  });
+
+  it("one that starts very late settles too: ahead on purpose is not out of place", () => {
+    const r = rig({ lateS: 0.2, seekS: 0.1 });
+    r.run(10);
+    expect(Math.abs(r.err())).toBeLessThan(0.08);
+    expect(r.seeks.length).toBeLessThan(12);
+  });
+});
+
+describe("PlaybackController: dragging", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  /** Two cameras whose pictures come when the test says so. */
+  function rig(withPictures = true) {
+    vi.useFakeTimers();
+    const clock = { currentTime: 100, paused: true };
+    const cams = ["a", "b"].map((recId) => {
+      const asked: number[] = [];
+      let done: (() => void) | null = null;
+      let at = 100;
+      const video: FollowerVideo = {
+        get currentTime() { return at; },
+        set currentTime(t: number) { at = t; asked.push(t); },
+        playbackRate: 1, paused: true, play: () => {}, pause: () => {},
+        ...(withPictures && { nextPicture: (f: () => void) => void (done = f) }),
+      };
+      return { recId, asked, video, picture: () => { const f = done; done = null; f?.(); } };
+    });
+    const c = new PlaybackController(clock, cams.map((k) => ({ recId: k.recId, sync: syncOf({ offset_s: 0, drift_ppm: 0 }), duration: 5000, video: k.video })), { now: () => Date.now() });
+    const move = (t: number) => { clock.currentTime = t; c.scrub(t); };
+    return { c, a: cams[0], b: cams[1], move };
+  }
+
+  it("asks for the next picture once the last one is on screen, for where the drag is by then", () => {
+    const { a, b, move } = rig();
+    move(200);
+    move(210);
+    move(220);
+    expect(a.asked).toEqual([200]);
+    a.picture();
+    expect(a.asked).toEqual([200, 220]);
+    expect(b.asked).toEqual([200]); // each at its own pace
+    a.picture();
+    expect(a.asked).toEqual([200, 220]); // the drag is held still: nothing more to ask
+  });
+
+  it("a picture that never comes holds the drag up for a moment only", () => {
+    const { a, move } = rig();
+    move(200);
+    move(220);
+    vi.advanceTimersByTime(300);
+    expect(a.asked).toEqual([200, 220]);
+  });
+
+  it("Program mode: a camera that isn't on air moves along less often", () => {
+    const { c, a, b, move } = rig();
+    c.setFocus(new Set(["a"]));
+    for (let i = 0; i < 5; i++) {
+      move(200 + i);
+      a.picture();
+      b.picture();
+    }
+    expect(a.asked).toEqual([200, 201, 202, 203, 204]);
+    expect(b.asked).toEqual([200]);
+    vi.advanceTimersByTime(210);
+    expect(b.asked).toEqual([200, 204]);
+  });
+
+  it("letting go lands every camera on the exact frame, and the drag asks for nothing after it", () => {
+    const { c, a, b, move } = rig();
+    move(200);
+    move(220);
+    c.seek(230);
+    a.picture();
+    vi.advanceTimersByTime(1000);
+    expect(a.asked).toEqual([200, 230]);
+    expect(b.asked).toEqual([200, 230]);
+  });
+
+  it("where the browser can't say a picture is shown, a landed seek counts", () => {
+    const { c, a, move } = rig(false);
+    move(200);
+    move(220);
+    c.onSeeked("a");
+    expect(a.asked).toEqual([200, 220]);
   });
 });
