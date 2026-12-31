@@ -19,6 +19,8 @@ from pydantic_core import PydanticSerializationError
 from boothsync.defaults import LOOK_KEYS, load_defaults
 from boothsync.paths import app_dir
 
+from boothsync.media.sphere import all_files
+
 from .models import EditSettings, Project, ProjectSummary, SyncSummary
 from .sync_state import current_result
 
@@ -414,7 +416,7 @@ class ProjectStore:
         for cam in [*p.room_sounds, *p.cameras]:
             for rec in cam.recordings:
                 heard = [f for t in rec.tracks if t.on for f in t.files]  # room sound: every track that is on
-                rec.missing = [f for f in dict.fromkeys(heard or rec.files) if not Path(f).exists()]
+                rec.missing = [f for f in dict.fromkeys(heard or all_files(rec)) if not Path(f).exists()]
                 rec.offline = bool(rec.missing)
                 rec.drive_away = rec.offline and drive_away(rec.missing[0])
                 if rec.proxy_path and not Path(rec.proxy_path).exists():

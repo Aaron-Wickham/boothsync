@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from boothsync.media.ffmpeg import one_shot
-from boothsync.project.models import MediaInfo, Recording, View
+from boothsync.project.models import Lenses, MediaInfo, Recording, View
 
 PREVIEW_WIDTH = 3840  # of the whole sphere: a 90 degree view has about 1,200 of them
 FOV_MIN, FOV_MAX = 30.0, 130.0  # past it a flat picture is mostly stretched corners
@@ -77,6 +77,17 @@ def where(view: View, w: int, h: int, lon: float, lat: float) -> tuple[float, fl
     px, py = (px * math.cos(r) - py * math.sin(r)) / pz, (py * math.cos(r) + px * math.sin(r)) / pz
     half, long = math.tan(math.radians(view.fov) / 2), max(w, h)
     return (px * long / (half * w) + 1) / 2, (1 - py * long / (half * h)) / 2
+
+
+def files_of(path: str, lenses: Lenses | None) -> list[Path]:
+    """The file, and the one with its other lens's picture when the camera wrote two."""
+    return [Path(path), *([Path(path).with_name(lenses.other)] if lenses is not None and lenses.other else [])]
+
+
+def all_files(rec: Recording) -> list[str]:
+    """Every file of the recording, the second lens's too: `files` has the ones that are read by name."""
+    second = {m.path: m.lenses for m in rec.media if m.lenses is not None}
+    return [str(p) for f in rec.files for p in files_of(f, second.get(f))]
 
 
 def shaped(m: MediaInfo, frame: tuple[int, int]) -> MediaInfo:
@@ -166,6 +177,6 @@ def as_sphere(m: MediaInfo) -> MediaInfo:
 
 def as_flat(m: MediaInfo) -> MediaInfo:
     """The same file, taken as an ordinary camera's."""
-    if m.sphere is None:
+    if m.sphere is None or m.lenses is not None:  # two lenses' pictures are no ordinary one
         return m
     return m.model_copy(update={"sphere": None, "width": m.sphere[0], "height": m.sphere[1], "aspect_label": "2:1"})

@@ -193,7 +193,10 @@ def look_at(project: Project, cam: Camera, times: list[float], spans: dict[str, 
         if rec is None:
             return None
         at = to_recording(project.sync[rec.id], t)
-        path, at, preview = picture_at(rec, at) or (Path(rec.proxy_path or rec.files[0]), at, bool(rec.proxy_path))
+        there = picture_at(rec, at)
+        if there is None and rec.media and rec.media[0].lenses is not None:  # nothing to look at until its preview is made
+            return t, None
+        path, at, preview = there or (Path(rec.proxy_path or rec.files[0]), at, bool(rec.proxy_path))
         view = view_of(rec)
         f = frames(path, at) if view is None else frames(path, at, view=view)
         return t, None if f is None else as_normal(rec, f, preview)

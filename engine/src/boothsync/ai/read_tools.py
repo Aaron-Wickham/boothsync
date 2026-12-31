@@ -318,7 +318,7 @@ def _close(rec, t: float, width: int, area: dict | None):
     into, source = t, None
     for path, m in zip(rec.files, rec.media):
         if into < m.duration_s:
-            source = (Path(path), into, False, m.width) if Path(path).is_file() else None
+            source = (Path(path), into, False, m.width) if m.lenses is None and Path(path).is_file() else None  # a 360 camera's own file has no picture of the room
             break
         into -= m.duration_s
     if source is None:

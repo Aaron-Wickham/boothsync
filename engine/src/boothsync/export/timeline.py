@@ -9,7 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from boothsync.project.grading import Grade
-from boothsync.project.models import ColourLook, Fps, View, standard_fps
+from boothsync.project.models import ColourLook, Fps, Lenses, View, standard_fps
 
 
 class Rate(BaseModel):
@@ -40,6 +40,7 @@ class Media(BaseModel):
     stored_size: tuple[int, int] | None = Field(default=None, exclude_if=lambda v: v is None)  # squeezed pixels: MediaInfo's
     interlaced: Literal["top", "bottom"] | None = Field(default=None, exclude_if=lambda v: v is None)
     sphere: bool = Field(default=False, exclude_if=lambda v: not v)  # 360: an item shows its `view` of it, width x height
+    lenses: Lenses | None = Field(default=None, exclude_if=lambda v: v is None)  # ... which the file has as its two lenses filmed it
     # the time of its recording its first frame is from (a later file of a long one, a held frame): where the DJ is then
     starts: float = Field(default=0.0, exclude_if=lambda v: v == 0.0)
 

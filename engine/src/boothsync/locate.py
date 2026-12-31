@@ -20,7 +20,8 @@ from boothsync.analysis import beats, stems
 from boothsync.analysis.store import analysis_path
 from boothsync.media import waveform
 from boothsync.media.ffmpeg import FFmpegError
-from boothsync.media.gopro import parse_gopro_name
+from boothsync.media.gopro import main_file, parse_gopro_name
+from boothsync.media.sphere import files_of
 from boothsync.media.probe import probe_file
 from boothsync.project.models import AnalysisOverrides, MediaInfo, Project, Recording
 from boothsync.project.store import _atomic_write
@@ -32,7 +33,7 @@ MAX_LOOKED = 200_000  # files walked past in the chosen folders
 MAX_READ = 400  # files opened to compare their facts, the ones of the same name first
 SOUND_FRAME_S = 0.04  # "within a frame" for a file with no picture
 
-Why = Literal["not_there", "different", "two_fit", "in_use"]
+Why = Literal["not_there", "different", "two_fit", "in_use", "beside"]
 
 
 @dataclass
@@ -42,6 +43,12 @@ class Wanted:
     path: str
     info: MediaInfo
     recs: list[str | None] = field(default_factory=list)
+
+    @property
+    def gone(self) -> str:
+        """The name of the file that isn't there: of a 360 camera's two, it can be the second lens's."""
+        files = files_of(self.path, self.info.lenses)
+        return next((f.name for f in files if not f.exists()), files[0].name)
 
     @property
     def name(self) -> str:
@@ -89,7 +96,7 @@ def wanted(project: Project, rec_id: str | None = None) -> list[Wanted]:
         for rec in row.recordings:
             if rec_id in (None, rec.id) and rec.offline and rec.angle_of is None:
                 for path, info in _files_of(rec):
-                    if not Path(path).exists():
+                    if not all(f.exists() for f in files_of(path, info.lenses)):
                         want(path, info, rec.id)
     if project.master_audio is not None and project.master_offline and rec_id in (None, MUSIC):
         want(project.master_audio.path, project.master_audio, None)
@@ -186,10 +193,10 @@ def search(project: Project, want: list[Wanted], paths: list[Path]) -> Answer:
     """Where the `want`ed files are among `paths`: files as given, folders looked through. First the file of the same
     name, else the only one whose facts fit. Two that could be it, or one the project has already, are left alone."""
     kinds = {Path(w.path).suffix.lower() for w in want}
-    given = [p for p in paths if not p.is_dir()]
+    given = [main_file(p) or p for p in paths if not p.is_dir()]  # a 360 camera's second file is read with its first one
     used = _in_use(project)
     here: dict[str, Path] = {}
-    for p in [*given, *(f for d in paths if d.is_dir() for f in _look_in(d, kinds))]:
+    for p in [*given, *(main_file(f) or f for d in paths if d.is_dir() for f in _look_in(d, kinds))]:
         here.setdefault(_real(p), p)
     free = [p for real, p in here.items() if real not in used]
     named: dict[str, list[Path]] = {}
@@ -232,6 +239,8 @@ def search(project: Project, want: list[Wanted], paths: list[Path]) -> Answer:
 
 def _why_not(w: Wanted, want: list[Wanted], paths: list[Path], given: list[Path], named: dict[str, list[Path]], facts: _Facts,
              used: dict[str, tuple[str | None, MediaInfo]], here: dict[str, Path]) -> Left:
+    if w.info.lenses is not None and w.info.lenses.other and Path(w.path).exists():  # the first lens's file is where it was
+        return Left("beside" if any(_name(p) == _name(w.gone) for p in here.values()) else "not_there")
     only = len(given) == 1 and len(paths) == 1  # one file, picked by hand: it is what the answer is about
     for real, p in here.items():
         if real in used and (only or (_name(p) == w.name and same_recording(used[real][1], w.info))):
@@ -241,6 +250,18 @@ def _why_not(w: Wanted, want: list[Wanted], paths: list[Path], given: list[Path]
     return Left("not_there") if length is None else Left("different", length_s=length)
 
 
+def with_seconds(p: Project, found: dict[str, tuple[str, MediaInfo]]) -> dict[str, tuple[str, MediaInfo]]:
+    """`found` with the second file of each 360 recording of two, told before the project is pointed at them (`move`)."""
+    out = dict(found)
+    for row in sound_rows(p):
+        for rec in row.recordings:
+            for path, m in _files_of(rec):
+                if path in found:
+                    now, info = found[path]
+                    out.update({str(a): (str(b), info) for a, b in zip(files_of(path, m.lenses)[1:], files_of(now, info.lenses)[1:])})
+    return out
+
+
 def move(p: Project, found: dict[str, tuple[str, MediaInfo]]) -> None:
     """Point the project at where its files are now, in place. Nothing else of a recording changes. The music keeps its
     analysis and every camera its place on it when it is as long as it was to the sample; else they are made again."""
@@ -248,14 +269,24 @@ def move(p: Project, found: dict[str, tuple[str, MediaInfo]]) -> None:
         return found[path][0] if path in found else path
 
     def media(items: list[MediaInfo]) -> list[MediaInfo]:
-        return [m.model_copy(update={"path": now(m.path)}) for m in items]
+        out = []
+        for m in items:
+            new = found[m.path][1].lenses if m.path in found else None
+            if new is not None and m.lenses is not None:  # which file has its second picture; how it is read stays, and with it the preview
+                m = m.model_copy(update={"lenses": m.lenses.model_copy(update={"other": new.other, "order": new.order, "kind": new.kind})})
+            out.append(m.model_copy(update={"path": now(m.path)}))
+        return out
+
+    def seconds(rec: Recording) -> set[str]:
+        return {str(f) for m in rec.media if m.path in found for f in files_of(m.path, m.lenses)}
 
     for row in sound_rows(p):
         for rec in row.recordings:
+            here = seconds(rec)
             rec.files, rec.media = [now(f) for f in rec.files], media(rec.media)
             for t in rec.tracks:
                 t.files, t.media = [now(f) for f in t.files], media(t.media)
-            rec.missing = [f for f in rec.missing if f not in found]
+            rec.missing = [f for f in rec.missing if f not in found and f not in here]
             rec.offline = bool(rec.missing)
             rec.drive_away = rec.drive_away and rec.offline
     was = p.master_audio

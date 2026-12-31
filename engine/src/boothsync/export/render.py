@@ -58,7 +58,7 @@ from boothsync.media.as_filmed import SAY_709, as_whole, read_as
 from boothsync.media.cut_off import has_picture_at, sound_stops
 from boothsync.media.expr import num, piecewise
 from boothsync.media.ffmpeg import AS_JPEG, TEXT, FFmpegError, chip_args, lut_filter, one_shot, run_ffprobe
-from boothsync.media.sphere import view_filter
+from boothsync.media.sphere import view_filter, files_of
 from boothsync.media.working import white_of
 from boothsync.paths import app_dir
 from boothsync.aim import item_way
@@ -208,12 +208,17 @@ def item_input(item: ClipItem, media: Media, seq: ExportSequence, frames: int, o
     return [*chip_args(media.path), "-ss", f"{start:.6f}", "-t", f"{frames / fps + 1.0:.6f}", "-i", media.path]
 
 
-def turning_input(feeds: Feeds, item: ClipItem, media: Media, seq: ExportSequence, frames: int, size: tuple[int, int] | None = None) -> tuple[list[str], str]:
-    """The same for a 360 item whose view turns, as `size` (the media's) pictures of it: (the arguments, what to say of them first)."""
+def turning_input(feeds: Feeds, item: ClipItem, media: Media, seq: ExportSequence, frames: int, size: tuple[int, int] | None = None, off: int = 0) -> tuple[list[str], str]:
+    """The same for a 360 item whose view turns, or whose file has two pictures to put together, as `size` (the media's) pictures of it: (the arguments, what to say of them first)."""
     rate = rate_str(seq)
     filters = [*as_whole(media), f"fps={rate}:start_time=0", f"tpad=stop_mode=clone:stop={frames}", f"trim=end_frame={frames}", "setpts=PTS-STARTPTS"]
-    return feeds.add(media.path, item_input(item, media, seq, frames)[:-2], filters, size or (media.width or 1920, media.height or 1080), rate, frames,
-                     lambda n: view_at(item, item.src_in + n))
+    return feeds.add(media.path, item_input(item, media, seq, frames, off)[:-2], filters, size or (media.width or 1920, media.height or 1080), rate, frames,
+                     lambda n: view_at(item, item.src_in + off + n), media.lenses)
+
+
+def needs_feed(item: ClipItem, media: Media) -> bool:
+    """Whether ffmpeg can't make the item's picture from its file by itself."""
+    return media.sphere and bool(item.turns or media.lenses)
 
 
 @contextlib.contextmanager
@@ -488,7 +493,7 @@ def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: di
         else:
             m = media[p.item.media_id]
             turned = None
-            if feeds is not None and m.sphere and p.item.turns:
+            if feeds is not None and needs_feed(p.item, m):
                 more, turned = turning_input(feeds, p.item, m, seq, n)
                 inputs += more
             else:
@@ -538,7 +543,7 @@ def _all_there(seq: ExportSequence, parts: list[_Piece]) -> None:
     silence to the mix."""
     used = {p.item.media_id for p in parts if p.item is not None}
     used |= {i.media_id for track in seq.audio for i in track if i.enabled}
-    gone = [Path(m.path).name for m in seq.media if m.id in used and not Path(m.path).is_file()]
+    gone = [f.name for m in seq.media if m.id in used for f in files_of(m.path, m.lenses) if not f.is_file()]
     if len(gone) == 1:
         raise JobError("said", f"Can't find {gone[0]}. Connect its drive, then save again.")
     if gone:
@@ -561,8 +566,8 @@ def cut_short(seq: ExportSequence, parts: list[_Piece]) -> list[str]:
             continue
         # the file's own last moment is let go: a cut may ask for a frame or two more than it has
         t = min(until[m.id], m.duration / fps) - NEAR_END_S
-        if t > 0 and not has_picture_at(Path(m.path), t):
-            out.append(f"{Path(m.path).name} stops partway, so the picture stands still or is black from there. "
+        if t > 0 and (short := next((f for f in files_of(m.path, m.lenses) if not has_picture_at(f, t)), None)):
+            out.append(f"{short.name} stops partway, so the picture stands still or is black from there. "
                        "Copy it from the card again, then save again.")
     return out
 
@@ -1000,7 +1005,7 @@ def item_at(seq: ExportSequence, frame: int) -> ClipItem | None:
 
 
 def frame_command(seq: ExportSequence, frame: int, looks: Looks, folder: Path, out: Path,
-                  width: int | None = None, spec: Spec | None = None) -> list[str] | None:
+                  width: int | None = None, spec: Spec | None = None, feeds: Feeds | None = None) -> list[str] | None:
     """ffmpeg arguments writing sequence frame `frame` as an image to `out` (drawn `width` px wide:
     composed at that size, not drawn full size and shrunk), as the export `spec` has it; None where V1 is empty."""
     item = item_at(seq, frame)
@@ -1013,12 +1018,14 @@ def frame_command(seq: ExportSequence, frame: int, looks: Looks, folder: Path, o
     small = width / full.w if width and width < full.w else 1.0
     size = (2 * round(full.w * small / 2), 2 * round(full.h * small / 2))
     mark = scaled(full.mark, small) if full.mark is not None else None
-    graph = item_graph(item, m, seq, looks(item), 1, folder, "[0:v]", "[out]" if mark is None else "[bare]", off, scale_for(seq, full) * small, frame=box_for(seq, full, size), within=size)
+    args, turned = item_input(item, m, seq, 1, 0 if is_still(m) else off), None
+    if m.lenses is not None and feeds is not None:
+        args, turned = turning_input(feeds, item, m, seq, 1, off=off)
+    graph = item_graph(item, m, seq, looks(item), 1, folder, "[0:v]", "[out]" if mark is None else "[bare]", off, scale_for(seq, full) * small, frame=box_for(seq, full, size), within=size, turned=turned)
     if mark is not None:
         graph += ";" + mark_graph(mark, "[1:v]", "[bare]", "[out]", "yuv420p", rate_str(seq), 1, [])
     if out.suffix == ".jpg":
         graph = f"{graph[:-len('[out]')]},{AS_JPEG}[out]"
-    args = item_input(item, m, seq, 1, 0 if is_still(m) else off)
     if mark is not None:
         args += ["-i", mark.path]
     return [*args, "-filter_complex", graph, "-map", "[out]", "-frames:v", "1", "-q:v", "2", str(out)]

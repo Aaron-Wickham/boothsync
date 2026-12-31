@@ -35,3 +35,16 @@ def go(m, n):
 ts = [threading.Thread(target=go, args=a) for a in (("scipy.signal", "butter"), ("scipy.ndimage", "gaussian_filter"))]
 [t.start() for t in ts]; [t.join() for t in ts]; print(bad)"""
     assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.strip() == "[]"
+
+
+def test_a_call_waits_for_a_torch_that_another_thread_is_loading(tmp_path):
+    """A 360 view being cut loads torch while a camera is synced: scipy found half of it and the sync failed."""
+    (tmp_path / "torch.py").write_text("import time\ntime.sleep(1.5)\nclass Tensor: pass\n")
+    code = ("import sys, threading, time; sys.path.insert(0, sys.argv[1])\n"
+            "import numpy as np\n"
+            "from boothsync.late import late\n"
+            "late('scipy.signal', 'resample_poly')._real\n"
+            "threading.Thread(target=lambda: __import__('torch')).start(); time.sleep(0.3)\n"
+            "print(len(late('scipy.signal', 'resample_poly')(np.zeros(100, np.float32), 1, 2)))")
+    done = subprocess.run([sys.executable, "-c", code, str(tmp_path)], capture_output=True, text=True, timeout=120)
+    assert done.stdout.strip() == "50", done.stderr[-2000:]

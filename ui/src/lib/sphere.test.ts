@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cam, media, project, rec } from "../test/fixtures";
-import { AHEAD, anglesOf, cameraName, canBe360, dragged, is360, lookAt, nudged, outline, placeOn, realCameras, stillKey, viewKey, widthOf, withWidth, zoomed } from "./sphere";
+import { AHEAD, anglesOf, cameraName, canBe360, dragged, is360, lookAt, nudged, outline, placeOn, realCameras, stillKey, viewKey, widthOf, seenFrom360, withWidth, zoomed } from "./sphere";
+import { playsOriginal } from "./originalPlayer";
 
 // worked out by the engine (media/sphere.py look_at, a 1920 × 1080 frame): both must look the same way
 const ENGINE: [[number, number, number, number], number, number, [number, number]][] = [
@@ -67,6 +68,10 @@ describe("which cameras are angles", () => {
     expect([is360(lead), is360(flat)]).toEqual([true, false]);
     const wide = cam("Wide", [rec("w", { media: [{ ...media("/x/w.mp4"), width: 5760, height: 2880 }] })]);
     expect([canBe360(wide), canBe360(flat), canBe360(cam("New", []))]).toEqual([true, false, false]);
+    // a 360 camera's own file is never anything else, and has nothing to show before its preview
+    const lens = { xi: null, fx: 0.7, fy: 0.7, cx: 0.5, cy: 0.5, k: [0, 0, 0, 0, 0], p: [0, 0], turn: [1, 0, 0, 0, 1, 0, 0, 0, 1] };
+    const own = rec("i", { proxy_path: null, media: [{ ...media("/x/i.insv"), sphere: [7680, 3840], lenses: { kind: "tracks", order: [1, 0], side: 3840, pair: [lens, lens] } }] });
+    expect([canBe360(cam("Insta360", [own])), seenFrom360(own), playsOriginal(own)]).toEqual([false, false, false]);
   });
 
   it("a still's address changes with where the angle looks, and not for a flat camera", () => {

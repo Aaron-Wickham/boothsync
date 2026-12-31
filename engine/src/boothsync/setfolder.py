@@ -40,7 +40,8 @@ from scipy.signal import butter, oaconvolve, sosfiltfilt
 
 from boothsync.media.ffmpeg import FFmpegError, one_shot
 from boothsync.media.camera_notes import camera_notes
-from boothsync.media.gopro import _VIDEO_EXTS, elsewhere, left_out, natural_key, parse_gopro_name
+from boothsync.media import insv
+from boothsync.media.gopro import _VIDEO_EXTS, elsewhere, left_out, main_file, natural_key, parse_gopro_name
 from boothsync.media.probe import CantUse, probe_file
 from boothsync.media.view import STEADY_MIN_S, Views, same_place, views
 from boothsync.project.models import MediaInfo
@@ -110,6 +111,8 @@ def _walk(root: Path) -> tuple[list[Path], list[Path], int, list[dict], list[str
                         frames.add(here)
                 continue
             with_media.update([here, *here.parents])
+            if main_file(here / name) != here / name:  # read with another one, or a small copy of it
+                continue
             kind = video if ext in _VIDEO_EXTS else audio
             if len(kind) >= MAX_FILES:
                 over += 1
@@ -125,7 +128,7 @@ def _walk(root: Path) -> tuple[list[Path], list[Path], int, list[dict], list[str
 
 def _pick(files: list[Path]) -> tuple[list[Path], list[Path], int, list[dict], list[str]]:
     """_walk's answer for files dropped by themselves: those, and nothing else in their folder."""
-    seen = sorted({f for f in files if f.is_file()}, key=lambda f: natural_key(f.name))
+    seen = sorted({main for f in files if f.is_file() and (main := main_file(f))}, key=lambda f: natural_key(f.name))
     video = [f for f in seen if f.suffix.lower() in _VIDEO_EXTS]
     audio = [f for f in seen if f.suffix.lower() in _AUDIO_EXT]
     over = max(0, len(video) - MAX_FILES) + max(0, len(audio) - MAX_FILES)
@@ -266,7 +269,8 @@ def split_cameras(files: list[Path], infos: dict[Path, MediaInfo], own_folder: b
     of their first file."""
     takes: dict[tuple, _Take] = {}
     for f in files:
-        info, serial = infos[f], camera_notes(f).serial
+        info = infos[f]
+        serial = insv.serial_of(f) if info.lenses else camera_notes(f).serial
         name = parse_gopro_name(_camera_stem(f) + f.suffix)
         start = info.creation_time.timestamp() if info.creation_time else None
         second = f.stem[len(_camera_stem(f)):]  # " 2" of a second camera's chapters

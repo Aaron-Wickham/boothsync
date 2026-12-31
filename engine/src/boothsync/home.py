@@ -135,6 +135,8 @@ def _picture(rec: Recording, project_dir: Path, t: float) -> Picture | None:
         if proxy.is_relative_to((project_dir / "proxies").resolve()) and proxy.is_file():
             return Picture(rec.id, proxy, round(t, 2), preview_lut(rec), view=view_of(rec))
         return None
+    if rec.media and rec.media[0].lenses is not None:
+        return None
     at = 0.0
     for path, m in zip(rec.files, rec.media):
         if t < at + m.duration_s and Path(path).is_file():

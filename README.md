@@ -39,7 +39,7 @@ A project walks through eight steps, each a tab in the app:
 
 | Step | What happens |
 |---|---|
-| **Import** | Pick the set folder: the mixer recording (**Music**) and each camera's files. Split camera chapters are chained, media is read (size, frame rate, color profile) and light proxies are made for playback; most footage plays from its own files until they are ready. A separate recorder in the room (WAV, FLAC, AIFF, MP3 or M4A, 32-bit float and multi-channel too) goes in as **Room sound**; split parts are joined. |
+| **Import** | Pick the set folder: the mixer recording (**Music**) and each camera's files. Split camera chapters are chained, media is read (size, frame rate, color profile) and light proxies are made for playback; most footage plays from its own files until they are ready. A separate recorder in the room (WAV, FLAC, AIFF, MP3 or M4A, 32-bit float and multi-channel too) goes in as **Room sound**; split parts are joined. A 360 camera (an Insta360's `.insv` files or a 360 MP4) gives up to eight angles that cut like cameras; this is new and not checked on real footage yet. |
 | **Sync** | Every recording is lined up with the master audio, drift included, and checked against the camera clocks. Each one reads "In time" or asks for a look. |
 | **Drops** | The music is analyzed (beats, bars, songs, stems) and the drops are found. You hear each one and answer yes or no; suggestions for drops it may have missed come after. |
 | **Cuts** | The edit is generated: cuts on beats and kicks, never on a beat it isn't sure of. Pick a Look, or set the energy, shot plan and camera mix yourself. Lock, move, split or re-pick any cut by hand. Where a camera runs out of picture another takes over; where none has picture a frame holds, never black. |

@@ -1,17 +1,20 @@
 from __future__ import annotations
 
+import logging
 import math
 import re
 from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
 
-from boothsync.media import sphere
+from boothsync.media import insv, seam, sphere
 from boothsync.media.camera_notes import camera_notes
 from boothsync.media.color import colour_facts, dolby_vision
 from boothsync.media.ffmpeg import FFmpegError, run_ffprobe
 from boothsync.media.gopro import parse_gopro_name
 from boothsync.project.models import Fps, MediaInfo
+
+log = logging.getLogger(__name__)
 
 _ASPECTS = {"16:9": 16 / 9, "4:3": 4 / 3, "8:7": 8 / 7, "9:16": 9 / 16, "1:1": 1.0}
 
@@ -233,8 +236,41 @@ def probe_file(path: Path) -> MediaInfo:
         stored_size=stored,
         interlaced=halves,
     )
+    if video is not None and path.suffix.lower() == ".insv":
+        both = [s for s in streams if s.get("codec_type") == "video" and (s.get("disposition") or {}).get("attached_pic") != 1]
+        return _two_lenses(info, [(int(s["width"]), int(s["height"])) for s in both], [float(s["duration"]) for s in both if s.get("duration")])
     round_it = video is not None and shape == 1 and sphere.looks_like_sphere(path, video, width, height, duration)
     return sphere.as_sphere(info) if round_it else info
+
+
+def _two_lenses(info: MediaInfo, sizes: list[tuple[int, int]], lengths: list[float]) -> MediaInfo:
+    """Insta360's own file, as the 360 picture its two lenses make: as long as both have one."""
+    path = Path(info.path)
+    half = insv.other_half(path)
+    try:
+        lenses, name = insv.lenses_of(path, sizes)
+    except insv.NotReadable as exc:
+        log.info("%s: its lenses can't be read: %s", path, exc)
+        if half is not None and len(sizes) == 1 and sizes[0][0] == sizes[0][1] and not half[1].is_file():
+            raise CantUse(f"is one lens of two. Put {half[1].name} in the same folder, then add it again") from exc
+        raise CantUse("is 360 footage BoothSync can't put together. Export it as MP4 from Insta360's app, then add that") from exc
+    if lenses.other is not None:  # the other lens's picture has to be there, and as long
+        other = path.with_name(lenses.other)
+        try:
+            there = run_ffprobe(other)
+            v = next(s for s in there["streams"] if s.get("codec_type") == "video")
+            lengths = [*lengths, float(v.get("duration") or there["format"]["duration"])]
+            ok = (int(v["width"]), int(v["height"])) == sizes[0] and abs(float(there["format"]["duration"]) - info.duration_s) <= 2.0
+        except (FFmpegError, OSError, KeyError, ValueError, StopIteration):
+            ok = False
+        if not ok:
+            raise CantUse(f"needs {other.name}, and that one can't be read or isn't as long. Copy both from the card again")
+    short = min(lengths, default=info.duration_s)
+    if short < info.duration_s - 0.2:
+        info = info.model_copy(update={"duration_s": short})
+    lenses = seam.fitted(str(path), lenses, info.duration_s)
+    return sphere.as_sphere(info.model_copy(update={"width": 2 * lenses.side, "height": lenses.side, "lenses": lenses, "camera_model": name or info.camera_model,
+                                                    "pixel_aspect": None, "stored_size": None}))
 
 
 _CHANNELS: dict[tuple[str, int], int] = {}
