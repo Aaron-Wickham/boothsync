@@ -58,6 +58,17 @@ export function lookAt(view: SphereView, aspect: number, x: number, y: number): 
   return [turned(Math.atan2(px, pz) / R + view.yaw), Math.asin(py / Math.hypot(px, py, pz)) / R];
 }
 
+/** Where that direction is in the view, 0 to 1 inside the frame: `lookAt` the other way. null for one behind it. */
+export function placeOn(view: SphereView, aspect: number, lon: number, lat: number): [number, number] | null {
+  const [tx, ty] = reach(view, aspect);
+  const [cr, sr, cp, sp] = [Math.cos(view.roll * R), Math.sin(view.roll * R), Math.cos(view.pitch * R), Math.sin(view.pitch * R)];
+  const [a, b] = [(lon - view.yaw) * R, lat * R];
+  const [px, qy, qz] = [Math.cos(b) * Math.sin(a), Math.sin(b), Math.cos(b) * Math.cos(a)];
+  const [py, pz] = [qy * cp - qz * sp, qz * cp + qy * sp];
+  if (pz <= 1e-6) return null;
+  return [((px * cr - py * sr) / pz / tx + 1) / 2, (1 - (py * cr + px * sr) / pz / ty) / 2];
+}
+
 /** The picture dragged by a part of its own width and height: what was under the pointer stays about under it. */
 export function dragged(view: SphereView, aspect: number, dx: number, dy: number): SphereView {
   const [tx, ty] = reach(view, aspect);

@@ -10,7 +10,7 @@ import { compile, DetailPasses, viewOf, WHOLE, type DetailAmounts, type View } f
 import { runOf } from "./editSelection";
 import { recordingTime } from "./originalPlayer";
 import type { PlayheadStore } from "./playhead";
-import { reach } from "./sphere";
+import { lookAt, placeOn, reach, sameView } from "./sphere";
 
 /** From `start` to `end` of the music, a recording has other tables. */
 export interface ColourSpan extends ColourTables {
@@ -169,20 +169,38 @@ export function parseCube(buf: ArrayBuffer): Cube {
 
 // ---- 360 footage: its <video> holds the whole sphere, and what shows is the view its angle has of it (lib/sphere) ----
 
+/** a place of the DJ's, as it is on the picture that is drawn */
+type Dj = (at: [number, number]) => [number, number];
 /** a view, or the one at a time of the recording */
-export type Looks = SphereView | ((t: number) => SphereView);
+export type Looks = SphereView | LooksAt;
+export interface LooksAt {
+  (t: number): SphereView;
+  /** what is on now (a cut with an aim of its own): the picture is drawn again when that changes */
+  cut?: () => unknown;
+}
 const looks = new WeakMap<HTMLVideoElement, Looks>();
 const drawsOf = new WeakMap<HTMLVideoElement, () => void>();
-/** Which way `video` looks; null for a flat picture. Drawn again at once. */
-export function showView(video: HTMLVideoElement, look: Looks | null): void {
+/** the angle's own view: the DJ's way is places in that one */
+const stills = new WeakMap<HTMLVideoElement, SphereView>();
+/** Which way `video` looks; null for a flat picture. `still`: its angle's own view. Drawn again at once. */
+export function showView(video: HTMLVideoElement, look: Looks | null, still: SphereView | null = typeof look === "function" ? null : look): void {
   if (look) looks.set(video, look);
   else looks.delete(video);
+  if (still) stills.set(video, still);
+  else stills.delete(video);
   drawsOf.get(video)?.();
 }
 const lookOf = (video: HTMLVideoElement, t: number): SphereView | null => {
   const look = looks.get(video);
   return typeof look === "function" ? look(t) : (look ?? null);
 };
+/** The DJ's place in the angle's own view, as the place in what `video` shows of them at `t` (engine: aim.item_way). */
+export function djIn(video: HTMLVideoElement, at: [number, number], t: number): [number, number] {
+  const [look, still] = [lookOf(video, t), stills.get(video)];
+  if (!look || !still || sameView(look, still)) return at;
+  return placeOn(look, 16 / 9, ...lookAt(still, 16 / 9, ...at)) ?? [-1, -1];
+}
+export const redrawView = (video: HTMLVideoElement): void => drawsOf.get(video)?.();
 /** The size of the picture `video` shows: a flat 16:9 one for 360 footage, half as wide as the sphere. */
 export function pictureSize(video: HTMLVideoElement): { w: number; h: number } {
   const w = video.videoWidth;
@@ -361,7 +379,7 @@ class Painter {
     for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) if (target === gl.TEXTURE_3D || p !== gl.TEXTURE_WRAP_R) gl.texParameteri(target, p, gl.CLAMP_TO_EDGE);
   }
 
-  private use(cube: Cube, w: number, h: number, time: number) {
+  private use(cube: Cube, w: number, h: number, time: number, dj: Dj) {
     const { gl } = this;
     gl.activeTexture(gl.TEXTURE1);
     const areas = cube.areas ?? [];
@@ -381,7 +399,7 @@ class Painter {
     gl.uniform1f(this.size, cube.size);
     gl.uniform1i(this.areas.n, Math.min(DRAWN_MOST, areas.length));
     if (areas.length) {
-      gl.uniform4fv(this.areas.where, whereOf(areas.slice(0, DRAWN_MOST), cube.way && wayAt(cube.way, time)));
+      gl.uniform4fv(this.areas.where, whereOf(areas.slice(0, DRAWN_MOST), cube.way && dj(wayAt(cube.way, time))));
       gl.uniform4fv(this.areas.how, howOf(areas.slice(0, DRAWN_MOST)));
       gl.uniform1f(this.areas.aspect, w / h);
     }
@@ -410,7 +428,7 @@ class Painter {
   }
 
   /** The picture through one table, and its Detail; `part`: only that share from the left. */
-  private one(cube: Cube, w: number, h: number, y: number, view: View, warn: boolean, t: number, part = 1, toward: Toward | null = null) {
+  private one(cube: Cube, w: number, h: number, y: number, view: View, warn: boolean, t: number, dj: Dj, part = 1, toward: Toward | null = null) {
     const { gl } = this;
     const passes = cube.detail ? this.detail() : false;
     if (passes) passes.into(w, h);
@@ -419,7 +437,7 @@ class Painter {
       gl.viewport(0, y, w, h);
     }
     gl.useProgram(this.program);
-    this.use(cube, w, h, t);
+    this.use(cube, w, h, t, dj);
     gl.uniform1i(this.warn, warn && !passes ? 1 : 0);
     if (!passes && part < 1) {
       gl.enable(gl.SCISSOR_TEST);
@@ -428,7 +446,7 @@ class Painter {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (toward && toward.by > 0) {
       // on top, as much of it as there is by now
-      this.use(toward.cube, w, h, t);
+      this.use(toward.cube, w, h, t, dj);
       gl.enable(gl.BLEND);
       gl.blendColor(0, 0, 0, Math.min(1, toward.by));
       gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
@@ -452,6 +470,7 @@ class Painter {
   private draw(image: TexImageSource, look: SphereView | null, cube: Cube, onto: CanvasRenderingContext2D, { left, warn, view, toward, t }: { left?: Cube | null; warn: boolean; view: View; toward?: Toward | null; t: number }) {
     const { gl } = this;
     const { width: w, height: h } = onto.canvas;
+    const dj: Dj = (at) => (image instanceof HTMLVideoElement ? djIn(image, at, t) : at);
     // only ever grown: another size each time would remake its memory for every picture in turn
     if (this.canvas.width < w) this.canvas.width = w;
     if (this.canvas.height < h) this.canvas.height = h;
@@ -468,8 +487,8 @@ class Painter {
       gl.uniform2f(this.ball.texel, 1 / w, 1 / h);
     }
     const y = this.canvas.height - h;
-    this.one(cube, w, h, y, view, warn, t, 1, toward);
-    if (left) this.one(left, w, h, y, view, warn, t, 0.5);
+    this.one(cube, w, h, y, view, warn, t, dj, 1, toward);
+    if (left) this.one(left, w, h, y, view, warn, t, dj, 0.5);
     onto.drawImage(this.canvas, 0, 0, w, h, 0, 0, w, h);
   }
 }
@@ -581,7 +600,7 @@ export function djNow(canvas: HTMLCanvasElement): [number, number] | null {
   const now = tables.get(canvas)?.();
   const way = now?.cube.way ?? now?.toward?.cube.way;
   const video = canvas.previousElementSibling;
-  return way && video instanceof HTMLVideoElement ? wayAt(way, recordingTime(video)) : null;
+  return way && video instanceof HTMLVideoElement ? djIn(video, wayAt(way, recordingTime(video)), recordingTime(video)) : null;
 }
 
 /** The canvas's picture as graded, without the stripes or the split: a copy no larger than `onto`. False when there is none. */

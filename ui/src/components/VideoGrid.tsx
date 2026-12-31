@@ -8,6 +8,7 @@ import { useSlowLoad } from "../lib/useSlowLoad";
 import { cropGuide, gridLayout, parseAspect, syncReadout, type CoverageBlock, type LaneInfo } from "../lib/timeline";
 import { LiveColourContext } from "../lib/liveColour";
 import { viewOf360 } from "../lib/sphere";
+import { AimContext } from "../lib/useFollows";
 import CamChip from "./CamChip";
 import { ColourCanvas } from "./ColourCanvas";
 import { OriginalVideo } from "./OriginalVideo";
@@ -83,6 +84,11 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
   const [ready, setReady] = useState<ReadonlySet<string>>(new Set());
   const [tries, setTries] = useState(0);
   const colours = useContext(LiveColourContext);
+  const aims = useContext(AimContext);
+  const viewOf = (recId: string) => {
+    const r = camera.recordings.find((x) => x.id === recId);
+    return r && aims ? aims.looks(camera, r) : viewOf360(r);
+  };
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const els = useRef(new Map<string, HTMLVideoElement>());
   // effects write straight to these (never through state); the wrapper is always there, so a mode switch never remounts a video
@@ -229,7 +235,7 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
                 setFailed((cur) => new Set(cur).add(b.recId));
               }}
             />
-            <ColourCanvas cube={colours[b.recId]?.preview ?? null} spans={colours[b.recId]?.spans} before={colours[b.recId]?.before?.preview} draft={colours[b.recId]?.before && `${b.recId}:preview`} camera={camera.id} hidden={b.recId !== activeRec || failed.has(b.recId)} view={viewOf360(camera.recordings.find((r) => r.id === b.recId))} />
+            <ColourCanvas cube={colours[b.recId]?.preview ?? null} spans={colours[b.recId]?.spans} before={colours[b.recId]?.before?.preview} draft={colours[b.recId]?.before && `${b.recId}:preview`} camera={camera.id} hidden={b.recId !== activeRec || failed.has(b.recId)} view={viewOf(b.recId)} still={viewOf360(camera.recordings.find((x) => x.id === b.recId))} />
             </Fragment>
           ))}
         {/* only the one under the playhead: these are big files, and a browser opens six at a time */}

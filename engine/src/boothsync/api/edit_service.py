@@ -24,18 +24,19 @@ from boothsync.api import clip_edit_ops as clip_ops
 from boothsync.api.clip_edit_ops import GROUP_FLAGS, Refused, SetFramingOp, SetSpanOp, fit_footage
 from boothsync.api.services import ApiError, Services
 from boothsync.edit import before, guard, motion_presets, store
+from boothsync.edit import people as people_mod
 from boothsync.edit.continuity import check_edit
 from boothsync.edit.clip_edit import clip_inputs_hash
 from boothsync.edit.effects import anchors_of, effects_hash, place_effects
 from boothsync.edit.picture import ensure_picture
-from boothsync.edit import people as people_mod
 from boothsync.edit.footage import PERSON_ROLES, CamTrack, covers, footage_tracks, most_overlap, recording_spans, recording_owner
 from boothsync.edit.generate import BeatGrid, alive_over, reroll_range, reroll_window, rescored, restat, same_cut
 from boothsync.edit.models import Edit, EditNote, Reroll, Shot
 from boothsync.edit.video import VideoAnalysis, load_video, video_path
 from boothsync.export.common import not_carried
 from boothsync.project.grading import Grade
-from boothsync.project.models import Clip, ColourLook, EditSettings, EffectSetting, EffectSettings, Project, camera_zoom, framing_for
+from boothsync.project.models import Clip, ColourLook, EditSettings, EffectSetting, EffectSettings, Project, camera_zoom, framing_for, Aim
+from boothsync.angles import is_360
 
 EPS = 1e-6
 KEPT_NOTES = ("zero_only", "lock_dropped", "fresh_not_copied", "cut_dropped")
@@ -262,6 +263,15 @@ class SetMotionOp(BaseModel):
     motion: EffectSetting | None
 
 
+class SetAimOp(BaseModel):
+    """The cut at `t` of a 360 angle looks its own way (None: as its angle does), and is locked. `all`: so does every cut of that
+    angle in the edit (a clip's)."""
+    op: Literal["set_aim"]
+    t: float
+    aim: Aim | None
+    all: bool = False
+
+
 class SetColourOp(BaseModel):
     """The cut at `t` gets this grade and look of its own (null: none), and is locked. `locked`: as it was before, for undo."""
     op: Literal["set_colour"]
@@ -273,7 +283,7 @@ class SetColourOp(BaseModel):
 
 
 ShotOp = Annotated[Union[LockOp, UnlockOp, SetCameraOp, RestoreOp, SetLengthOp, MoveEdgeOp, SplitOp, MergeNextOp,
-                         SetMotionOp, SetColourOp, SetSpanOp, SetFramingOp],
+                         SetMotionOp, SetAimOp, SetColourOp, SetSpanOp, SetFramingOp],
                    Field(discriminator="op")]
 CLIP_ONLY = (SetSpanOp, SetFramingOp)
 
@@ -980,6 +990,8 @@ class EditService:
             if c.clip_id is not None:  # after the edit: a failed save leaves the clip matching its old edit
                 self._save_clip(pid, c, cur, span0, restoring)
             self.svc.jobs.publish_project_changed(pid)
+        if any(isinstance(op, (SetAimOp, RestoreOp)) for op in ops):
+            self.svc.find_djs(pid, cur.shots)
         return self.view(pid, clip, check_footage=True)
 
     def _save_clip(self, pid: str, c: Ctx, cur: Edit, span0: tuple[float, float], restored: bool) -> None:
@@ -1032,6 +1044,18 @@ class EditService:
             for k in range(a, b):
                 shots[k] = shots[k].model_copy(update={"motion": op.motion, "locked": shots[k].locked or op.motion is not None})
             return cur.model_copy(update={"shots": shots})
+        if isinstance(op, SetAimOp):
+            idx = next((k for k, s in enumerate(cur.shots) if s.start - EPS <= op.t < s.end - EPS), None)
+            if idx is None:
+                raise InvalidOp(i, "no shot at that time", NO_CUT)
+            shots = list(cur.shots)
+            cam = next((x for x in c.project.cameras if x.id == shots[idx].camera_id), None)
+            if cam is None or not is_360(cam) or shots[idx].hold is not None:
+                raise InvalidOp(i, "not a 360 camera's cut", "Only a cut of a 360 camera can be aimed.")
+            hit = [k for k, s in enumerate(shots) if s.camera_id == cam.id and s.hold is None] if op.all else range(*_run_of(shots, idx))
+            for k in hit:
+                shots[k] = shots[k].model_copy(update={"aim": op.aim, "locked": shots[k].locked or op.aim is not None})
+            return cur.model_copy(update={"shots": shots})
         if isinstance(op, SetColourOp):
             idx = next((k for k, s in enumerate(cur.shots) if s.start - EPS <= op.t < s.end - EPS), None)
             if idx is None:
@@ -1068,7 +1092,7 @@ class EditService:
         alive = alive_over(track, s.start, s.end) if rid is not None else 0.0
         shots = list(cur.shots)
         shots[a:b] = [s.model_copy(update={"camera_id": op.camera_id, "recording_id": rid, "locked": True,
-                                           "alive": round(alive, 4), "stand_in": False, "flags": flags,
+                                           "alive": round(alive, 4), "stand_in": False, "flags": flags, "aim": None if op.camera_id != s.camera_id else s.aim,
                                            "cut": s.cut if s.cut != "continue" else "hand"})]
         return cur.model_copy(update={"shots": shots})
 
@@ -1269,7 +1293,7 @@ class _Edges:
             if other is None:
                 raise self.refuse(SPLIT_ONE_CAMERA)
             left = [self.refit(x, x.start, min(x.end, b)) for x in run if x.start < b - EPS]
-            right = run[-1].model_copy(update={"camera_id": other, "motion": None, "zoom_dir": None, "grade": None, "grade_to": None, "look": None, "framing": None,
+            right = run[-1].model_copy(update={"camera_id": other, "motion": None, "zoom_dir": None, "grade": None, "grade_to": None, "look": None, "aim": None, "framing": None,
                                                "effects": [], "flags": []})
             shots = list(self.cur.shots)
             shots[ra:rb] = [*left, self.hand(right, b, s1)]

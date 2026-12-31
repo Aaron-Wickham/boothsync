@@ -10,7 +10,7 @@ import hashlib
 import uuid
 
 from boothsync.media.sphere import is_sphere
-from boothsync.project.models import Camera, Project, Recording, View
+from boothsync.project.models import PICKED, Camera, Project, Recording, View
 
 MOST = 8  # more tiles than anyone can tell apart
 # where the next angle looks first: across from the ones there are
@@ -80,6 +80,9 @@ def settle(p: Project) -> None:
             new, cam.angle_of = cam, None
             leads[cam.id] = cam
             for r in cam.recordings:
+                for pick in (x for f in p.vertical_framing.values() for x in f.dj):
+                    if pick.rec_id == f"{r.angle_of}{PICKED}":  # who the DJ is was said on the one that is gone
+                        pick.rec_id = r.id + PICKED
                 r.angle_of = None
         for c in p.cameras:
             if c is not new and c.angle_of == gone:

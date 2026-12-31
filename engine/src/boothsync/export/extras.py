@@ -10,6 +10,7 @@ from boothsync.export.room_file import until
 from boothsync.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Marker, Param
 from boothsync.project.models import Fps, Project
 from boothsync.sync.service import to_recording
+from boothsync.aim import aim_item
 
 
 def _cut_param(p: Param, item: ClipItem, f0: int, f1: int, shift: int) -> Param:
@@ -117,7 +118,7 @@ def stacked_sequence(project: Project, full: ExportSequence, a, start: float, fp
                      colour: dict[str, Lumetri] | None = None, channels=None) -> ExportSequence:
     """Every camera with picture on its own video track (V1 the first camera) over the full set's own
     sound, on the full set's frame grid: each recording where it is placed, at its own fit, no Motion."""
-    b = Builder(project, fps, start)
+    b = Builder(project, fps, start, shape=(full.width, full.height))
     media = MediaTable(b.fps, channels)
     for m in full.media:  # the full set's files keep their ids (the sound items point at them)
         media.by_path[m.path] = m
@@ -132,9 +133,11 @@ def stacked_sequence(project: Project, full: ExportSequence, a, start: float, fp
                 continue
             whole = b.pieces(rec, t0, t1, max(0, b.frame(t0)), min(full.duration, b.frame(t1)))
             for p in (q for w in whole for q in _on_time(b, w)):
-                m = rec.media[p.file]
+                m = p.rec.media[p.file]
                 fit = max(full.width / m.width, full.height / m.height) * 100.0
-                items.append(video_item(p, media.recording(rec, p.file), fit, None))
+                item = video_item(p, media.recording(p.rec, p.file), fit, None)
+                aim_item(b, item, p)
+                items.append(item)
         if items:
             if colour is not None:
                 apply_colour(project, items, colour)

@@ -44,6 +44,7 @@ export function cropAt(args: { project: Source; shot: Shot; clip: Span; fps: num
   const rec = project.cameras.flatMap((c) => c.recordings).find((r) => r.id === shot.recording_id);
   const sync = shot.recording_id ? project.sync[shot.recording_id] : undefined;
   const m = rec && sync ? fileAt(rec.media, toRecording(sync, t)) : undefined;
+  if (m?.sphere) return 0.5; // drawn in the clip's shape already, in the middle
   if (!m || !sync || !(m.width > 0) || !(m.height > 0)) return 0.5;
   const f = framingOf(shot, framing);
   const x = f.mode === "follow" && people ? pathX(cutFollowPath({ shot, clip, fps, sync, people, startX: f.x, srcW: m.width, srcH: m.height }), toRecording(sync, t)) : f.x;

@@ -1,3 +1,4 @@
+import type { FollowStatus, Path360 } from "../lib/aim";
 import { desktop } from "../lib/desktop";
 import { tellOffline } from "../lib/offline";
 import type {
@@ -30,7 +31,7 @@ import type {
   ClipsLengthResult,
   ClipsResult,
   ClipCrowd,
-  Clip,
+  Clip, DjPick,
   ProjectDefaults,
   EditView,
   EngineEvent,
@@ -321,7 +322,11 @@ export const api = {
     request<Camera>("PATCH", `${base(id)}/cameras/${seg(camId)}`, patch),
   /** Another angle of a 360 camera; without a view it looks away from the ones there are. */
   addAngle: (id: string, camId: string, angle: { label?: string; view?: SphereView } = {}) => request<Camera>("POST", `${base(id)}/cameras/${seg(camId)}/angles`, angle),
-  aimAngle: (id: string, camId: string, view: SphereView) => request<Camera>("PUT", `${base(id)}/cameras/${seg(camId)}/view`, view),
+  /** `follow`: whether it turns with the DJ; left out, as it did */
+  aimAngle: (id: string, camId: string, view: SphereView, follow?: boolean) => request<Camera>("PUT", `${base(id)}/cameras/${seg(camId)}/view`, follow === undefined ? view : { ...view, follow }),
+  /** The DJ's way around a 360 recording, for a view that looks about there; asking starts the look. `again`: after a failed one. */
+  followDj: (id: string, recId: string, view: SphereView, again = false) =>
+    request<{ status: Exclude<FollowStatus, "asking">; progress: number; path: Path360 | null; picks?: DjPick[] }>("POST", `${base(id)}/follow`, { rec_id: recId, view, again }),
   /** Take the camera's 2:1 files as 360, or as ordinary pictures. */
   set360: (id: string, camId: string, on: boolean) => request<Camera>("PUT", `${base(id)}/cameras/${seg(camId)}/sphere`, { on }),
   /** Everything a 360 camera sees (a JPEG, 2:1); `v` changes when its footage does. */
@@ -374,7 +379,7 @@ export const api = {
   originalUrl: (id: string, recId: string, n: number) => `${base(id)}/originals/${seg(recId)}/${n}`,
   /** A JPEG of recording time `t` (s): the frame a held_frame cut shows. */
   /** `colour`: names the colour it is in, so another one is asked for again */
-  stillUrl: (id: string, recId: string, t: number, colour?: string | null) => `${base(id)}/proxies/${seg(recId)}/still?${new URLSearchParams({ t: t.toFixed(3), ...(colour ? { v: colour } : {}) })}`,
+  stillUrl: (id: string, recId: string, t: number, colour?: string | null, aspect?: number) => `${base(id)}/proxies/${seg(recId)}/still?${new URLSearchParams({ t: t.toFixed(3), ...(colour ? { v: colour } : {}), ...(aspect ? { aspect: aspect.toFixed(4) } : {}) })}`,
   masterUrl: (id: string) => `${base(id)}/master`,
   /** A finished MP4 render, by its file name in the project's exports/ folder (the engine serves only those). */
   renderUrl: (id: string, path: string) => `${base(id)}/export/renders/${seg(path.split("/").pop() ?? path)}`,

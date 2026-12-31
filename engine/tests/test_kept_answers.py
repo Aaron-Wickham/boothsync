@@ -163,7 +163,7 @@ def test_a_file_with_its_color(tmp_path):
     seq = _seq(_basic(), [_shot(100.0, 110.0)])
     m = Media(id="m", path="/v/a.mp4", duration=500, width=1920, height=1080)
     clip = graded_clips.GradedClip(tmp_path / "a.mov", m, grade.Look(mood=ColourLook(name="mono")), 25, 100, 960, 540)
-    cmd = " ".join(graded_clips._command(clip, seq, tmp_path, ["-c:v", "x"], tmp_path / "a.mov")).replace(str(tmp_path), "/t")
+    cmd = " ".join(graded_clips._command(clip, seq, tmp_path, ["-c:v", "x"], tmp_path / "a.mov", feeds=None)).replace(str(tmp_path), "/t")
     cmd = re.sub(r"grade-\w+", "grade", cmd)  # named after what is in it, which test_a_grades_colors watches
     assert (graded_clips.VERSION, cmd) == (1, (
         "-hwaccel videotoolbox -ss 1.000000 -t 5.000000 -i /v/a.mp4 -filter_complex [0:v]fps=25:start_time=0,tpad=stop_mode=clone:stop=100,"

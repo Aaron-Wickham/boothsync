@@ -23,12 +23,15 @@ from boothsync.export.render import (
     Looks, RenderCancelled, RenderFailed, _encoders, _param, drawn_on, is_still, item_input, rate_str, run,
 )
 from boothsync.export.recipe import PRORES, Spec, auto_mbps, encoder_args
-from boothsync.export.timeline import ClipItem, ExportSequence, Media
+from boothsync.export.timeline import ClipItem, ExportSequence, Media, Turn
 from boothsync.grade import Look, key, look_filters
 from boothsync.jobs.failure import JobError, classify
 from boothsync.media.as_filmed import SAY_709, as_whole, read_as
-from boothsync.media.sphere import view_filter, view_name
+from boothsync.media.sphere import view_filter
 from boothsync.project.models import View
+from boothsync.aim import turns_name
+from boothsync.export.render import feeding, turning_input
+from boothsync.media.turning import Feeds
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +55,7 @@ class GradedClip:
     h: int
     ease: tuple[int, int] | None = None  # how many frames its first is into its cut, and the cut's length, for a colour that changes over it
     view: View | None = None  # where it looks in a 360 file
+    turns: tuple[Turn, ...] = ()  # ... and which way it turns
     graded: bool = True  # False: a 360 angle as filmed
 
     @property
@@ -132,16 +136,16 @@ def plan(seq: ExportSequence, looks: Looks, folder: Path, name_of: Callable[[str
             share = 1.0 if still else _share(item)
             w, h = (2 * round(x * share / 2) for x in (m.width, m.height))
             ease = (item.start - (item.src_in - first) - look.over[0], look.over[1] - look.over[0]) if look.over is not None and look.end is not None else None
-            k = _key(m, look, known, first, last, w, h, rate_str(seq), *((ease, key(look.end)) if ease else ()), *((view_name(item.view or View()),) if m.sphere else ()), *(() if graded else ("plain",)))
+            k = _key(m, look, known, first, last, w, h, rate_str(seq), *((ease, key(look.end)) if ease else ()), *((turns_name(item.view, item.turns),) if m.sphere else ()), *(() if graded else ("plain",)))
             path = folder / f"{name_of(item.rec_id or '')} {k}{'.png' if still else '.mov'}"
-            clips.setdefault(path, GradedClip(path, m, look, first, last - first, w, h, ease, item.view if m.sphere else None, graded))
+            clips.setdefault(path, GradedClip(path, m, look, first, last - first, w, h, ease, item.view if m.sphere else None, tuple(item.turns) if m.sphere else (), graded))
             mine = new.setdefault(path, Media(id=f"graded-{len(new) + 1}", path=str(path), duration=m.duration if still else last - first, width=w, height=h,
                                                **({} if graded else {"hdr": m.hdr})))
             grow = m.width / w
             params = [p if p.name != "scale" or grow == 1 else p.model_copy(update={
                 "value": p.value * grow, "keys": [x.model_copy(update={"value": x.value * grow}) for x in p.keys]}) for p in item.params]
             out.append(item.model_copy(update={
-                "media_id": mine.id, "src_in": item.src_in - first, "src_out": item.src_out - first, "params": params, "view": None,
+                "media_id": mine.id, "src_in": item.src_in - first, "src_out": item.src_out - first, "params": params, "view": None, "turns": [],
                 **({"name": name_of(item.rec_id)} if m.sphere and item.rec_id else {}),  # its file's name is on every angle of it
                 **({"rec_id": None, "lumetri": None, "log": None, "colour": None, "colour_file": None, "graded": False} if graded else {})}))
         tracks.append(out)
@@ -157,14 +161,18 @@ def size_of(clips: Sequence[GradedClip], fps: float) -> int:
     return round(sum(rate(c) / 8 * c.frames / fps for c in clips if c.path.suffix == ".mov"))
 
 
-def _command(c: GradedClip, seq: ExportSequence, luts: Path, enc: list[str], out: Path) -> list[str]:
+def _command(c: GradedClip, seq: ExportSequence, luts: Path, enc: list[str], out: Path, feeds: Feeds) -> list[str]:
     """ffmpeg's arguments for one file: its frames on the sequence's rate as the finished video reads them, then its colour."""
-    item = ClipItem(name="", media_id=c.media.id, start=0, end=c.frames, src_in=c.first, src_out=c.first + c.frames)
+    item = ClipItem(name="", media_id=c.media.id, start=0, end=c.frames, src_in=c.first, src_out=c.first + c.frames, view=c.view, turns=list(c.turns))
     still = c.path.suffix == ".png"
     pre = as_whole(c.media) + ([read_as(c.media.matrix)] if c.media.matrix is not None else [])
     if not still:
         pre += [f"fps={rate_str(seq)}:start_time=0", f"tpad=stop_mode=clone:stop={c.frames}", f"trim=end_frame={c.frames}", "setpts=PTS-STARTPTS"]
-    if c.media.sphere:
+    source = None
+    if c.turns:
+        source, says = turning_input(feeds, item, c.media, seq, c.frames)
+        pre = [*([says] if says else []), *([read_as(c.media.matrix)] if c.media.matrix is not None else []), "setpts=PTS-STARTPTS"]
+    elif c.media.sphere:
         pre.append(view_filter(c.view or View(), c.media.width or c.w, c.media.height or c.h))
     size = f"scale=w={c.w}:h={c.h}:flags=bicubic:out_range=tv"  # a full-range camera's too
     look = look_filters(c.look, luts, c.w, c.h, rate_str(seq), "g", grain=not still, ease=(f"(N+{c.ease[0]})/{c.ease[1]}", c.frames) if c.ease else None,
@@ -177,7 +185,7 @@ def _command(c: GradedClip, seq: ExportSequence, luts: Path, enc: list[str], out
     if still:
         return ["-i", c.media.path, "-filter_complex", f"[0:v]{graph}[out]", "-map", "[out]", "-frames:v", "1", str(out)]
     num = seq.rate.timebase * 1000 if seq.rate.ntsc else seq.rate.timebase
-    return [*item_input(item, c.media, seq, c.frames), "-filter_complex", f"[0:v]{graph}[out]", "-map", "[out]", "-frames:v", str(c.frames), "-an",
+    return [*(source or item_input(item, c.media, seq, c.frames)), "-filter_complex", f"[0:v]{graph}[out]", "-map", "[out]", "-frames:v", str(c.frames), "-an",
             "-r", rate_str(seq), "-video_track_timescale", str(num), *enc, *(["-color_range", "tv", "-colorspace", "bt709"] if c.graded or not c.media.hdr else ["-pix_fmt", "p010le"]), str(out)]
 
 
@@ -212,13 +220,15 @@ def make(clips: Sequence[GradedClip], seq: ExportSequence, luts: Path, cancel: C
 
         try:
             try:
-                run(_command(c, seq, luts, encoder_args(_spec(c, fps), fps, was_soft)[1], part), stop, tick)
+                with feeding() as feeds:
+                    run(_command(c, seq, luts, encoder_args(_spec(c, fps), fps, was_soft)[1], part, feeds), stop, tick)
             except RenderFailed as exc:
                 if was_soft or classify(exc) not in ("ffmpeg_failed", None) or (" prores_ks " if c.graded else " libx265 ") not in _encoders():
                     raise
                 log.warning("the encoder in hardware failed, using software: %s", exc)
                 soft = True
-                run(_command(c, seq, luts, encoder_args(_spec(c, fps), fps, True)[1], part), stop, tick)
+                with feeding() as feeds:
+                    run(_command(c, seq, luts, encoder_args(_spec(c, fps), fps, True)[1], part, feeds), stop, tick)
             if not Path(c.media.path).is_file():  # to ffmpeg that is no error: it holds the last picture it had
                 raise JobError("said", f"Can't find {Path(c.media.path).name}. Connect its drive, then try again.")
             os.replace(part, c.path)

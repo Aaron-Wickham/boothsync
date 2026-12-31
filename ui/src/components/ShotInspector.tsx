@@ -17,6 +17,8 @@ import type { ClipUi } from "../lib/useClipBank";
 import { uncovered } from "./EditLane";
 import { PanelMenu, type MenuItem } from "./SongMapActions";
 import { CutCameraTiles } from "./cuts/CutLevel";
+import { AimSection } from "./cuts/AimSection";
+import type { CutAiming } from "../lib/useCutAim";
 import { ReasonButton } from "./cuts/controls";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -42,6 +44,9 @@ interface Props {
   fxOff?: boolean;
   /** the clip bank: Add as clip for a range of shots */
   clip?: ClipUi;
+  /** where a 360 angle looks in this cut, and the shape of the video */
+  aiming?: CutAiming;
+  aspect?: number;
 }
 
 export const Chip = ({ project, id }: { project: Pick<Project, "cameras">; id: string | null }) => (
@@ -59,7 +64,7 @@ function rangeShares(shots: Shot[], cameras: Camera[]) {
 }
 
 /** `.tl-side` for a selected shot or a range of shots (UX spec, ShotInspector). */
-function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, actions, onPlayFrom, onClose, fxOff, clip }: Props) {
+function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, actions, onPlayFrom, onClose, fxOff, clip, aiming, aspect }: Props) {
   const uid = useId();
   const bid = actions.blocked ? `${uid}-blocked` : undefined;
   const picked = useMemo(() => selectedShots(shots, selection), [shots, selection]);
@@ -122,6 +127,7 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
   }
 
   const s = picked[0];
+  const aim = aiming?.of(s, false);
   const l = shotLabel(s, project);
   const camera = l.camera;
   const rec = camera?.recordings.find((r) => r.id === s.recording_id);
@@ -178,6 +184,7 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
           <CutCameraTiles project={project} shot={s} blocks={blocks} label="Camera for this shot" disabled={!!blocked} describedBy={bid} recLine={recLine} onPick={(id) => actions.setCamera(s, id)} />
           <span className="sr-only">Choosing a camera locks the cut.</span>
         </Section>
+        {aiming && aim && <AimSection aiming={aiming} a={aim} project={project} aspect={aspect} disabled={!!blocked} describedBy={bid} refused={actions.opFail?.op === "set_aim" ? actions.opFail.reason : null} />}
       </Rows>
       <div className="btn-row">
         <Button aria-pressed={s.locked} disabled={!!blocked} aria-describedby={bid} onClick={() => actions.toggleLock(range)}>

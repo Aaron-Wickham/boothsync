@@ -3,11 +3,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from boothsync.ai.read_tools import NEEDS_YOU, cuts_said, drops_said, jobs_said, project_status
+from boothsync.ai.read_tools import NEEDS_YOU, aim_said, cuts_said, drops_said, jobs_said, project_status
 from boothsync.ai.toolbox import CLIP, PROJECT, Ctx, Refused, analysis, find_clip, labels, many, num, text, thing, tool, yes
 from boothsync.ai.steps import Own, gone
+from boothsync.angles import camera_view, is_360
 from boothsync.api import clips as clips_api, colour, export_features, jobs as jobs_api, projects, rooms, sync
-from boothsync.api.edit_service import GenerateBody, LockOp, MergeNextOp, SetCameraOp, SetLengthOp, SetMotionOp, SplitOp, UnlockOp
+from boothsync.api.edit_service import GenerateBody, LockOp, MergeNextOp, SetAimOp, SetCameraOp, SetLengthOp, SetMotionOp, SplitOp, UnlockOp
 from boothsync.api.import_set import import_set
 from boothsync.api.services import find_camera
 from boothsync.edit import motion_presets
@@ -15,7 +16,7 @@ from boothsync.edit.effects import zoom_table
 from boothsync.edit.looks import all_looks
 from boothsync.media.log_curves import LOG_PROFILES
 from boothsync.media.sphere import view_of
-from boothsync.project.models import PART_KINDS, EffectSetting, View
+from boothsync.project.models import PART_KINDS, Aim, EffectSetting, View
 from boothsync.room import find_room
 
 
@@ -469,11 +470,11 @@ def set_camera(ctx: Ctx, project_id: str, camera_id: str, name: str | None = Non
 
 @tool("aim_angle", "Aim an angle of a 360 camera",
       "A 360 camera films all the way round; each of its angles is a camera of its own that shows one direction (`looks` in project_status). This turns an angle, or with `new` adds another one (up to 8 for a camera). "
-      "Look with see_cameras before and after. Leave out what stays as it is.",
+      "With `follow` it turns with the DJ (BoothSync first looks for them, which takes a while). Look with see_cameras before and after. Leave out what stays as it is.",
       {"project_id": PROJECT, "camera_id": text("The angle's id; with `new`, any angle of the 360 camera."), "right": num("Degrees to the right of where the camera's front is; less than 0 is left, 180 is behind.", -180, 180),
        "up": num("Degrees up; less than 0 is down.", -90, 90), "wide": num("How much it takes in, in degrees: 45 close, 70 medium, 95 wide, 120 extra wide.", 30, 130),
-       "new": yes("Add an angle in place of turning this one."), "name": text("The new angle's name.")}, ("project_id", "camera_id"))
-def aim_angle(ctx: Ctx, project_id: str, camera_id: str, right: float | None = None, up: float | None = None, wide: float | None = None, new: bool = False, name: str | None = None) -> dict:
+       "follow": yes("true: turn with the DJ. false: hold still."), "new": yes("Add an angle in place of turning this one."), "name": text("The new angle's name.")}, ("project_id", "camera_id"))
+def aim_angle(ctx: Ctx, project_id: str, camera_id: str, right: float | None = None, up: float | None = None, wide: float | None = None, follow: bool | None = None, new: bool = False, name: str | None = None) -> dict:
     cam = find_camera(ctx.svc.load(project_id), camera_id)
     was = view_of(cam.recordings[0]) if cam.recordings else None
     if was is None:
@@ -483,6 +484,8 @@ def aim_angle(ctx: Ctx, project_id: str, camera_id: str, right: float | None = N
         raise Refused("set_camera changes the name of an angle that is there.")
     if new:
         cam = projects.add_angle(project_id, camera_id, projects.AngleBody(label=name, view=View(**given) if given else None), ctx.svc)
+        if follow:
+            ctx.svc.aim(project_id, cam.id, camera_view(cam), True)
         out: list = []
 
         def undo() -> None:
@@ -490,18 +493,67 @@ def aim_angle(ctx: Ctx, project_id: str, camera_id: str, right: float | None = N
 
         ctx.steps.add(project_id, f"AI: add {cam.label}", Own(undo, lambda: ctx.svc.put_back(project_id, out) and None))
     else:
-        if not given:
+        if not given and follow is None:
             raise Refused("Say where to aim it.")
         to = was.model_copy(update=given)
-        ctx.svc.aim(project_id, camera_id, to)
+        now_follows = cam.follow if follow is None else follow
+        ctx.svc.aim(project_id, camera_id, to, now_follows)
 
-        def turn(there: View, back: View) -> None:
-            if view_of(find_camera(ctx.svc.load(project_id), camera_id).recordings[0]) != there:
+        def turn(there: tuple[View, bool], back: tuple[View, bool]) -> None:
+            c = find_camera(ctx.svc.load(project_id), camera_id)
+            if (camera_view(c), c.follow) != there:
                 raise gone(f"{cam.label} was aimed again since, so it stays.")
-            ctx.svc.aim(project_id, camera_id, back)
+            ctx.svc.aim(project_id, camera_id, *back)
 
-        ctx.steps.add(project_id, f"AI: aim {cam.label}", Own(lambda: turn(to, was), lambda: turn(was, to)))
+        ctx.steps.add(project_id, f"AI: aim {cam.label}", Own(lambda: turn((to, now_follows), (was, cam.follow)), lambda: turn((was, cam.follow), (to, now_follows))))
     return next(c for c in project_status(ctx, project_id)["cameras"] if c["id"] == cam.id)
+
+
+_LOOK = {"right": num("Degrees to the right of the camera's front; less than 0 is left, 180 is behind.", -180, 180), "up": num("Degrees up; less than 0 is down.", -90, 90),
+         "wide": num("How much it takes in, in degrees: 45 close, 70 medium, 95 wide, 120 extra wide.", 30, 130)}
+
+
+@tool("aim_cut", "Aim one cut of a 360 camera",
+      "Turns one cut away from how its angle is aimed (the cut is locked). `hold` keeps still, `follow` turns with the DJ, `move` goes from where it looks to `to` over the cut. "
+      "What is left out stays as it is. `whole_clip`: every cut of that angle in the clip. Look with see_finished_frame.",
+      {"project_id": PROJECT, "clip_id": CLIP | {"description": "The clip the cut is in; leave out for the full set."}, "cut_at": num("A time inside the cut (seconds on the set).", 0),
+       "camera": text("How.", "hold", "follow", "move"), **_LOOK, "to": thing("For move: where it ends.", _LOOK),
+       "whole_clip": yes("Every cut of this angle in the clip."), "same_as_angle": yes("Take the cut's own aim off again.")}, ("project_id", "cut_at"))
+def aim_cut(ctx: Ctx, project_id: str, cut_at: float, clip_id: str | None = None, camera: str | None = None, right: float | None = None, up: float | None = None, wide: float | None = None,
+            to: dict | None = None, whole_clip: bool = False, same_as_angle: bool = False) -> dict:
+    p = ctx.svc.load(project_id)
+    if clip_id is not None:
+        find_clip(p, clip_id)
+    elif whole_clip:
+        raise Refused("whole_clip needs clip_id.")
+
+    def cut() -> dict | None:
+        return next((s for s in (ctx.es.view(project_id, clip_id)["edit"] or {}).get("shots", []) if s["start"] - 1e-6 <= cut_at < s["end"] - 1e-6), None)
+
+    shot = cut()
+    if shot is None:
+        raise Refused("There's no cut there." if clip_id is None else "There's no cut there in the clip's own cuts. A clip that shares the set's cuts needs make_cuts first.")
+    cam = next((c for c in p.cameras if c.id == shot["camera_id"]), None)
+    if cam is None or not is_360(cam):
+        raise Refused("That cut is not a 360 camera's.")
+    given = {k: v for k, v in {"yaw": right, "pitch": up, "fov": wide}.items() if v is not None}
+    if same_as_angle and (camera or given or to):
+        raise Refused("same_as_angle goes alone.")
+    aim = None
+    if not same_as_angle:
+        was = Aim.model_validate(shot["aim"]) if shot.get("aim") else Aim(mode="follow" if cam.follow else "hold", view=camera_view(cam))
+        mode = camera or ("move" if to else was.mode)
+        if to and mode != "move":
+            raise Refused("`to` is for move.")
+        if not (camera or given or to):
+            raise Refused("Say how to aim it.")
+        view = was.view.model_copy(update=given)
+        end = (was.end or view).model_copy(update={k: to[n] for n, k in (("right", "yaw"), ("up", "pitch"), ("wide", "fov")) if n in (to or {})}) if mode == "move" else None
+        aim = Aim(mode=mode, view=view, end=end)
+    ctx.steps.change(project_id, "AI: aim a cut", lambda: ctx.es.patch_shots(project_id, [SetAimOp(op="set_aim", t=cut_at, aim=aim, all=whole_clip)], clip_id))
+    mine = (cut() or {}).get("aim")
+    looking = any(j.kind == "follow" and j.status in ("queued", "running") for j in ctx.svc.jobs.list(project_id))
+    return {"aim": aim_said(mine) if mine else "same as its angle", **({"looking_for_the_dj": True, "next": "Call wait."} if looking and aim is not None and aim.mode == "follow" else {})}
 
 
 @tool("set_how_filmed", "Say how a camera was filmed",

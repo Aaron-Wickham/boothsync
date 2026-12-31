@@ -28,7 +28,7 @@ You can also add things one by one: **Choose music…**, **Add camera**, **Add r
 - **Room sound.** This is a separate recorder in the room, such as a Zoom H5. Add it here and mix it in on Export.
 - **Tracklist** (optional). Paste one track per line, or a SoundCloud playlist link. Song names then show on the timeline and in your YouTube chapters.
 - **Log footage.** If a camera filmed flat, **Filmed in** in Details shows Auto, Normal or Log. Auto is usually right. If you choose Log yourself, pick who made the camera, then the log it was set to. If the files don't say how they were filmed, the camera's row asks: check the picture and press **Yes** or **No**.
-- **360 cameras.** Add a 360 video (an MP4 twice as wide as it is high) like any other. Its card shows everything the camera saw, and **Add angle** turns one camera into up to eight. Each angle cuts, takes color and gets motion like a camera of its own. Press an angle to aim it: drag the picture, press the strip, or use the arrow keys. **Width** goes from Close to Extra wide. If a 360 video isn't recognized, turn on **360 camera** in its Details.
+- **360 cameras.** Add a 360 video (an MP4 twice as wide as it is high) like any other. Its card shows everything the camera saw, and **Add angle** turns one camera into up to eight. Each angle cuts, takes color and gets motion like a camera of its own. Press an angle to aim it: drag the picture, press the strip, or use the arrow keys. **Width** goes from Close to Extra wide. **Camera** holds the angle still or has it follow the DJ. If a 360 video isn't recognized, turn on **360 camera** in its Details.
 - **Files it can't use.** Unstitched 360 files (.insv, .360) and RAW files are named on the camera's row with what to convert them to. A file that was cut off says where its picture stops: copy it from the card again.
 
 Most footage plays as soon as it's imported. BoothSync also makes a light preview of each file so it plays smoothly, and you can go on to the next steps while it does. Your video is still made from the originals.
@@ -90,6 +90,12 @@ To change one cut, click it on the timeline:
 - **Split at playhead** or **Merge with next**.
 - **Re-cut** or **Shuffle…** for other versions.
 
+On a cut from a 360 camera, open **Aim**:
+
+- **Same as angle** looks where the angle looks. **Own aim** changes this cut only. Dragging the picture does the same.
+- **Hold still** keeps one view. **Follow the DJ** turns with them. **Move** goes from a start view to an end view over the cut.
+- If it follows someone else, press **Wrong person? Pick the DJ** and click the right one.
+
 A cut you change by hand is locked, so it stays when you re-cut the rest. Click a song or a section to change only that part.
 
 ## 5. Motion
@@ -138,6 +144,8 @@ Clips are upright videos for Reels, TikTok and Shorts. The first time you open t
 - A yellow dot on a card means the clip changed since you saved it. The top of the page says how many did.
 - Clips are 9:16 unless you pick 4:5 or 1:1. They have their own presets: Shorts, Reels and TikTok.
 - **Framing** is **Follow the DJ** or **Fixed**. If it follows someone else, press **Wrong person? Pick the DJ** and click the right one.
+
+A 360 camera is aimed under **Aim** instead: open the clip and drag its picture, for all its cuts from that angle or for one cut. The picture is made in the clip's own shape, so an upright clip stays sharp.
 
 Changes to a clip's cuts and length never touch your full set. Framing counts for that camera in every clip.
 

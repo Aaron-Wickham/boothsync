@@ -37,8 +37,9 @@ from boothsync.room import find_room
 from boothsync.export.fades import KEY_STEP_S, fade_keys, rise
 from boothsync.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Lumetri, Param, rate_of
 from boothsync.export.xmeml import write_xmeml
-from boothsync.media.sphere import view_name
 from boothsync.project.models import Clip, Project
+from boothsync.aim import aim_item, held_still, turns_name
+from boothsync.edit.picture import run_spans
 
 FADE_IN_FRAMES = 2
 
@@ -72,7 +73,7 @@ def clip_sequence(project: Project, clip: Clip, edit: Edit, a: EffectiveAnalysis
     where held frames' still images are written (None: named only); `problems`: what went wrong that
     the user should hear about is added to it."""
     fps = export_fps(project)
-    b = Builder(project, fps, snap(clip.start, fps), stills)
+    b = Builder(project, fps, snap(clip.start, fps), stills, frame)
     duration = b.frame(clip.end)
     media = MediaTable(b.fps, channels)
     video = _video_items(b, edit.shots, clip, media, Framed(frame, people))
@@ -86,7 +87,7 @@ def clip_sequence(project: Project, clip: Clip, edit: Edit, a: EffectiveAnalysis
                                  project.export_settings.room_fade_s, extras.ride, extras.room_file)
             audio += [t for t in crowd if t]
     if problems is not None:
-        problems += still_problems(b)
+        problems += still_problems(b) + held_still(project, [x for x in edit.shots if x.end > clip.start and x.start < clip.end])
     markers = [colour_marker(project), *music_markers(b, a, duration, songs=False), *gap_markers(video, duration),
                *held_markers(b, edit.shots, duration)]
     markers.sort(key=lambda m: m.frame)
@@ -112,7 +113,7 @@ def sequence_fingerprint(seq: ExportSequence) -> str:
     media = [m.model_copy(update={"audio_channels": 2}) if m.audio_channels > 0 else m for m in seq.media]
     # an editor's file has nothing of a section's or a cut's colour in it
     colours = [f"{i.start}{i.colour.model_dump_json()}" for t in seq.video for i in t if i.colour is not None]
-    colours += [f"{i.start}{view_name(i.view)}" for t in seq.video for i in t if i.view is not None]
+    colours += [f"{i.start}{turns_name(i.view, i.turns)}" for t in seq.video for i in t if i.view is not None]
     return hashlib.sha256((write_xmeml([seq.model_copy(update={"media": media})]) + "".join(colours)).encode()).hexdigest()
 
 
@@ -139,7 +140,7 @@ def _video_items(b: Builder, shots: list[Shot], clip: Clip, media: MediaTable, h
         return []
     edges = [0] + [b.frame(x.start) for x in live[1:]] + [b.frame(clip.end)]
     items: list[ClipItem] = []
-    framer = Framer(b, how)
+    framer, runs = Framer(b, how), run_spans(shots)
     for n, shot in enumerate(live):
         fa, fb = edges[n], edges[n + 1]
         held = held_recording(b, shot)
@@ -163,6 +164,7 @@ def _video_items(b: Builder, shots: list[Shot], clip: Clip, media: MediaTable, h
             m = rec.media[p.file]
             item = video_item(p, media.recording(rec, p.file), fit(m.width, m.height, how.size) * 100, motion)
             framer.lay(item, p, framing_of(b.project, shot), motion, fa, fb)
+            aim_item(b, item, p, shot, runs[id(shot)])
             items.append(item)
     return items
 

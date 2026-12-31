@@ -6,6 +6,7 @@ from typing import Any
 
 from boothsync.ai.read_tools import export_said, export_settings, save_progress
 from boothsync.ai.toolbox import CLIP, PROJECT, Ctx, Refused, find_camera_of, find_clip, many, num, text, thing, tool, yes
+from boothsync.angles import is_360
 from boothsync.api import clips as clips_api, export as ex, export_features, export_publish, export_video, framing
 from boothsync.api.clip_edit_ops import SetFramingOp
 from boothsync.export.watermark import MarkDraw, drawn, shape_of
@@ -286,9 +287,14 @@ def set_sound(ctx: Ctx, project_id: str, what: str, room_sound: str | None = Non
     return export_said(ctx, project_id, "clip" if clips else "set")["sound"]
 
 
+def _not_360(p, camera_id: str | None) -> None:
+    if any(c.id == camera_id and is_360(c) for c in p.cameras):
+        raise Refused("That is a 360 camera: use aim_angle, or aim_cut for one cut.")
+
+
 @tool("set_framing", "Set what an upright video shows",
       "Which part of a camera's wide picture is in a clip or another upright or square video: `fixed` at `across`, or `follow` the DJ (BoothSync first looks for people, which takes a while). "
-      "For all videos of a camera, or with `clip_id` and `cut_at` only that cut (it is locked). Look with see_finished_frame.",
+      "Not for a 360 camera: aim_angle and aim_cut turn those. For all videos of a camera, or with `clip_id` and `cut_at` only that cut (it is locked). Look with see_finished_frame.",
       {"project_id": PROJECT, "camera_id": text("The camera's id."), "clip_id": CLIP | {"description": "With cut_at: the clip the cut is in."}, "cut_at": num("Only the clip's cut at this time (seconds on the set).", 0),
        "mode": text("How.", "fixed", "follow"), "across": num("For fixed: the middle of what is shown, 0 left to 1 right.", 0, 1), "same_as_camera": yes("Take the cut's own framing off again.")}, ("project_id",))
 def set_framing(ctx: Ctx, project_id: str, camera_id: str | None = None, clip_id: str | None = None, cut_at: float | None = None, mode: str | None = None, across: float | None = None, same_as_camera: bool = False) -> dict:
@@ -308,10 +314,12 @@ def set_framing(ctx: Ctx, project_id: str, camera_id: str | None = None, clip_id
         if shot is None:
             raise Refused("There's no cut there in the clip's own cuts. A clip that shares the set's cuts needs make_cuts first.")
         camera_id = shot["camera_id"]
+        _not_360(p, camera_id)
         own = None if same_as_camera else Framing.model_validate((shot.get("framing") or {}) | new)
         ctx.steps.change(project_id, "AI: framing of a cut", lambda: ctx.es.patch_shots(project_id, [SetFramingOp(op="set_framing", t=cut_at, framing=own)], clip_id))
     else:
         find_camera_of(p, camera_id)
+        _not_360(p, camera_id)
         ctx.steps.change(project_id, "AI: framing", lambda: framing.patch_framing(project_id, {camera_id: new}, ctx.svc))
     out: dict = {"framing": framing.get_framing(project_id, ctx.svc)["framing"].get(camera_id)} if clip_id is None else {"cut_framing": own and own.model_dump(mode="json")}
     if mode == "follow" and camera_id is not None:

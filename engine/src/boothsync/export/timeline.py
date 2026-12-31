@@ -3,6 +3,7 @@
 All times are integer frames at the sequence rate.
 """
 
+import bisect
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -85,6 +86,17 @@ class CutColour(BaseModel):
     over: tuple[int, int] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
+class Turn(BaseModel):
+    """Where a 360 item looks at frame `at` of its file (in the sequence's frames); between two, in a straight line. `yaw` goes on
+    past 180."""
+
+    at: float
+    yaw: float
+    pitch: float
+    roll: float = 0.0
+    fov: float
+
+
 class ClipItem(BaseModel):
     """`end` is exclusive; `src_out - src_in == end - start`. `rec_id`: the recording a video item
     shows (for per-camera colour); `lumetri`: its colour correction."""
@@ -110,8 +122,21 @@ class ClipItem(BaseModel):
     first_channel: int | None = Field(default=None, exclude_if=lambda v: v is None)
     # where it looks in a 360 file (boothsync.media.sphere)
     view: View | None = Field(default=None, exclude_if=lambda v: v is None)
+    # ... and which way it turns, when it doesn't hold still (boothsync.aim); `view` is where it starts
+    turns: list[Turn] = Field(default=[], exclude_if=lambda v: not v)
     # False: on the timeline but switched off, for an editor to switch on
     enabled: bool = Field(default=True, exclude_if=lambda v: v)
+
+
+def view_at(item: ClipItem, frame: float) -> View:
+    """Where the item looks at frame `frame` of its file."""
+    if not item.turns:
+        return item.view or View()
+    i = bisect.bisect_right(item.turns, frame, key=lambda x: x.at)
+    a, z = item.turns[max(0, i - 1)], item.turns[min(i, len(item.turns) - 1)]
+    k = (frame - a.at) / (z.at - a.at) if 0 < i < len(item.turns) else 0.0
+    return View(yaw=(a.yaw + (z.yaw - a.yaw) * k + 180) % 360 - 180, pitch=a.pitch + (z.pitch - a.pitch) * k, roll=a.roll + (z.roll - a.roll) * k,
+                fov=a.fov + (z.fov - a.fov) * k)
 
 
 # Premiere's clip Level goes no higher than this (+12 dB)

@@ -75,7 +75,8 @@ from boothsync.export.mixdown import seq_fps
 from boothsync.export.graded_clips import GradedClip, has_360, make as make_graded, older as older_graded, plan as plan_graded, size_of as graded_size
 from boothsync.export.timeline import ClipItem, ExportSequence, Lumetri
 from boothsync.project.sync_state import current_result
-from boothsync.project.models import crowd_offset, ColourMatch, ExportSettings, LastExport, Project, Recording
+from boothsync.project.models import crowd_offset, ColourMatch, ExportSettings, LastExport, Project, Recording, View
+from boothsync.aim import path_of
 from boothsync.sync.service import to_master, to_recording
 
 log = logging.getLogger(__name__)
@@ -611,6 +612,17 @@ def _at_most(tracks: list[list[ClipItem]]) -> bool:
                for p in i.params if p.name == "level" for k in p.keys or [p])
 
 
+def _way_name(project: Project, rec: Recording, view: View | None) -> str:
+    path = path_of(project, rec, view or View())
+    return path.name if path is not None else ""
+
+
+def _aimed(project: Project, shots) -> list[str]:
+    """The ways the cuts that follow the DJ by themselves go: they are found after the cut is aimed."""
+    recs = {r.id: r for c in project.cameras for r in c.recordings}
+    return [_way_name(project, recs[s.recording_id], s.aim.view) for s in shots if s.aim is not None and s.aim.mode == "follow" and s.recording_id in recs]
+
+
 def export_fingerprint(project: Project, shots, a) -> str:
     """What `last_export.fingerprint` holds for the full set: a hash of everything the export is made
     from (the cuts, the music's map, the cameras and where they sit on the master, the settings), so
@@ -624,7 +636,7 @@ def export_fingerprint(project: Project, shots, a) -> str:
             place = [sync.status, repr(to_master(sync, 0.0)), repr(to_master(sync, 1.0))] if sync else None
             view = view_of(r)
             recs.append([r.id, r.files, r.color_override, place,
-                         [[m.path, m.duration_s, m.width, m.height, m.has_audio, m.color_profile] for m in r.media]] + ([view_name(view)] if view else []))
+                         [[m.path, m.duration_s, m.width, m.height, m.has_audio, m.color_profile] for m in r.media]] + ([view_name(view)] if view else []) + (["follow", _way_name(project, r, view)] if cam.follow else []))
         cams.append([cam.id, cam.label, recs] + ([cam.mic_distance_m] if cam.mic_distance_m else []))
     rooms = []
     for room in project.room_sounds:
@@ -640,6 +652,8 @@ def export_fingerprint(project: Project, shots, a) -> str:
         "music": [list(a.music_span), [[d.t, d.visible] for d in a.drops],
                   [[x.start, x.end, x.name] for x in a.songs], [[x.start, x.kind, x.name] for x in a.parts]],
     }
+    if aimed := _aimed(project, shots):
+        what["aimed"] = aimed
     what |= saved_state(project, shots)
     return hashlib.sha256(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()
 

@@ -9,14 +9,16 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 
 from boothsync import angles
+from boothsync.aim import found_for, picks_in
 from boothsync.api.removed import Removed
 from boothsync.api.services import (
-    ApiError, Services, find_camera, get_services, project_view, require_path,
+    ApiError, Services, find_camera, find_recording, get_services, project_view, require_path,
     disk_refusal,
 )
 from boothsync.jobs.queue import Job
 from boothsync.media.ffmpeg import FFmpegError
 from boothsync.media.probe import probe_file
+from boothsync.media.sphere import is_sphere
 from boothsync.project.models import (
     AnalysisOverrides, Camera, CameraZoom, ColorProfile, Fps, MediaInfo, Motion, Project, ProjectSummary, Recording, Role, Tracklist,
     View, standard_fps,
@@ -466,10 +468,40 @@ def add_angle(project_id: str, cam_id: str, body: AngleBody | None = None, svc: 
     return svc.add_angle(project_id, cam_id, body.label, body.view)
 
 
+class AimBody(View):
+    follow: bool | None = None  # None: as it was
+
+
 @router.put("/{project_id}/cameras/{cam_id}/view")
-def aim_camera(project_id: str, cam_id: str, body: View, svc: Services = Depends(get_services)) -> Camera:
-    """Where an angle of a 360 camera looks, in all its recordings."""
-    return svc.aim(project_id, cam_id, body)
+def aim_camera(project_id: str, cam_id: str, body: AimBody, svc: Services = Depends(get_services)) -> Camera:
+    """Where an angle of a 360 camera looks, in all its recordings, and whether it turns with the DJ."""
+    return svc.aim(project_id, cam_id, View(**body.model_dump(exclude={"follow"})), body.follow)
+
+
+class FollowBody(BaseModel):
+    rec_id: str
+    view: View
+    again: bool = False
+
+
+@router.post("/{project_id}/follow")
+def follow_dj(project_id: str, body: FollowBody, svc: Services = Depends(get_services)) -> dict:
+    """The DJ's way around a 360 recording, for a view that looks about there: {status, progress, path}. `path`: {yaw, pitch: corners
+    [recording time, degrees], middle}. `picks`: who the DJ is, where the user said so there (kept in the framing). Status "finding" (looking, or waiting to), "found", "nobody", "failed" (`again` tries once
+    more) or "no_preview". Asking starts the look."""
+    project = svc.load(project_id)
+    rec = find_recording(project, body.rec_id)
+    if not is_sphere(rec):
+        raise ApiError(409, {"error": "not_360", "detail": "Only a 360 camera can be aimed."})
+    got = found_for(project, rec, body.view)
+    if got is not None:
+        path = {"yaw": got.path.yaw, "pitch": got.path.pitch, "middle": got.path.middle} if got.path is not None else None
+        return {"status": "found" if path else "nobody", "progress": 1.0, "path": path,
+                "picks": [pick.model_dump(mode="json") for pick, _at in picks_in(project, angles.lead_recording(project, rec.id), got.area)]}
+    job = svc.find_dj(project_id, body.rec_id, body.view, again=body.again)
+    if job is None:
+        return {"status": "finding" if svc.has_proxy_file(rec) else "no_preview", "progress": 0.0, "path": None}
+    return {"status": "failed" if job.status in ("failed", "cancelled") else "finding", "progress": job.progress, "path": None}
 
 
 class SphereBody(BaseModel):

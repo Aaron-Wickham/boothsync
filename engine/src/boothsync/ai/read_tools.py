@@ -84,7 +84,7 @@ def project_status(ctx: Ctx, project_id: str) -> dict:
             cam |= {"kind": "camera", "role": c.role, "mount": c.motion, "motion_percent": c.motion_pct, "in_full_set": c.full_set,
                     "how_filmed": col["name"] or col["profile"]}
             if (v := view_of(c.recordings[0]) if c.recordings else None) is not None:  # one angle of a camera that films all the way round
-                cam["looks"] = {"right": v.yaw, "up": v.pitch, "wide": v.fov, "of_360_camera": row_name(c)}
+                cam["looks"] = {"right": v.yaw, "up": v.pitch, "wide": v.fov, "of_360_camera": row_name(c)} | ({"follows_the_dj": True} if c.follow else {})
             if col["ask"]:
                 cam["how_filmed_unsure"] = f"Its files don't say. The likely answer is {col['ask']}: ask the user, then use set_how_filmed."
         else:
@@ -192,6 +192,15 @@ def cuts_said(ctx: Ctx, pid: str, clip_id: str | None) -> dict:
                   "notes": [n.get("text") for n in edit.get("notes", []) if n.get("text")]}
 
 
+def view_said(v: dict) -> dict:
+    return {"right": v["yaw"], "up": v["pitch"], "wide": v["fov"]}
+
+
+def aim_said(aim: dict) -> dict:
+    """A 360 cut's own aim, as aim_cut takes it."""
+    return {"camera": aim["mode"]} | view_said(aim["view"]) | ({"to": view_said(aim["end"])} if aim.get("end") else {})
+
+
 @tool("list_cuts", "List cuts",
       "Every cut between two times: when, which camera, whether it is locked. For the full set or one clip. At most 200 at a time.",
       {"project_id": PROJECT, "clip_id": CLIP, "start": num("From this time (seconds on the set).", 0), "end": num("To this time.", 0)}, ("project_id",), reads=True)
@@ -203,7 +212,7 @@ def list_cuts(ctx: Ctx, project_id: str, clip_id: str | None = None, start: floa
     names = labels(ctx.svc.load(project_id))
     here = [s for s in (edit or {}).get("shots", []) if s["end"] > start and s["start"] < end]
     return said | {"list": [at(s["start"]) | {"seconds": round(s["end"] - s["start"], 2), "camera": names.get(s["camera_id"]), "camera_id": s["camera_id"],
-                                              "locked": s["locked"]} for s in here[:200]], "more": len(here) > 200}
+                                              "locked": s["locked"]} | ({"aim": aim_said(s["aim"])} if s.get("aim") else {}) for s in here[:200]], "more": len(here) > 200}
 
 
 LIGHT = ("exposure", "contrast", "highlights", "shadows", "whites", "blacks", "temperature", "tint", "saturation", "vibrance")

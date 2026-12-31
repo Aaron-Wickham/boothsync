@@ -5,6 +5,7 @@ import type { Area, Project } from "../api/types";
 import { goneBy } from "./areas";
 import { describeError } from "./errors";
 import { shownNow } from "./grading";
+import { djIn } from "./liveColour";
 import { recordingTime } from "./originalPlayer";
 
 const AGAIN_MS = 1500;
@@ -53,7 +54,9 @@ export function useFollowDj(project: Project, area: Area | undefined, which: str
     try {
       for (let asked = false; ; ) {
         try {
-          const { x, y } = await api.djAt(project.id, on.rec, recordingTime(video));
+          const t = recordingTime(video);
+          const found = await api.djAt(project.id, on.rec, t);
+          const [x, y] = djIn(video, [found.x, found.y], t).map((v) => Math.round(v * 1e4) / 1e4);
           const now = live.current.area;
           if (over() || !now) return;
           if (following) {

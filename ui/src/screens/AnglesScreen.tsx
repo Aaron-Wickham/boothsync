@@ -1,5 +1,5 @@
 /** Aiming the angles of a 360 camera: a page of Import, opened from a tile on its card. */
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { Camera, SphereView } from "../api/types";
@@ -9,16 +9,21 @@ import { TimeBar } from "../components/CheckPointStrip";
 import { ColourCanvas } from "../components/ColourCanvas";
 import { NameField } from "../components/NameField";
 import { AnglePicture, SphereStrip, sphereSrc, useSphereImage } from "../components/Sphere";
-import { useWindowDrag } from "../components/useWindowDrag";
+import { useAimHand } from "../components/useAimHand";
+import { FollowNote, PickRow } from "../components/cuts/AimSection";
+import { PICK_TIP } from "../components/clips/VerticalWindow";
+import { followed, followsIn, leadRec, placeIn, through } from "../lib/aim";
+import { useFollows } from "../lib/useFollows";
 import { useColour } from "../lib/colour";
 import { cameraColor } from "../lib/edit";
+import { pickDj, unpickDj } from "../lib/djPick";
 import { describeError } from "../lib/errors";
 import { importNext } from "../lib/importNext";
 import { liveColours } from "../lib/liveColour";
 import { NAME_LIMIT } from "../lib/path";
 import { usePlayKey } from "../lib/playKey";
 import { SettingStepsContext } from "../lib/settingSteps";
-import { anglesOf, cameraName, cameraView, dragged, is360, leadId, MOST_ANGLES, nudged, sameView, STRIP_PART, WIDTHS, widthOf, withWidth, zoomed, type Width } from "../lib/sphere";
+import { anglesOf, cameraName, cameraView, is360, leadId, MOST_ANGLES, sameView, WIDTHS, widthOf, withWidth, type Width } from "../lib/sphere";
 import { outAndBack } from "../lib/takeOut";
 import { formatTimecode } from "../lib/timecode";
 import { useImportHistory } from "../lib/useImportHistory";
@@ -33,10 +38,6 @@ import { Segmented } from "../ui/Segmented";
 const ASPECT = 16 / 9;
 /** Keys and the wheel save once they rest, as one step of Undo. */
 const REST_MS = 400;
-/** This much scrolling is one step of Width. */
-const WHEEL_STEP = 80;
-const WHEEL_GAP_MS = 220;
-
 /** Where each angle looks while it is aimed: on screen at once, saved when the hand lets go. */
 function useAiming(projectId: string, cameras: Camera[], save: (label: string, apply: () => Promise<boolean>, revert: () => Promise<boolean>) => Promise<unknown>, onChanged: () => Promise<unknown>) {
   const [drafts, setDrafts] = useState<Record<string, SphereView>>({});
@@ -160,7 +161,7 @@ function usePlayback(lead: Camera | null) {
     },
     onError: () => setFailed(src),
   } as const;
-  return { rec, at, total, seek: (t: number) => setAt(Math.max(0, Math.min(total, t))), playing: playing && can, toggle: () => setPlaying((p) => !p), can, failed: !!src && failed === src, props };
+  return { rec, local, at, total, seek: (t: number) => setAt(Math.max(0, Math.min(total, t))), playing: playing && can, toggle: () => setPlaying((p) => !p), can, failed: !!src && failed === src, props };
 }
 
 export default function AnglesScreen() {
@@ -174,7 +175,8 @@ export default function AnglesScreen() {
   const last = useRef<string | null>(null);
   if (cam) last.current = leadId(cam);
   const lead = project.cameras.find((c) => c.id === last.current && is360(c)) ?? null;
-  const angles = lead ? anglesOf(project.cameras, lead.id) : [];
+  const angles = useMemo(() => (lead ? anglesOf(project.cameras, lead.id) : []), [project.cameras, lead]);
+  const [turning, setTurning] = useState<Record<string, boolean>>({});
 
   const aiming = useAiming(project.id, project.cameras, steps.save, refetch);
   const { viewOf, show, commit, step, flush } = aiming;
@@ -185,67 +187,72 @@ export default function AnglesScreen() {
   const { view: colourView } = useColour(project.id);
   const colours = useMemo(() => liveColours(project.id, colourView), [project.id, colourView]);
 
-  const startDrag = useWindowDrag();
-  const [grabbing, setGrabbing] = useState(false);
-  const onGrab = (e: PointerEvent<HTMLDivElement>) => {
-    if (!cam || readOnly || e.button !== 0) return;
+  // a 360 camera that follows the DJ: what shows is the view turned with them
+  const { paths, again, refresh } = useFollows(project.id, useMemo(() => followsIn(angles, []), [angles]));
+  const following = !!cam && (turning[cam.id] ?? !!cam.follow);
+  const found = cam && following && play.rec ? paths(cam.recordings.find((r) => leadRec(r) === play.rec!.id)?.id ?? "", cameraView(cam)) : null;
+  const path = found?.path ?? null;
+  const shown = useCallback((v: SphereView, t: number) => (path ? followed(path, v, t) : v), [path]);
+  const from = useRef<{ id: string; view: SphereView; t: number } | null>(null);
+  const put = (v: SphereView) => from.current && show(from.current.id, through(path, from.current.view, from.current.t, () => v));
+  const [error, setError] = useState<string | null>(null);
+  const airRec = cam?.recordings.find((r) => leadRec(r) === play.rec?.id) ?? null;
+  // "this is the DJ": the next click on the picture picks them
+  const [pickOn, setPickOn] = useState<string | null>(null);
+  const picking = !!cam && !!path && pickOn === cam.id;
+  const setPicking = (on: boolean) => {
     flush();
-    const box = e.currentTarget.getBoundingClientRect();
-    const [x, y, from, id] = [e.clientX, e.clientY, viewOf(cam), cam.id];
-    if (!box.width) return;
-    setGrabbing(true);
-    startDrag({
-      move: (m) => show(id, dragged(from, ASPECT, (m.clientX - x) / box.width, (m.clientY - y) / box.height)),
-      up: () => commit(id),
-      cancel: () => show(id, null),
-      end: () => setGrabbing(false),
-    });
+    if (on && play.playing) play.toggle();
+    setPickOn(on && cam ? cam.id : null);
   };
-  const onLook = (e: PointerEvent<HTMLDivElement>) => {
-    if (!cam || readOnly || e.button !== 0) return;
-    e.preventDefault();
+  const sayDj = (done: Promise<void>) => {
+    setPickOn(null);
+    setError(null);
+    done.catch((e) => setError(describeError(e, "Couldn't save who the DJ is. Try again.")));
+  };
+  const hand = useAimHand({
+    off: !cam || readOnly,
+    aspect: ASPECT,
+    grab: () => {
+      if (!cam) return null;
+      flush();
+      // it stands still while it is aimed: the DJ would walk away under the hand
+      if (path && play.playing) play.toggle();
+      from.current = { id: cam.id, view: viewOf(cam), t: play.local };
+      return shown(from.current.view, play.local);
+    },
+    show: put,
+    commit: () => from.current && commit(from.current.id),
+    cancel: () => from.current && show(from.current.id, null),
+    step: (to) => cam && step(cam.id, (v) => through(path, v, play.local, to)),
+    pick: picking
+      ? (at) => {
+          if (!at || !airRec) return setPickOn(null);
+          sayDj(pickDj(project.id, cam, airRec, play.local, placeIn(shown(viewOf(cam), play.local), ASPECT, at.x, at.y), steps.save, refresh));
+        }
+      : null,
+  });
+  const setFollow = (on: boolean) => {
+    if (!cam || on === following) return;
     flush();
-    const box = e.currentTarget.getBoundingClientRect();
-    const [from, id] = [viewOf(cam), cam.id];
-    if (!box.width) return;
-    const look = (m: { clientX: number; clientY: number }) =>
-      show(id, nudged({ ...from, yaw: 0, pitch: 0 }, ((m.clientX - box.left) / box.width) * 360 - 180, (0.5 - (m.clientY - box.top) / box.height) * 180 * STRIP_PART));
-    look(e);
-    startDrag({ move: look, up: () => commit(id), cancel: () => show(id, null) });
-  };
-  const onKey = (e: KeyboardEvent) => {
-    if (!cam || readOnly || e.metaKey || e.ctrlKey || e.altKey) return;
-    const by = e.shiftKey ? 10 : 2;
-    const turn = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, by], ArrowDown: [0, -by] }[e.key];
-    const zoom = e.key === "+" || e.key === "=" ? -1 : e.key === "-" ? 1 : 0;
-    if (!turn && !zoom) return;
-    e.preventDefault();
-    step(cam.id, (v) => (turn ? nudged(v, turn[0], turn[1]) : zoomed(v, zoom as 1 | -1)));
-  };
-  // a wheel listener of its own: React's can't keep the page from scrolling
-  const pic = useRef<HTMLDivElement>(null);
-  const zoomBy = useRef<(by: 1 | -1) => void>(() => {});
-  zoomBy.current = (by) => cam && !readOnly && step(cam.id, (v) => zoomed(v, by));
-  const has = !!cam;
-  useEffect(() => {
-    const el = pic.current;
-    if (!el) return;
-    let [sum, at] = [0, 0];
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      if (e.timeStamp - at < WHEEL_GAP_MS) return;
-      // a pinch says less than a scroll
-      sum += e.ctrlKey ? e.deltaY * 8 : e.deltaMode ? e.deltaY * 30 : e.deltaY;
-      if (Math.abs(sum) < WHEEL_STEP) return;
-      zoomBy.current(sum > 0 ? 1 : -1);
-      [sum, at] = [0, e.timeStamp];
+    // as it was just aimed: the project may not have that yet
+    const [id, was] = [cam.id, { view: viewOf(cam), follow: !!cam.follow }];
+    const to = { view: on ? was.view : shown(was.view, play.local), follow: on };
+    const send = async (x: typeof was) => {
+      setTurning((all) => ({ ...all, [id]: x.follow }));
+      try {
+        await api.aimAngle(project.id, id, x.view, x.follow);
+        await refetch().catch(() => undefined);
+        return true;
+      } finally {
+        setTurning(({ [id]: _, ...rest }) => rest);
+      }
     };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [has]);
+    setError(null);
+    steps.save(`${on ? "Follow the DJ with" : "Hold"} ${cam.label}${on ? "" : " still"}`, () => send(to), () => send(was)).catch((e) => setError(describeError(e, "Couldn't change the camera. Try again.")));
+  };
 
   const [adding, setAdding] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const go = (id: string) => {
     flush();
     navigate(`${home}/angles/${id}`, { replace: true });
@@ -278,8 +285,11 @@ export default function AnglesScreen() {
     }
   };
 
-  if (!cam) return <Navigate to={lead ? `${home}/angles/${lead.id}` : home} replace />;
-  const view = viewOf(cam);
+  const base = cam ? viewOf(cam) : null;
+  const looks = useMemo(() => (base && path ? (t: number) => shown(base, t) : base), [base, path, shown]);
+  if (!cam || !base) return <Navigate to={lead ? `${home}/angles/${lead.id}` : home} replace />;
+  const view = base;
+  const still = shown(view, play.local);
   const next = importNext(project, jobs);
   const fps = project.settings.fps ?? play.rec?.media[0]?.fps ?? { num: 30, den: 1 };
   const why = play.failed ? "Couldn't play the preview." : !play.can ? "The preview isn't ready yet" : null;
@@ -293,29 +303,27 @@ export default function AnglesScreen() {
       <div className="angles">
         <div className="angles-stage">
           <div className="angles-pic">
-            {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- dragged and moved with the arrow keys: no role is for a picture aimed in two directions */}
+            { }
             <div
-              ref={pic}
-              className={`angles-view${grabbing ? " grabbing" : ""}`}
+              className={`angles-view${hand.grabbing ? " grabbing" : ""}${picking ? " picking" : ""}`}
               role="group"
               // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the arrow keys aim it
               tabIndex={0}
-              aria-label={`${cam.label} picture. The arrow keys aim it, plus and minus zoom.`}
-              onPointerDown={onGrab}
-              onKeyDown={onKey}
+              aria-label={`${cam.label} picture. ${picking ? `${PICK_TIP}. Enter picks who is in the middle, Escape stops.` : "The arrow keys aim it, plus and minus zoom."}`}
+              {...hand.picture}
             >
-              <AnglePicture projectId={project.id} camera={cam} image={image} view={view} />
+              <AnglePicture projectId={project.id} camera={cam} image={image} view={still} />
               {play.rec && play.can && (
                 <div className="angles-video" key={play.rec.id}>
                   <video {...play.props} src={api.proxyUrl(project.id, play.rec.id)} aria-hidden="true" />
-                  <ColourCanvas cube={colours[play.rec.id]?.preview ?? null} view={view} />
+                  <ColourCanvas cube={colours[play.rec.id]?.preview ?? null} view={looks} still={cameraView(cam)} />
                 </div>
               )}
               <span className="angles-tag name">
                 {angleChip(project.cameras, cam.id)}
                 {cam.label}
               </span>
-              {!readOnly && <span className="angles-tag hint-tag">Drag to aim, scroll to zoom</span>}
+              {!readOnly && <span className="angles-tag hint-tag">{picking ? PICK_TIP : "Drag to aim, scroll to zoom"}</span>}
             </div>
           </div>
           <div className="panel angles-transport">
@@ -334,7 +342,7 @@ export default function AnglesScreen() {
           <SphereStrip
             src={src}
             selected={cam.id}
-            onLook={readOnly ? undefined : onLook}
+            onLook={readOnly ? undefined : hand.onLook}
             angles={[...angles].sort((a, b) => Number(a.id === cam.id) - Number(b.id === cam.id)).map((c) => ({ id: c.id, view: viewOf(c), color: cameraColor(project.cameras, c.id) }))}
           />
         </div>
@@ -379,6 +387,14 @@ export default function AnglesScreen() {
             key={cam.id}
             cam={cam}
             width={widthOf(view)}
+            follow={following}
+            onFollow={setFollow}
+            note={
+              <>
+                <FollowNote status={found?.status ?? null} onAgain={() => airRec && again({ recId: airRec.id, view: cameraView(cam) })} />
+                {(found?.status === "found" || !!found?.picks?.length) && <PickRow picking={picking} picked={!!found?.picks?.length} disabled={readOnly || !play.can} onPicking={setPicking} onUnpick={() => sayDj(unpickDj(project.id, cam, found?.picks ?? [], steps.save, refresh))} />}
+              </>
+            }
             onWidth={(w) => {
               flush();
               show(cam.id, withWidth(view, w));
@@ -391,8 +407,8 @@ export default function AnglesScreen() {
   );
 }
 
-/** The picked angle's own: how wide, its name and what it shows. */
-function AngleSettings({ cam, width, onWidth }: { cam: Camera; width: Width; onWidth: (w: Width) => void }) {
+/** The picked angle's own: how wide, whether it follows the DJ, its name and what it shows. */
+function AngleSettings({ cam, width, onWidth, follow, onFollow, note }: { cam: Camera; width: Width; onWidth: (w: Width) => void; follow: boolean; onFollow: (on: boolean) => void; note: ReactNode }) {
   const { project, refetch, readOnly } = useProjectCore();
   const { view, save, saveError } = useCameraSave(project.id, cam, refetch);
   return (
@@ -400,6 +416,11 @@ function AngleSettings({ cam, width, onWidth }: { cam: Camera; width: Width; onW
       <div className="angles-field">
         <h3>Width</h3>
         <Segmented label="Width" options={WIDTHS.map(({ value, label }) => ({ value, label }))} value={width} disabled={readOnly} onChange={onWidth} />
+      </div>
+      <div className="angles-field">
+        <h3>Camera</h3>
+        <Segmented label="Camera" options={[{ value: false, label: "Hold still" }, { value: true, label: "Follow the DJ" }]} value={follow} disabled={readOnly} onChange={onFollow} />
+        {note}
       </div>
       <div className="angles-field">
         <h3>Name</h3>
