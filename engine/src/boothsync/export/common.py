@@ -26,7 +26,7 @@ from boothsync.export.mixdown import seq_fps
 from boothsync.export.timeline import ClipItem, CutColour, ExportSequence, Keyframe, Light, Lumetri, Marker, Media, Param, Transition
 from boothsync.grade import cut_colour, graded_cameras
 from boothsync.media.as_filmed import as_whole, assumed_matrix, read_as, unsqueezed
-from boothsync.media.ffmpeg import read_args
+from boothsync.media.ffmpeg import FFmpegError, read_args
 from boothsync.media.log_curves import LOG_PROFILES
 from boothsync.media.probe import picture_seconds
 from boothsync.media.turning import Feeds, TurnFailed
@@ -150,7 +150,7 @@ class Builder:
                     subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *source, *vf, "-frames:v", "1", str(part)],
                                    check=True, capture_output=True, timeout=60)
                 os.replace(part, path)
-            except (OSError, subprocess.SubprocessError, TurnFailed) as exc:
+            except (OSError, subprocess.SubprocessError, TurnFailed, FFmpegError) as exc:
                 log.warning("couldn't write the held frame %s: %s", path, exc)
                 part.unlink(missing_ok=True)
             if not path.exists():

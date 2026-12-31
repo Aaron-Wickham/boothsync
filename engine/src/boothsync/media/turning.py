@@ -143,6 +143,12 @@ class Turner:
         self._kept[k] = (view, out)
         return out
 
+    def black(self) -> bytes:
+        w, h = self.out
+        most = 4 if self.kind is np.uint16 else 1
+        y, c = np.full(w * h, 16 * most, self.kind), np.full(2 * ((w + 1) // 2) * ((h + 1) // 2), 128 * most, self.kind)
+        return y.tobytes() + c.tobytes()
+
     def cut(self, frame: bytes | bytearray, view: View | None) -> bytes:
         t = self.torch
         (W, H), n = self.size, 0
@@ -268,15 +274,24 @@ class _Feed:
                 ahead: queue.Queue[bytes] = queue.Queue(maxsize=2)
                 reader = threading.Thread(target=self._read_ahead, args=(out, turner.bytes_in, ahead), name="boothsync-reading", daemon=True)
                 reader.start()
+                last = b""
                 for n in range(self.frames):
                     frame = ahead.get()
                     if len(frame) < turner.bytes_in:
                         if self.stop.is_set():
                             return
-                        self.proc.wait()
+                        ended = self.proc.wait()
                         err.seek(0)
-                        raise TurnFailed(err.read()[-2000:].decode(errors="replace").strip() or f"it ended after {n} of {self.frames} frames")
-                    if not self._write(fd, turner.cut(frame, self.view_at(n))):
+                        said = err.read()[-2000:].decode(errors="replace").strip()
+                        if self.pair is None or ended != 0 or said:
+                            raise TurnFailed(said or f"it ended after {n} of {self.frames} frames")
+                        # one lens's picture is over before this: its last one stays, as with any file that stops early
+                        last = last or turner.black()
+                        while n < self.frames and self._write(fd, last):
+                            n += 1
+                        return
+                    last = turner.cut(frame, self.view_at(n))
+                    if not self._write(fd, last):
                         return
                 err.seek(0)
                 self.said = err.read()[-2000:].decode(errors="replace").strip()

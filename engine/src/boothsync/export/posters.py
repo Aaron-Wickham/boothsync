@@ -26,7 +26,7 @@ from boothsync.export.recipe import Spec
 from boothsync.media.turning import Feeds, TurnFailed
 from boothsync.export.render import Looks, frame_command, is_still, item_at, item_graph, item_input, scaled_size
 from boothsync.export.timeline import ClipItem, ExportSequence, Media
-from boothsync.media.ffmpeg import one_shot
+from boothsync.media.ffmpeg import FFmpegError, one_shot
 
 log = logging.getLogger(__name__)
 
@@ -124,7 +124,7 @@ def picked_frame(seq: ExportSequence, frame: int, looks: Looks, folder: Path, wi
                 if cmd is None:
                     return None
                 proc = one_shot(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *cmd])
-        except TurnFailed as exc:
+        except (TurnFailed, FFmpegError, OSError) as exc:
             log.warning("couldn't draw the poster: %s", exc)
             return None
         if proc.returncode != 0 or not out.is_file():
@@ -166,7 +166,7 @@ def write_posters(jobs: Sequence[tuple[ExportSequence, int, Path]], looks: Looks
         seq, around, dest = jobs[k]
         try:
             return write_poster(seq, around, looks, dest, folder, proxies, k in exact)
-        except (OSError, TurnFailed):
+        except (OSError, TurnFailed, FFmpegError):
             log.warning("couldn't write the poster %s", dest, exc_info=True)
             return None
         finally:

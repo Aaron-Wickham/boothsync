@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from boothsync.ai.read_tools import _close
+from boothsync.api.services import _one_size
 from boothsync.media import insv, seam
 from boothsync.media.gopro import collect_media_files, group_recordings, left_out
 from boothsync.media.probe import CantUse, probe_file
@@ -65,8 +66,8 @@ def test_the_preview_is_the_room(tmp_path, kind, order):
 
 @pytest.mark.parametrize("off", [0.0225, -0.03])
 def test_lenses_that_are_not_quite_as_the_notes_say_still_meet(tmp_path, off):
-    f = make_insv(tmp_path, "tracks", off=off)[0]
-    said, now = insv.lenses_of(f, [(480, 480)] * 2)[0], probe_file(f).lenses
+    f = make_insv(tmp_path, "tracks", off=off, side=960, near=(2.0, 60.0))[0]
+    said, now = insv.lenses_of(f, [(960, 960)] * 2)[0], probe_file(f).lenses
     for a, b in zip(said.pair, now.pair):
         assert b.fx / a.fx == pytest.approx(1 / (1 - off), abs=0.004)
 
@@ -74,6 +75,12 @@ def test_lenses_that_are_not_quite_as_the_notes_say_still_meet(tmp_path, off):
 def test_lenses_that_meet_are_left_as_the_notes_say(tmp_path):
     f = make_insv(tmp_path, "tracks")[0]
     assert probe_file(f).lenses == insv.lenses_of(f, [(480, 480)] * 2)[0]
+
+
+@pytest.mark.parametrize("near", [(0.5, 60.0), (0.5, 120.0), (1.0, 120.0), (2.0, 180.0)])
+def test_someone_close_to_the_camera_is_not_taken_for_a_fault_of_the_lenses(tmp_path, near):
+    f = make_insv(tmp_path, "tracks", side=960, near=near)[0]
+    assert probe_file(f).lenses == insv.lenses_of(f, [(960, 960)] * 2)[0]
 
 
 @pytest.mark.parametrize("dots", [lambda rng: rng.normal(128, 40, (480, 960)), lambda rng: rng.normal(4, 1, (480, 960)), lambda rng: np.zeros((480, 960))])
@@ -255,3 +262,48 @@ def test_a_missing_second_file_is_a_missing_recording(client, insta, tmp_path):
     assert project(client, pid)["cameras"][0]["recordings"][0]["offline"] is True
     (tmp_path / "away.insv").rename(files[1])
     assert project(client, pid)["cameras"][0]["recordings"][0]["offline"] is False
+
+
+def test_one_camera_has_one_size(tmp_path):
+    a, b, c = (make_insv(tmp_path, "tracks", no=n)[0] for n in (1, 2, 3))
+    infos = {f: probe_file(f) for f in (a, b, c)}
+    big = infos[b].lenses.model_copy(update={"pair": [p.model_copy(update={"fx": p.fx * 1.02, "fy": p.fy * 1.02}) for p in infos[b].lenses.pair]})
+    odd = infos[b].model_copy(update={"lenses": big})
+    size = lambda m: [round(p.fx, 6) for p in m.lenses.pair]  # noqa: E731
+    got = _one_size({a: infos[a], b: odd, c: infos[c]}, [])
+    assert size(got[a]) == size(got[b]) == size(got[c]) == size(infos[a])
+    assert size(_one_size({a: infos[a]}, [odd])[a]) == size(odd)  # as what the project has
+
+
+@pytest.mark.parametrize("kind", ["files", "tracks"])
+def test_a_lens_that_stops_first_ends_the_recording_and_never_a_save(tmp_path, kind):
+    files = make_insv(tmp_path, kind, seconds=4)
+    if kind == "files":
+        short = tmp_path / "short.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "mp4", "-i", str(files[1]), "-t", "3", "-c", "copy", str(short)], check=True)
+        short.replace(files[1])
+    else:
+        tail = files[0].read_bytes()
+        trailer = tail[-(int.from_bytes(tail[-40:-36], "little")):]
+        short = tmp_path / "short.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "mp4", "-i", str(files[0]), "-t", "3", "-f", "mp4", "-i", str(files[0]), "-map", "0:v:0", "-map", "1:v:1", "-map", "1:a",
+                        "-c", "copy", str(short)], check=True)
+        files[0].write_bytes(short.read_bytes() + trailer)
+    info = probe_file(files[0])
+    assert info.duration_s == pytest.approx(3.0, abs=0.15)
+    with Feeds() as f:  # asked for a time past it anyway
+        args, _ = f.add(str(files[0]), ["-ss", "3.5"], [], (320, 180), "30", 5, lambda n: View(), info.lenses)
+        done = subprocess.run(["ffmpeg", "-v", "error", *args, "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, timeout=60)
+    assert len(done.stdout) == 5 * 320 * 180
+
+
+def test_a_frame_with_the_file_gone_is_no_frame(client, insta):
+    pid, cam, files = insta
+    client.put(f"/api/projects/{pid}/sync/{project(client, pid)['cameras'][0]['recordings'][0]['id']}", json={"offset_s": 0.0})
+    wait_idle(client, pid)
+    gen(client, pid)
+    away = files[0].with_suffix(".away")
+    files[0].rename(away)
+    r = client.get(url(pid, "/video/frame"), params={"t": 20, "which": "set", "w": 640})
+    away.rename(files[0])
+    assert r.status_code == 409, r.text

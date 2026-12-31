@@ -237,14 +237,14 @@ def probe_file(path: Path) -> MediaInfo:
         interlaced=halves,
     )
     if video is not None and path.suffix.lower() == ".insv":
-        return _two_lenses(info, [(int(s["width"]), int(s["height"])) for s in streams if s.get("codec_type") == "video"
-                                  and (s.get("disposition") or {}).get("attached_pic") != 1])
+        both = [s for s in streams if s.get("codec_type") == "video" and (s.get("disposition") or {}).get("attached_pic") != 1]
+        return _two_lenses(info, [(int(s["width"]), int(s["height"])) for s in both], [float(s["duration"]) for s in both if s.get("duration")])
     round_it = video is not None and shape == 1 and sphere.looks_like_sphere(path, video, width, height, duration)
     return sphere.as_sphere(info) if round_it else info
 
 
-def _two_lenses(info: MediaInfo, sizes: list[tuple[int, int]]) -> MediaInfo:
-    """Insta360's own file, as the 360 picture its two lenses make."""
+def _two_lenses(info: MediaInfo, sizes: list[tuple[int, int]], lengths: list[float]) -> MediaInfo:
+    """Insta360's own file, as the 360 picture its two lenses make: as long as both have one."""
     path = Path(info.path)
     half = insv.other_half(path)
     try:
@@ -259,11 +259,15 @@ def _two_lenses(info: MediaInfo, sizes: list[tuple[int, int]]) -> MediaInfo:
         try:
             there = run_ffprobe(other)
             v = next(s for s in there["streams"] if s.get("codec_type") == "video")
+            lengths = [*lengths, float(v.get("duration") or there["format"]["duration"])]
             ok = (int(v["width"]), int(v["height"])) == sizes[0] and abs(float(there["format"]["duration"]) - info.duration_s) <= 2.0
         except (FFmpegError, OSError, KeyError, ValueError, StopIteration):
             ok = False
         if not ok:
             raise CantUse(f"needs {other.name}, and that one can't be read or isn't as long. Copy both from the card again")
+    short = min(lengths, default=info.duration_s)
+    if short < info.duration_s - 0.2:
+        info = info.model_copy(update={"duration_s": short})
     lenses = seam.fitted(str(path), lenses, info.duration_s)
     return sphere.as_sphere(info.model_copy(update={"width": 2 * lenses.side, "height": lenses.side, "lenses": lenses, "camera_model": name or info.camera_model,
                                                     "pixel_aspect": None, "stored_size": None}))

@@ -70,6 +70,7 @@ from boothsync.media.cut_off import can_decode, picture_ends_early, picture_unti
 from boothsync.media.gopro import collect_media_files, group_recordings, left_out
 from boothsync.media.probe import CantUse, probe_file
 from boothsync.media.proxy import make_proxy
+from boothsync.media import insv
 from boothsync.media.sphere import as_flat, as_sphere, can_be_sphere, files_of, is_sphere, view_of
 from boothsync.media import waveform
 from boothsync.project.models import Camera, ColorProfile, Framing, MediaInfo, PreAccept, Project, Recording, SyncResult, View
@@ -285,6 +286,32 @@ def _not_added(why: list[str]) -> str:
 
 def _clock(s: float) -> str:
     return f"{int(s // 3600)}:{int(s % 3600 // 60):02d}:{int(s % 60):02d}" if s >= 3600 else f"{int(s // 60)}:{int(s % 60):02d}"
+
+
+def _one_size(new: dict[Path, MediaInfo], had: list[MediaInfo]) -> dict[Path, MediaInfo]:
+    """A 360 camera's files one after another are read with lenses of one size: each is measured by itself (media/seam.py), and one
+    that says nothing would show the same place a little elsewhere. The project's files say it, else the middle one of these."""
+    def of(m: MediaInfo) -> tuple | None:
+        return (insv.serial_of(Path(m.path)), m.lenses.side, m.lenses.kind) if m.lenses is not None else None
+
+    known: dict[tuple, list[tuple[float, float]]] = {}
+    for m in had:
+        if (who := of(m)) is not None and who[0]:
+            known.setdefault(who, [(p.fx, p.fy) for p in m.lenses.pair])
+    mine: dict[tuple, list[MediaInfo]] = {}
+    for m in new.values():
+        if (who := of(m)) is not None and who[0]:
+            mine.setdefault(who, []).append(m)
+    for who, files in mine.items():
+        sizes = sorted(([(p.fx, p.fy) for p in m.lenses.pair] for m in files), key=lambda x: x[0])
+        known.setdefault(who, sizes[len(sizes) // 2])
+    out = {}
+    for f, m in new.items():
+        if (who := of(m)) in known:
+            pair = [p.model_copy(update={"fx": fx, "fy": fy}) for p, (fx, fy) in zip(m.lenses.pair, known[who])]
+            m = m.model_copy(update={"lenses": m.lenses.model_copy(update={"pair": pair})})
+        out[f] = m
+    return out
 
 
 class Services:
@@ -1673,6 +1700,7 @@ class Services:
             infos[f] = info
         if not infos:
             raise JobError("said", _not_added(failures))
+        infos = _one_size(infos, [m for c in self.load(project_id).cameras for r in c.recordings for m in r.media])
         recordings = group_recordings([f for f in files if f in infos and str(f.resolve()) not in had], infos,
                                       [Path(f) for f in had])
         for rec in recordings:
