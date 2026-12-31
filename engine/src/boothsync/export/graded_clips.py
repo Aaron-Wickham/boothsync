@@ -3,6 +3,9 @@ to point at in place of the camera's own. A file covers its cut and half a secon
 Where the picture sits (Scale, Position, Motion, fades) stays in the editor's timeline and is never drawn in. Neither is a
 vignette: it belongs to the frame, and here it would be cropped and zoomed with the camera's picture.
 
+An angle of a 360 camera always gets such a file, as an editor would show the whole sphere: with Graded clips off, or in the
+sequence of all cameras, in HEVC and as filmed, its colour left to the editor like any camera's (`plan(graded=False)`).
+
 A file is named after its camera and a key of all that made it, so exporting again makes only what changed."""
 from __future__ import annotations
 
@@ -19,11 +22,13 @@ from boothsync.export.mixdown import seq_fps
 from boothsync.export.render import (
     Looks, RenderCancelled, RenderFailed, _encoders, _param, drawn_on, is_still, item_input, rate_str, run,
 )
-from boothsync.export.recipe import PRORES, Spec, encoder_args
+from boothsync.export.recipe import PRORES, Spec, auto_mbps, encoder_args
 from boothsync.export.timeline import ClipItem, ExportSequence, Media
 from boothsync.grade import Look, key, look_filters
 from boothsync.jobs.failure import JobError, classify
 from boothsync.media.as_filmed import SAY_709, as_whole, read_as
+from boothsync.media.sphere import view_filter, view_name
+from boothsync.project.models import View
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +51,8 @@ class GradedClip:
     w: int
     h: int
     ease: tuple[int, int] | None = None  # how many frames its first is into its cut, and the cut's length, for a colour that changes over it
+    view: View | None = None  # where it looks in a 360 file
+    graded: bool = True  # False: a 360 angle as filmed
 
     @property
     def made(self) -> bool:
@@ -87,11 +94,22 @@ def _key(m: Media, look: Look, known: dict[str, list[int]], *more) -> str:
     return hashlib.sha256(repr(what).encode()).hexdigest()[:10]
 
 
+def has_360(seq: ExportSequence) -> bool:
+    ids = {m.id for m in seq.media if m.sphere}
+    return bool(ids) and any(i.media_id in ids for t in seq.video for i in t)
+
+
+def _spec(c: GradedClip, fps: float) -> Spec:
+    # twice what a finished video needs: this one is graded and saved again
+    return PLAIN_422 if c.graded else Spec(c.w, c.h, "hevc", mbps=2 * auto_mbps("hevc", c.w, c.h, fps))
+
+
 def plan(seq: ExportSequence, looks: Looks, folder: Path, name_of: Callable[[str], str],
-         known: dict[str, list[int]] | None = None) -> tuple[list[GradedClip], ExportSequence]:
+         known: dict[str, list[int]] | None = None, graded: bool = True) -> tuple[list[GradedClip], ExportSequence]:
     """The files `seq`'s picture needs in `folder` (`name_of(recording id)`: its camera), and the sequence with them in
     place of the camera's own. A clip with no colour to add keeps its own file. `known`: {a camera's file: its size and
-    time}, brought up to date here, so files made earlier are found while the camera's drive is away."""
+    time}, brought up to date here, so files made earlier are found while the camera's drive is away. Not `graded`: only
+    the 360 ones, without their colour."""
     known = {} if known is None else known
     media = {m.id: m for m in seq.media}
     hz = seq_fps(seq.rate)
@@ -102,35 +120,41 @@ def plan(seq: ExportSequence, looks: Looks, folder: Path, name_of: Callable[[str
     for track in seq.video:
         out = []
         for item in track:
-            m, look = media.get(item.media_id), _colour(looks(item))
-            if m is None or look is None or not m.width or not m.height:
+            m, look = media.get(item.media_id), _colour(looks(item)) if graded else None
+            # an editor can't show a 360 file's view: that always gets a file, with or without colour
+            if m is None or (look is None and not m.sphere) or not m.width or not m.height:
                 out.append(item)
                 continue
-            look = drawn_on(look, m)
+            look = drawn_on(look, m) if look is not None else Look()
             still = is_still(m)
             first = 0 if still else max(0, item.src_in - handle)
             last = 1 if still else max(item.src_out, min(m.duration, item.src_out + handle))
             share = 1.0 if still else _share(item)
             w, h = (2 * round(x * share / 2) for x in (m.width, m.height))
             ease = (item.start - (item.src_in - first) - look.over[0], look.over[1] - look.over[0]) if look.over is not None and look.end is not None else None
-            k = _key(m, look, known, first, last, w, h, rate_str(seq), *((ease, key(look.end)) if ease else ()))
+            k = _key(m, look, known, first, last, w, h, rate_str(seq), *((ease, key(look.end)) if ease else ()), *((view_name(item.view or View()),) if m.sphere else ()), *(() if graded else ("plain",)))
             path = folder / f"{name_of(item.rec_id or '')} {k}{'.png' if still else '.mov'}"
-            clips.setdefault(path, GradedClip(path, m, look, first, last - first, w, h, ease))
-            mine = new.setdefault(path, Media(id=f"graded-{len(new) + 1}", path=str(path), duration=m.duration if still else last - first, width=w, height=h))
+            clips.setdefault(path, GradedClip(path, m, look, first, last - first, w, h, ease, item.view if m.sphere else None, graded))
+            mine = new.setdefault(path, Media(id=f"graded-{len(new) + 1}", path=str(path), duration=m.duration if still else last - first, width=w, height=h,
+                                               **({} if graded else {"hdr": m.hdr})))
             grow = m.width / w
             params = [p if p.name != "scale" or grow == 1 else p.model_copy(update={
                 "value": p.value * grow, "keys": [x.model_copy(update={"value": x.value * grow}) for x in p.keys]}) for p in item.params]
             out.append(item.model_copy(update={
-                "media_id": mine.id, "src_in": item.src_in - first, "src_out": item.src_out - first, "params": params,
-                "rec_id": None, "lumetri": None, "log": None, "colour": None, "colour_file": None, "graded": False}))
+                "media_id": mine.id, "src_in": item.src_in - first, "src_out": item.src_out - first, "params": params, "view": None,
+                **({"name": name_of(item.rec_id)} if m.sphere and item.rec_id else {}),  # its file's name is on every angle of it
+                **({"rec_id": None, "lumetri": None, "log": None, "colour": None, "colour_file": None, "graded": False} if graded else {})}))
         tracks.append(out)
-    markers = [x for x in seq.markers if x.kind != "colour"]  # nothing is left to add
+    markers = [x for x in seq.markers if not graded or x.kind != "colour"]  # nothing is left to add
     return list(clips.values()), seq.model_copy(update={"video": tracks, "media": [*seq.media, *new.values()], "markers": markers})
 
 
 def size_of(clips: Sequence[GradedClip], fps: float) -> int:
     """About how many bytes they take."""
-    return round(sum(c.w * c.h * fps * PRORES["422"][1] / 8 * c.frames / fps for c in clips if c.path.suffix == ".mov"))
+    def rate(c: GradedClip) -> float:
+        return c.w * c.h * fps * PRORES["422"][1] if c.graded else _spec(c, fps).mbps * 1e6
+
+    return round(sum(rate(c) / 8 * c.frames / fps for c in clips if c.path.suffix == ".mov"))
 
 
 def _command(c: GradedClip, seq: ExportSequence, luts: Path, enc: list[str], out: Path) -> list[str]:
@@ -140,16 +164,21 @@ def _command(c: GradedClip, seq: ExportSequence, luts: Path, enc: list[str], out
     pre = as_whole(c.media) + ([read_as(c.media.matrix)] if c.media.matrix is not None else [])
     if not still:
         pre += [f"fps={rate_str(seq)}:start_time=0", f"tpad=stop_mode=clone:stop={c.frames}", f"trim=end_frame={c.frames}", "setpts=PTS-STARTPTS"]
+    if c.media.sphere:
+        pre.append(view_filter(c.view or View(), c.media.width or c.w, c.media.height or c.h))
     size = f"scale=w={c.w}:h={c.h}:flags=bicubic:out_range=tv"  # a full-range camera's too
     look = look_filters(c.look, luts, c.w, c.h, rate_str(seq), "g", grain=not still, ease=(f"(N+{c.ease[0]})/{c.ease[1]}", c.frames) if c.ease else None,
                         since=c.media.starts + c.first / seq_fps(seq.rate), frames=c.frames)
-    end = ["format=rgb24"] if still else ["format=yuv422p10", SAY_709]
-    graph = ",".join([*pre, size, "format=gbrp10", *look, *end, "setsar=1"])
+    end = ["format=rgb24"] if still else ["format=yuv422p10" if c.graded else "format=yuv420p10", SAY_709]
+    if c.graded:
+        graph = ",".join([*pre, size, "format=gbrp10", *look, *end, "setsar=1"])
+    else:  # as filmed
+        graph = ",".join([*pre, size, *([] if c.media.hdr else end), "setsar=1"])
     if still:
         return ["-i", c.media.path, "-filter_complex", f"[0:v]{graph}[out]", "-map", "[out]", "-frames:v", "1", str(out)]
     num = seq.rate.timebase * 1000 if seq.rate.ntsc else seq.rate.timebase
     return [*item_input(item, c.media, seq, c.frames), "-filter_complex", f"[0:v]{graph}[out]", "-map", "[out]", "-frames:v", str(c.frames), "-an",
-            "-r", rate_str(seq), "-video_track_timescale", str(num), *enc, "-color_range", "tv", "-colorspace", "bt709", str(out)]
+            "-r", rate_str(seq), "-video_track_timescale", str(num), *enc, *(["-color_range", "tv", "-colorspace", "bt709"] if c.graded or not c.media.hdr else ["-pix_fmt", "p010le"]), str(out)]
 
 
 def make(clips: Sequence[GradedClip], seq: ExportSequence, luts: Path, cancel: Callable[[], bool] | None = None,
@@ -158,6 +187,8 @@ def make(clips: Sequence[GradedClip], seq: ExportSequence, luts: Path, cancel: C
     are big). Answers what to say about how it went."""
     todo = [c for c in clips if not c.made]
     total = max(1, sum(c.frames for c in todo))
+    fps = seq_fps(seq.rate)
+    called = "graded clips" if any(c.graded for c in clips) else "360 clips"
     done: dict[Path, int] = {}
     made: list[Path] = []
     notes: list[str] = []
@@ -177,17 +208,17 @@ def make(clips: Sequence[GradedClip], seq: ExportSequence, luts: Path, cancel: C
 
         def tick(n: int) -> None:
             done[c.path] = min(n, c.frames)
-            say(sum(done.values()) / total, "Making graded clips")
+            say(sum(done.values()) / total, f"Making {called}")
 
         try:
             try:
-                run(_command(c, seq, luts, encoder_args(PLAIN_422, seq_fps(seq.rate), was_soft)[1], part), stop, tick)
+                run(_command(c, seq, luts, encoder_args(_spec(c, fps), fps, was_soft)[1], part), stop, tick)
             except RenderFailed as exc:
-                if was_soft or classify(exc) not in ("ffmpeg_failed", None) or " prores_ks " not in _encoders():
+                if was_soft or classify(exc) not in ("ffmpeg_failed", None) or (" prores_ks " if c.graded else " libx265 ") not in _encoders():
                     raise
-                log.warning("ProRes in hardware failed, using software: %s", exc)
+                log.warning("the encoder in hardware failed, using software: %s", exc)
                 soft = True
-                run(_command(c, seq, luts, encoder_args(PLAIN_422, seq_fps(seq.rate), True)[1], part), stop, tick)
+                run(_command(c, seq, luts, encoder_args(_spec(c, fps), fps, True)[1], part), stop, tick)
             if not Path(c.media.path).is_file():  # to ffmpeg that is no error: it holds the last picture it had
                 raise JobError("said", f"Can't find {Path(c.media.path).name}. Connect its drive, then try again.")
             os.replace(part, c.path)
@@ -224,7 +255,7 @@ def make(clips: Sequence[GradedClip], seq: ExportSequence, luts: Path, cancel: C
                 pass
         raise
     if soft:
-        notes.append("This Mac's video encoder couldn't make the graded clips, so they were made in software (slower).")
+        notes.append(f"This Mac's video encoder couldn't make the {called}, so they were made in software (slower).")
     say(1.0, "Done")
     return notes
 

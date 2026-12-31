@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Request
 
 from boothsync.api.services import Services, get_services
 from boothsync.jobs.queue import Job
-from boothsync.room import sound_rows
+from boothsync.room import row_name, sound_rows
 
 router = APIRouter(prefix="/api/jobs")
 
@@ -32,9 +32,10 @@ def _targets(svc: Services, project_id: str) -> dict[str, str]:
         return {}
     out: dict[str, str] = {}
     for cam in sound_rows(project):
-        out[cam.id] = cam.label
+        name = cam.label if getattr(cam, "angle_of", None) else row_name(cam)
+        out[cam.id] = name
         for rec in cam.recordings:
-            out[rec.id] = cam.label
+            out[rec.id] = name
     return out
 
 
@@ -54,7 +55,7 @@ def active_jobs(request: Request, svc: Services = Depends(get_services)) -> list
         where = targets[job.project_id].get(job.target or "")
         title = TITLES.get(job.kind, "Working")
         if job.kind == "render":
-            title = {"audio": "Saving the sound", "graded": "Making graded clips"}.get(job.target or "", title)
+            title = {"audio": "Saving the sound", "graded": f"Making {job.label or 'graded clips'}"}.get(job.target or "", title)
         out.append({**job.model_dump(), "project_name": names.get(job.project_id, ""),
                     "title": f"{title}: {where}" if where else title})
     for e in exports:

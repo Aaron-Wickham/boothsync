@@ -17,6 +17,7 @@ import { Segmented } from "../ui/Segmented";
 import ProxyFrame from "./ProxyFrame";
 import RoomWave from "./RoomWave";
 import type { SyncRow } from "./SyncTable";
+import { viewOf360 } from "../lib/sphere";
 
 interface Props {
   project: Project;
@@ -123,6 +124,7 @@ export default function SyncAll({ project, groups, attention, away, headingRef, 
                         src={rec.proxy_path ? api.proxyUrl(project.id, rec.id) : null}
                         original={original ? { projectId: project.id, recording: rec } : null}
                         cube={original ? colours[rec.id]?.original : colours[rec.id]?.preview}
+                        view={viewOf360(rec)}
                         recT={toRecording(t.at.sync, masterT)}
                         durationS={rec.duration_s}
                         frameS={frame}

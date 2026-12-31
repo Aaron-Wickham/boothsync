@@ -28,6 +28,7 @@ import { useSyncTraces } from "../lib/useSyncTraces";
 import { useSyncAudition } from "../lib/useSyncAudition";
 import { useSyncDecisions } from "../lib/useSyncDecisions";
 import { MS10, TIMEBAR_STEP_S, useSyncKeys } from "../lib/useSyncKeys";
+import { viewOf360 } from "../lib/sphere";
 
 export interface Props {
   project: Project;
@@ -152,6 +153,7 @@ export default function SyncInspector(props: Props) {
       src={rec.proxy_path ? api.proxyUrl(project.id, rec.id) : null}
       original={original ? { projectId: project.id, recording: rec } : null}
       cube={original ? colours[rec.id]?.original : colours[rec.id]?.preview}
+      view={viewOf360(rec)}
       recT={frameRecT}
       durationS={rec.duration_s}
       frameS={frame}

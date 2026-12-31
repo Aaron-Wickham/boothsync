@@ -87,7 +87,7 @@ def wanted(project: Project, rec_id: str | None = None) -> list[Wanted]:
 
     for row in sound_rows(project):
         for rec in row.recordings:
-            if rec_id in (None, rec.id) and rec.offline:
+            if rec_id in (None, rec.id) and rec.offline and rec.angle_of is None:
                 for path, info in _files_of(rec):
                     if not Path(path).exists():
                         want(path, info, rec.id)

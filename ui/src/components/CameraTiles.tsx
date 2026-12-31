@@ -9,9 +9,12 @@ import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import { TileGrid } from "../ui/Tile";
 import CamChip from "./CamChip";
 import RoomWave from "./RoomWave";
+import { seenFrom360, viewKey, viewOf360 } from "../lib/sphere";
 
 export interface CameraTileOption {
   id: string;
+  /** another name than the camera's own: a 360 camera's, where it isn't about one angle */
+  name?: string;
   /** tooltip (why it can't be picked, or what it hears) */
   title?: string;
   disabled?: boolean;
@@ -19,8 +22,9 @@ export interface CameraTileOption {
 
 /** One frame of the camera's footage, once a recording has a proxy (Import's camera picture). */
 export function TilePicture({ projectId, camera }: { projectId: string; camera: Camera }) {
-  const ready = camera.recordings.filter((r) => r.proxy_path || playsOriginal(r));
-  const v = ready.map((r) => r.id).join(".");
+  const ready = camera.recordings.filter((r) => r.proxy_path || playsOriginal(r) || seenFrom360(r));
+  const looks = viewOf360(camera.recordings[0]);
+  const v = ready.map((r) => r.id).join(".") + (looks ? `@${viewKey(looks)}` : "");
   const [broken, setBroken] = useState<string | null>(null);
   const show = ready.length > 0 && broken !== v;
   return (
@@ -69,7 +73,7 @@ export function CameraTiles({
         return [
           {
             value: o.id,
-            name: cam.label,
+            name: o.name ?? cam.label,
             title: o.title,
             disabled: o.disabled,
             picture: <TilePicture projectId={projectId} camera={cam} />,

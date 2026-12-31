@@ -30,6 +30,7 @@ from fastapi.responses import Response
 from pydantic import ValidationError
 
 from boothsync import watermarks
+from boothsync.angles import is_360, source_name
 from boothsync.api import system as system_api
 from boothsync.api.edit_service import Ctx, EditService, GenerateBody, cached_people
 from boothsync.api import export_saving as saving
@@ -62,15 +63,16 @@ from boothsync.export.framed import Framed
 from boothsync.export.video import at_video_rate, clip_mark, cut_frame, mark, spec_of
 from boothsync.export.text_outputs import text_outputs
 from boothsync.paths import app_dir
-from boothsync.room import find_room, heard_tracks, sound_rows, sound_view, with_room_audio
+from boothsync.room import find_room, heard_tracks, row_name, sound_rows, sound_view, with_room_audio
 from boothsync.grade import as_drawn, saved_state
 from boothsync.looks import is_plain
 from boothsync.media.audio_clip import CLIP_SR, MAX_CLIP_S, clip_samples, soft_limit, to_wav
 from boothsync.media.ffmpeg import FFmpegError, one_shot
 from boothsync.media.probe import audio_channels
+from boothsync.media.sphere import view_name, view_of
 from boothsync.edit.footage import recording_spans
 from boothsync.export.mixdown import seq_fps
-from boothsync.export.graded_clips import GradedClip, make as make_graded, older as older_graded, plan as plan_graded, size_of as graded_size
+from boothsync.export.graded_clips import GradedClip, has_360, make as make_graded, older as older_graded, plan as plan_graded, size_of as graded_size
 from boothsync.export.timeline import ClipItem, ExportSequence, Lumetri
 from boothsync.project.sync_state import current_result
 from boothsync.project.models import crowd_offset, ColourMatch, ExportSettings, LastExport, Project, Recording
@@ -205,7 +207,7 @@ def _gains(project: Project, settings: ExportSettings, master: Path, span: tuple
     held = free != gains
     gains = free
     if held or max(gains) >= MAX_DB - 1e-9:
-        label = next((c.label for c in sound_rows(project) if c.id == cam), None)
+        label = next((row_name(c) for c in sound_rows(project) if c.id == cam), None)
         if label is not None:
             capped.append(label)
     return gains
@@ -372,7 +374,7 @@ def _too_short(exc: ValueError) -> ApiError:
 
 
 def _label(project: Project, cam_id: str | None) -> str:
-    return next((c.label for c in sound_rows(project) if c.id == cam_id), "The room camera")
+    return next((row_name(c) for c in sound_rows(project) if c.id == cam_id), "The room camera")
 
 
 def _crowd_folder(project_dir: Path) -> Path:
@@ -620,8 +622,9 @@ def export_fingerprint(project: Project, shots, a) -> str:
         for r in cam.recordings:
             sync = project.sync.get(r.id)
             place = [sync.status, repr(to_master(sync, 0.0)), repr(to_master(sync, 1.0))] if sync else None
+            view = view_of(r)
             recs.append([r.id, r.files, r.color_override, place,
-                         [[m.path, m.duration_s, m.width, m.height, m.has_audio, m.color_profile] for m in r.media]])
+                         [[m.path, m.duration_s, m.width, m.height, m.has_audio, m.color_profile] for m in r.media]] + ([view_name(view)] if view else []))
         cams.append([cam.id, cam.label, recs] + ([cam.mic_distance_m] if cam.mic_distance_m else []))
     rooms = []
     for room in project.room_sounds:
@@ -660,11 +663,14 @@ GRADED_FROM = "graded.json"  # in the project's folder: {a camera's file: [its s
 
 @dataclasses.dataclass
 class GradedSet:
-    """The full set with a graded file for each clip that has a colour: what is to be made, and the sequence that uses it."""
+    """The full set with a graded file for each clip that has a colour: what is to be made, and the sequence that uses it.
+    Not `graded`: only the angles of 360 cameras have a file, as filmed."""
 
     seq: ExportSequence
     clips: list[GradedClip]
     folder: Path
+    graded: bool = True
+    stacked: ExportSequence | None = None  # every camera on its own track, when that is on
 
     def missing(self) -> list[GradedClip]:
         return [x for x in self.clips if not x.made]
@@ -673,11 +679,63 @@ class GradedSet:
         """409 graded_away when some can't be made: an export that quietly left their colour out would be found out in the editor."""
         away = sorted({Path(x.media.path).parent.name for x in self.clips if x.away})
         if away:
-            raise ApiError(409, {"error": "graded_away", "detail": f"Can't find the files in {', '.join(away)}. Connect their drive, or turn off Graded clips."})
+            raise ApiError(409, {"error": "graded_away", "detail": f"Can't find the files in {', '.join(away)}. Connect their drive{', or turn off Graded clips' if self.graded else ''}."})
 
 
-def graded_set(project: Project, project_dir: Path, seq: ExportSequence) -> GradedSet:
-    folder = saving.save_folder(project, project_dir) / f"{_fit(_safe_name(project.name))} graded clips"
+def stacked_of(built: Built) -> ExportSequence | None:
+    """The sequence of all cameras, as they were filmed; None when it is off."""
+    c = built.ctx
+    settings = c.project.export_settings
+    if not settings.multicam_sequence:
+        return None
+    start, _ = sequence_window(c.project, settings, c.a.music_span)
+    return stacked_sequence(c.project, built.seq, c.a, start, export_fps(c.project),
+                            colour_lumetri(c.project, built.edit.shots, c.a.music_span), audio_channels)
+
+
+def needs_clips(built: Built) -> bool:
+    """Whether an editors' file of the full set points at clips made for it: Graded clips is on, or a 360 camera is used."""
+    settings = built.ctx.project.export_settings
+    if settings.graded_clips or has_360(built.seq):
+        return True
+    stacked = stacked_of(built)
+    return stacked is not None and has_360(stacked)
+
+
+def graded_set(built: Built) -> GradedSet:
+    project, project_dir = built.ctx.project, built.ctx.project_dir
+    stacked = stacked_of(built)
+    return _clips_for(project, project_dir, built.seq, project.export_settings.graded_clips, stacked)
+
+
+def flat_clips(project: Project, project_dir: Path, seqs: list[ExportSequence]) -> tuple[list[GradedClip], list[ExportSequence]]:
+    """The files the 360 angles in the vertical clips' sequences need, and the sequences that use them."""
+    clips: dict[Path, GradedClip] = {}
+    out = []
+    for seq in seqs:
+        if has_360(seq):
+            cut = _clips_for(project, project_dir, seq, False, None)
+            clips.update((x.path, x) for x in cut.clips)
+            seq = cut.seq
+        out.append(seq)
+    return list(clips.values()), out
+
+
+def make_flat(project: Project, project_dir: Path, seqs: list[ExportSequence]) -> tuple[list[ExportSequence], list[str]]:
+    """The vertical clips' sequences with every 360 angle as a flat file, made now where it isn't there (they are short),
+    and what to say."""
+    clips, out = flat_clips(project, project_dir, seqs)
+    if not clips:
+        return seqs, []
+    cut = GradedSet(out[0], clips, clips[0].path.parent, False)
+    cut.check()
+    room_for(round(1.05 * graded_size(cut.missing(), seq_fps(out[0].rate))), cut.folder.parent)
+    notes = make_graded(clips, out[0], project_dir / "exports" / "looks")
+    return out, [*notes, "Keep the 360 clips folder with this file."]
+
+
+def _clips_for(project: Project, project_dir: Path, seq: ExportSequence, graded: bool, stacked: ExportSequence | None) -> GradedSet:
+    folder = saving.save_folder(project, project_dir) / f"{_fit(_safe_name(project.name))} {'graded' if graded else '360'} clips"
     names = {r.id: _fit(_safe_name(c.label), 60) for c in project.cameras for r in c.recordings}
     book = project_dir / GRADED_FROM
     try:
@@ -685,35 +743,48 @@ def graded_set(project: Project, project_dir: Path, seq: ExportSequence) -> Grad
     except (OSError, ValueError, AttributeError):
         known = {}
     was = json.dumps(known)
-    clips, out = plan_graded(seq, project_looks(as_drawn(project, project_dir), project_dir), folder, lambda i: names.get(i, "Clip"), known)
+    looks = project_looks(as_drawn(project, project_dir), project_dir)
+
+    def name_of(rec_id: str) -> str:
+        return names.get(rec_id, "Clip")
+
+    clips, out = plan_graded(seq, looks, folder, name_of, known, graded)
+    if stacked is not None:  # as filmed, as always: only its 360 angles need files
+        more, stacked = plan_graded(stacked, looks, folder, name_of, known, False)
+        clips = list({x.path: x for x in [*clips, *more]}.values())
     if json.dumps(known) != was:
         try:
             saving.write_over(book, json.dumps(known, indent=1, ensure_ascii=False).encode())
         except OSError as exc:  # only needed while a drive is away
             log.warning("could not note the cameras' files: %s", exc)
-    return GradedSet(out, clips, folder)
+    return GradedSet(out, clips, folder, graded, stacked)
 
 
-def graded_view(project: Project, project_dir: Path, seq: ExportSequence) -> dict | None:
+def graded_view(built: Built) -> dict | None:
     """What the graded clips come to: {clips, seconds, bytes, render_s}, for those still to be made (estimates), and
-    `away`: how many of them can't be, their camera's files not being there."""
+    `away`: how many of them can't be, their camera's files not being there. `flat`: they are only 360 angles, as filmed."""
     try:
-        todo = graded_set(project, project_dir, seq).missing()
+        cut = graded_set(built)
     except ApiError:  # the folder is away: the export says so
         return None
-    fps = seq_fps(seq.rate)
-    cost = sum(render_cost(project, c.w, c.h) * c.frames / fps for c in todo)
-    return {"clips": len(todo), "away": sum(x.away for x in todo), "seconds": sum(c.frames for c in todo) / fps, "bytes": graded_size(todo, fps), "render_s": round(render_pace() * cost)}
+    todo = cut.missing()
+    fps = seq_fps(built.seq.rate)
+    cost = sum(render_cost(built.ctx.project, c.w, c.h) * c.frames / fps for c in todo)
+    return {"clips": len(todo), "away": sum(x.away for x in todo), "seconds": sum(c.frames for c in todo) / fps, "bytes": graded_size(todo, fps), "render_s": round(render_pace() * cost),
+            "flat": not cut.graded}
 
 
-def graded_ready(built: Built) -> GradedSet:
-    """The full set on its graded clips, for an editors' file. 409 graded_first when they aren't all made (POST …/render {graded: true})."""
-    cut = graded_set(built.ctx.project, built.ctx.project_dir, built.seq)
+def graded_ready(built: Built) -> GradedSet | None:
+    """The full set on its graded clips, for an editors' file; None when it needs none. 409 graded_first when they aren't all
+    made (POST …/render {graded: true})."""
+    if not needs_clips(built):
+        return None
+    cut = graded_set(built)
     cut.check()
     todo = cut.missing()
     stills = [x for x in todo if is_still(x.media)]
     if len(todo) > len(stills):
-        raise ApiError(409, {"error": "graded_first", "detail": "The graded clips aren't made yet."})
+        raise ApiError(409, {"error": "graded_first", "detail": f"The {'graded' if cut.graded else '360'} clips aren't made yet."})
     make_graded([x for x in stills if Path(x.media.path).is_file()], cut.seq, built.ctx.project_dir / "exports" / "looks")  # a moment's work
     return cut
 
@@ -734,8 +805,8 @@ def little_picture(project: Project, seq: ExportSequence) -> tuple[str | None, b
     gone, total = without_picture(seq), max(1, seq.duration)
     if 2 * gone <= total:
         return None, False
-    waiting = [c.label for c in project.cameras
-               if any((r := current_result(project, x.id)) is not None and r.status == "needs_review" for x in c.recordings)]
+    waiting = [source_name(c) for c in project.cameras
+               if c.angle_of is None and any((r := current_result(project, x.id)) is not None and r.status == "needs_review" for x in c.recordings)]
     fps = seq_fps(seq.rate)
     said = ("No camera has picture in this video." if gone >= total
             else f"No camera has picture for {mmss(gone / fps)} of this video's {mmss(total / fps)}.")
@@ -751,7 +822,7 @@ def _media_warnings(project: Project, seqs: list[ExportSequence]) -> list[str]:
     for cam in sound_rows(project):
         for rec in cam.recordings:
             for m in rec.media:
-                owner[m.path] = cam.label
+                owner.setdefault(m.path, getattr(cam, "source", None) or cam.label)
     seen: set[str] = set()
     for seq in seqs:
         for m in seq.media:
@@ -765,10 +836,10 @@ def _media_warnings(project: Project, seqs: list[ExportSequence]) -> list[str]:
     pfps = export_fps(project) if project.cameras and project.export_settings.fps == "source" else None
     used = {m.path for seq in seqs for m in seq.media}
     for cam in project.cameras:
-        for rec in cam.recordings:
+        for rec in cam.recordings if cam.angle_of is None else ():
             fps = next((m.fps for m in rec.media if m.fps is not None), None)
             if any(m.path in used for m in rec.media) and rate_mismatch(fps, pfps):
-                out.append(f"{cam.label} runs at {fps_text(fps)} fps, the set at {fps_text(pfps)}: "
+                out.append(f"{source_name(cam)} runs at {fps_text(fps)} fps, the set at {fps_text(pfps)}: "
                            "its motion may stutter.")
                 break
     up: set[str] = set()
@@ -957,8 +1028,9 @@ def _view(es: EditService, pid: str) -> dict:
             view["blocked_reason"] = exc.body["error"]
             return view
         view["status"] = "ready"
-        if settings.graded_clips:
-            view["graded"] = graded_view(project, c.project_dir, _sequence(es, pid).seq)
+        if settings.graded_clips or any(is_360(cam) for cam in project.cameras):
+            built = _sequence(es, pid)
+            view["graded"] = graded_view(built) if needs_clips(built) else None
         try:
             chapters = chapter_list(project, c.a, settings)
             view["chapters"] = chapters.model_dump(mode="json")
@@ -1171,7 +1243,7 @@ def write_premiere(project_id: str, request: Request, body: Any = Body(None), es
     exists = saving.exists_of(body)
     pdir, project = svc.store.project_dir(project_id), svc.load(project_id)
     saving.check_name(project, saving.save_folder(project, pdir), f"{saving.stem_of(project)}.xml", exists)
-    if project.export_settings.graded_clips:
+    if project.export_settings.graded_clips or any(is_360(cam) for cam in project.cameras):
         graded_ready(_sequence(es, project_id))  # before the crowd sound is made
     plan = export_steps(project.export_settings)
     steps = Steps(project_id, plan, getattr(request.app.state, "exports", None))
@@ -1183,15 +1255,16 @@ def write_premiere(project_id: str, request: Request, body: Any = Body(None), es
     settings = c.project.export_settings
     start, _ = sequence_window(c.project, settings, c.a.music_span)
     fps = export_fps(c.project)
-    cut = graded_ready(built) if settings.graded_clips else None
+    cut = graded_ready(built)
+    baked = cut if cut and cut.graded else None  # the clips have their colour already
     seqs = [cut.seq if cut else seq]
     if settings.song_sequences:
         seqs += song_sequences(seqs[0], c.a, start, fps)
     shots = built.edit.shots  # what was built, whatever changed in the project since
-    if settings.multicam_sequence:
-        seqs.append(stacked_sequence(c.project, seq, c.a, start, fps,
-                                     colour_lumetri(c.project, shots, c.a.music_span), audio_channels))
-    coloured = files_of(cut, c, seqs, shots)
+    stacked = cut.stacked if cut else stacked_of(built)
+    if stacked is not None:
+        seqs.append(stacked)
+    coloured = files_of(baked, c, seqs, shots)
     xml = write_xmeml(picture_lengths(seqs))
     stamp = now()
     folder = saving.save_folder(c.project, c.project_dir)
@@ -1209,7 +1282,7 @@ def write_premiere(project_id: str, request: Request, body: Any = Body(None), es
     warnings = _warnings(c, seq, eff, c.project.export_settings, unread, capped, notes)
     lost = lights_lost([seq])
     warnings += not_carried_notes(lost)
-    colour_files, said = colour_beside(c.project, c.project_dir, path, coloured, over=over, shots=shots, graded=cut)
+    colour_files, said = colour_beside(c.project, c.project_dir, path, coloured, over=over, shots=shots, graded=baked, flat=cut)
     warnings += said + (cut_short(seq, pieces(seq)) if cut else [])
     found = es.issues(built.edit, c)
     if found:
@@ -1262,14 +1335,15 @@ def files_of(cut: GradedSet | None, c: Ctx, seqs: list[ExportSequence], shots, e
 
 def _graded_notes(cut: GradedSet) -> list[str]:
     n, size = older_graded(cut.clips, cut.folder)
-    out = ["Your clips are graded. Keep the graded clips folder with this file."] if cut.clips else []
-    return out + ([f"{n} older graded clip{'s are' if n > 1 else ' is'} still in that folder ({_size(size)})."] if n else [])
+    what = "graded" if cut.graded else "360"
+    out = [f"{'Your clips are graded. ' if cut.graded else ''}Keep the {what} clips folder with this file."] if cut.clips else []
+    return out + ([f"{n} older {what} clip{'s are' if n > 1 else ' is'} still in that folder ({_size(size)})."] if n else [])
 
 
 def colour_beside(project: Project, project_dir: Path, path: Path, files: ColourFiles,
-                  over: bool = False, shots=(), graded: GradedSet | None = None) -> tuple[list[str], list[str]]:
+                  over: bool = False, shots=(), graded: GradedSet | None = None, flat: GradedSet | None = None) -> tuple[list[str], list[str]]:
     """The colour files an editor needs, saved in a folder beside the export at `path`, and what to say
-    about them: (paths, notes)."""
+    about them: (paths, notes). `graded`: the clips that have their colour already; `flat`: any made for it."""
     try:
         first = path.with_name(f"{path.stem} color")
         folder = saving.side_folder(first, over)
@@ -1282,7 +1356,8 @@ def colour_beside(project: Project, project_dir: Path, path: Path, files: Colour
     except OSError as exc:
         log.warning("could not save the color files: %s", exc)
         return [], ["Couldn't save the color files for your editor."]
-    said = _graded_notes(graded) if graded is not None else []
+    made_for = graded or flat
+    said = _graded_notes(made_for) if made_for is not None else []
     return [str(p) for p in made], said + editor_notes(project, project_dir, files, shots, drawn=graded is not None)
 
 
@@ -1531,6 +1606,8 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
     exports = saving.save_folder(project, c.project_dir)
     stamp = now()
     what = f"· {_safe_name(seqs[0].name)}" if len(seqs) == 1 else "clips"
+    seqs, said = make_flat(project, c.project_dir, seqs)
+    notes += said
     coloured = name_files(project, c.project_dir, seqs, extras.colour)
     path = _create(exports, project.name, stamp, write_xmeml(picture_lengths(seqs)), what)
     saving.remember(project_id, path)
@@ -1753,7 +1830,7 @@ def colour_frame(project_id: str, camera_id: str, moment: int = Query(ge=0, lt=1
     rec = next((r for r in cam.recordings if r.id in project.sync
                 and spans.get(r.id, (1.0, 0.0))[0] <= t <= spans.get(r.id, (1.0, 0.0))[1] - 0.5), None)
     at = picture_at(rec, to_recording(project.sync[rec.id], t)) if rec else None
-    frame = decode_frame(at[0], at[1], 480) if at else None
+    frame = decode_frame(at[0], at[1], 480, view_of(rec)) if at else None
     if frame is None:
         raise ApiError(404, {"error": "no_picture", "detail": "No picture from this camera at this moment."})
     frame = as_normal(rec, frame, at[2])

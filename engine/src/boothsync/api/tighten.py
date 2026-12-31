@@ -39,7 +39,7 @@ def due(project: Project) -> list[Recording]:
             continue
         for rec in cam.recordings:
             res = project.sync.get(rec.id)
-            if (res is not None and res.sync_version < SYNC_VERSION and res.status in ("ok", "needs_review")
+            if (res is not None and rec.angle_of is None and res.sync_version < SYNC_VERSION and res.status in ("ok", "needs_review")
                     and res.decision_rev == 0 and res.nudge_s == 0 and any(w.inlier for w in res.windows)
                     and current_result(project, rec.id) is res
                     and rec.media and all(m.has_audio for m in rec.media) and not rec.offline):

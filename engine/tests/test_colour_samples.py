@@ -112,7 +112,7 @@ def test_a_camera_without_a_preview_is_read_from_its_own_files_once(client, rig,
     p, folder = svc.load(pid), svc.store.project_dir(pid)
     spans = {r.id: (0.0, 240.0) for c in p.cameras for r in c.recordings}
     asked = []
-    monkeypatch.setattr(cs, "read_frames", lambda path, t: asked.append(str(path)) or _frames(0.6, 0.6))
+    monkeypatch.setattr(cs, "read_frames", lambda path, t, view=None: asked.append(str(path)) or _frames(0.6, 0.6))
     got = cs.sample(p, folder, (0.0, 240.0), spans, _nobody)
     assert len(got[loud].moments) >= 30 and set(asked) == {str(f)}
     n = len(asked)

@@ -4,12 +4,13 @@
  * the graphics chip, onto a canvas over the video. One WebGL context does every picture on the page (browsers allow about 16).
  */
 import { createContext } from "react";
-import type { ColourSettings, ColourTables, Shot } from "../api/types";
+import type { ColourSettings, ColourTables, Shot, SphereView } from "../api/types";
 import { DRAWN_MOST, howOf, MASK, samePlace, wayAt, whereOf, type Place, type Way } from "./areas";
 import { compile, DetailPasses, viewOf, WHOLE, type DetailAmounts, type View } from "./detail";
 import { runOf } from "./editSelection";
 import { recordingTime } from "./originalPlayer";
 import type { PlayheadStore } from "./playhead";
+import { reach } from "./sphere";
 
 /** From `start` to `end` of the music, a recording has other tables. */
 export interface ColourSpan extends ColourTables {
@@ -166,6 +167,31 @@ export function parseCube(buf: ArrayBuffer): Cube {
   return { size, rgba, ...more, areas: Array.from({ length: n }, (_, i) => floats(HEADER + table + i * (PLACE + table), 10) as Place), ...(points && { way: { rate: floats(after, 1)[0], points: new Float32Array(buf.slice(after + 8)) } }) };
 }
 
+// ---- 360 footage: its <video> holds the whole sphere, and what shows is the view its angle has of it (lib/sphere) ----
+
+/** a view, or the one at a time of the recording */
+export type Looks = SphereView | ((t: number) => SphereView);
+const looks = new WeakMap<HTMLVideoElement, Looks>();
+const drawsOf = new WeakMap<HTMLVideoElement, () => void>();
+/** Which way `video` looks; null for a flat picture. Drawn again at once. */
+export function showView(video: HTMLVideoElement, look: Looks | null): void {
+  if (look) looks.set(video, look);
+  else looks.delete(video);
+  drawsOf.get(video)?.();
+}
+const lookOf = (video: HTMLVideoElement, t: number): SphereView | null => {
+  const look = looks.get(video);
+  return typeof look === "function" ? look(t) : (look ?? null);
+};
+/** The size of the picture `video` shows: a flat 16:9 one for 360 footage, half as wide as the sphere. */
+export function pictureSize(video: HTMLVideoElement): { w: number; h: number } {
+  const w = video.videoWidth;
+  return looks.has(video) ? { w: w / 2, h: (w / 2) * (9 / 16) } : { w, h: video.videoHeight };
+}
+/** The whole sphere is never shown as it is: the video stays see-through while there is no canvas over it. */
+const bare = (video: HTMLVideoElement) => (looks.has(video) ? "0" : "");
+export const uncover = (video: HTMLVideoElement) => void (video.style.opacity = bare(video));
+
 /** The canvas's size for a picture shown in a box: no finer than the screen or the picture, in the picture's own shape. */
 export function canvasSize(video: { w: number; h: number }, box: { w: number; h: number }, dpr: number): { w: number; h: number } {
   const k = Math.min(1, Math.max((box.w * dpr) / video.w, (box.h * dpr) / video.h) || 1);
@@ -236,12 +262,32 @@ uniform sampler3D cube;
 uniform float size;
 uniform bool warn;
 uniform int areas;
+uniform bool sphere;
+uniform vec3 look; // yaw, pitch, roll
+uniform vec2 reach;
+uniform vec2 texel; // one of the canvas's, in 'at'
 in vec2 at;
 out vec4 colour;
 ${MASK}
+// as lib/sphere.ts lookAt
+vec3 seen(vec2 p) {
+  vec2 q = vec2(2.0 * p.x - 1.0, 1.0 - 2.0 * p.y) * reach;
+  float c = cos(look.z), s = sin(look.z);
+  vec3 d = vec3(q.x * c + q.y * s, q.y * c - q.x * s, 1.0);
+  c = cos(look.y);
+  s = sin(look.y);
+  d = normalize(vec3(d.x, d.y * c + d.z * s, d.z * c - d.y * s));
+  return textureLod(picture, vec2(fract((atan(d.x, d.z) + look.x) / 6.283185307 + 0.5), 0.5 - asin(clamp(d.y, -1.0, 1.0)) / 3.141592654), 0.0).rgb;
+}
+vec3 filmed() {
+  if (!sphere) return texture(picture, at).rgb;
+  // four looks a dot: a small picture of a wide view would flicker with one
+  vec2 q = texel * 0.25;
+  return (seen(at + q) + seen(at - q) + seen(at + vec2(q.x, -q.y)) + seen(at + vec2(-q.x, q.y))) * 0.25;
+}
 vec3 cell(ivec3 p) { return texelFetch(cube, p, 0).rgb; }
 void main() {
-  vec3 x = clamp(texture(picture, at).rgb, 0.0, 1.0) * (size - 1.0);
+  vec3 x = clamp(filmed(), 0.0, 1.0) * (size - 1.0);
   ivec3 near = min(ivec3(x), ivec3(int(size) - 2));
   vec3 f = x - vec3(near);
   ivec3 first = f.r >= f.g ? (f.r >= f.b ? ivec3(1, 0, 0) : ivec3(0, 0, 1)) : (f.g >= f.b ? ivec3(0, 1, 0) : ivec3(0, 0, 1));
@@ -276,6 +322,8 @@ class Painter {
   private readonly gl: WebGL2RenderingContext;
   private readonly size: WebGLUniformLocation | null;
   private readonly warn: WebGLUniformLocation | null;
+  private readonly ball: Record<"on" | "look" | "reach" | "texel", WebGLUniformLocation | null>;
+  private readonly picture: WebGLTexture;
   private readonly areas: Record<"n" | "where" | "how" | "aspect", WebGLUniformLocation | null>;
   /** by its values: an area being moved keeps them */
   private readonly textures = new Map<Uint16Array, WebGLTexture>();
@@ -295,9 +343,11 @@ class Painter {
     gl.uniform1i(gl.getUniformLocation(program, "cube"), 1);
     this.size = gl.getUniformLocation(program, "size");
     this.warn = gl.getUniformLocation(program, "warn");
+    this.ball = { on: gl.getUniformLocation(program, "sphere"), look: gl.getUniformLocation(program, "look"), reach: gl.getUniformLocation(program, "reach"), texel: gl.getUniformLocation(program, "texel") };
     this.areas = { n: gl.getUniformLocation(program, "areas"), where: gl.getUniformLocation(program, "where"), how: gl.getUniformLocation(program, "how"), aspect: gl.getUniformLocation(program, "aspect") };
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    this.picture = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, this.picture);
     this.reads(gl.TEXTURE_2D, gl.LINEAR);
   }
 
@@ -391,13 +441,32 @@ class Painter {
 
   /** `toward`: what the colour is on its way to. `view`: where the picture is in its frame, for a vignette. `left`: another table for the picture's left half. `warn`: stripes over pure white and pure black. `t`: the time of the recording the picture is from. */
   paint(video: HTMLVideoElement, cube: Cube, onto: CanvasRenderingContext2D, { left, warn = false, view = WHOLE, toward, t = recordingTime(video) }: { left?: Cube | null; warn?: boolean; view?: View; toward?: Toward | null; t?: number } = {}) {
+    this.draw(video, lookOf(video, t), cube, onto, { left, warn, view, toward, t });
+  }
+
+  /** A still of the whole sphere, from one view. */
+  still(image: TexImageSource, look: SphereView, cube: Cube, onto: CanvasRenderingContext2D) {
+    this.draw(image, look, cube, onto, { warn: false, view: WHOLE, t: 0 });
+  }
+
+  private draw(image: TexImageSource, look: SphereView | null, cube: Cube, onto: CanvasRenderingContext2D, { left, warn, view, toward, t }: { left?: Cube | null; warn: boolean; view: View; toward?: Toward | null; t: number }) {
     const { gl } = this;
     const { width: w, height: h } = onto.canvas;
     // only ever grown: another size each time would remake its memory for every picture in turn
     if (this.canvas.width < w) this.canvas.width = w;
     if (this.canvas.height < h) this.canvas.height = h;
     gl.activeTexture(gl.TEXTURE0);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+    gl.bindTexture(gl.TEXTURE_2D, this.picture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, look ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+    gl.useProgram(this.program);
+    gl.uniform1i(this.ball.on, look ? 1 : 0);
+    if (look) {
+      const rad = Math.PI / 180;
+      gl.uniform3f(this.ball.look, look.yaw * rad, look.pitch * rad, look.roll * rad);
+      gl.uniform2f(this.ball.reach, ...reach(look, w / h));
+      gl.uniform2f(this.ball.texel, 1 / w, 1 / h);
+    }
     const y = this.canvas.height - h;
     this.one(cube, w, h, y, view, warn, t, 1, toward);
     if (left) this.one(left, w, h, y, view, warn, t, 0.5);
@@ -415,6 +484,19 @@ function getPainter(): Painter | null {
     return null;
   }
   return painter;
+}
+
+/** One view of a still of the whole sphere, as filmed. False where the chip can't. */
+export function paintStill(image: TexImageSource, look: SphereView, canvas: HTMLCanvasElement): boolean {
+  const p = getPainter();
+  const onto = p && canvas.getContext("2d", { alpha: false });
+  if (!p || !onto || !canvas.width || !canvas.height) return false;
+  try {
+    p.still(image, look, asIs, onto);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Whether the pictures can be drawn in their colour here at all. */
@@ -516,7 +598,7 @@ export function readGraded(canvas: HTMLCanvasElement, onto: CanvasRenderingConte
 export function filmedAt(video: HTMLVideoElement, x: number, y: number): [number, number, number] | null {
   const p = getPainter();
   const small = document.createElement("canvas");
-  const { w, h } = canvasSize({ w: video.videoWidth, h: video.videoHeight }, { w: 480, h: 270 }, 1);
+  const { w, h } = canvasSize(pictureSize(video), { w: 480, h: 270 }, 1);
   Object.assign(small, { width: w, height: h });
   const onto = small.getContext("2d", { willReadFrequently: true });
   if (!p || !onto || video.readyState < 2) return null;
@@ -559,7 +641,7 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
   };
   const hide = () => {
     canvas.style.visibility = "hidden";
-    video.style.opacity = "";
+    uncover(video);
   };
   const { clock } = more;
   const spans = (clock && more.spans) || [];
@@ -610,7 +692,7 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
     const p = getPainter();
     const onto = p && canvas.getContext("2d", { alpha: false });
     if (!p || !onto) return drew("chip"), hide();
-    const { w, h } = canvasSize({ w: video.videoWidth, h: video.videoHeight }, { w: canvas.clientWidth, h: canvas.clientHeight }, window.devicePixelRatio || 1);
+    const { w, h } = canvasSize(pictureSize(video), { w: canvas.clientWidth, h: canvas.clientHeight }, window.devicePixelRatio || 1);
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
@@ -625,6 +707,7 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
     video.style.opacity = "0";
   };
   const draw = () => drawAt();
+  drawsOf.set(video, draw);
   const next = () => {
     if (!on || !follows) return;
     frame = video.requestVideoFrameCallback((_, shown) => {
@@ -690,6 +773,7 @@ export function colourVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, 
     if (follows) video.cancelVideoFrameCallback(frame);
     for (const e of seen) video.removeEventListener(e, draw);
     video.removeEventListener("emptied", hide);
+    if (drawsOf.get(video) === draw) drawsOf.delete(video);
     resized?.disconnect();
   };
 }

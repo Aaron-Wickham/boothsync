@@ -29,9 +29,9 @@ export const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 export const dirName = (p: string) => (p.lastIndexOf("/") > 0 ? p.slice(0, p.lastIndexOf("/")) : p);
 
 /** "8K", "5.3K", "4K", "1080p": a picture's size the way people say it. */
-export function resLabel(m: Pick<MediaInfo, "width" | "height">): string {
-  const w = Math.max(m.width, m.height);
-  return w >= 7600 ? "8K" : w >= 4500 ? `${(w / 1000).toFixed(1)}K` : w >= 3800 ? "4K" : w >= 2600 ? "2.7K" : `${Math.min(m.width, m.height)}p`;
+export function resLabel(m: Pick<MediaInfo, "width" | "height" | "sphere">): string {
+  const w = m.sphere?.[0] ?? Math.max(m.width, m.height); // a 360 camera: all it filmed
+  return w >= 7600 ? "8K" : w >= 4500 ? `${(Math.floor(w / 100) / 10).toFixed(1)}K` : w >= 3800 ? "4K" : w >= 2600 ? "2.7K" : `${Math.min(m.width, m.height)}p`;
 }
 
 /** "33:07", or "1:02:05" past an hour. */

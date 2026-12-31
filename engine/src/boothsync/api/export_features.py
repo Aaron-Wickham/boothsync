@@ -29,8 +29,9 @@ from fastapi import APIRouter, Body, Depends
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
 
-from boothsync import export_presets
+from boothsync import angles, export_presets
 from boothsync.colour_files import files_gone
+from boothsync.angles import is_360
 from boothsync.api import export as ex, export_saving as saving
 from boothsync.api.colour import set_shots
 from boothsync.api.edit_service import EditService, GenerateBody
@@ -73,7 +74,7 @@ def patch_camera_mic(project_id: str, camera_id: str, body: Any = Body(None),
         raise ApiError(400, {"error": "invalid_body", "detail": "Send {mic_distance_m}."})
 
     def apply(p: Project) -> Camera:
-        cam = find_camera(p, camera_id)
+        cam = angles.family(p, find_camera(p, camera_id))[0]
         try:
             new = Camera.model_validate(cam.model_dump(mode="json") | body)
         except ValidationError as exc:
@@ -212,24 +213,24 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
     if ids is None:
         saving.check_name(project, folder, f"{saving.stem_of(project)}.fcpxml", exists)
     stamp = ex.now()
-    cut = None
+    cut = baked = None
     if ids is None:
-        if project.export_settings.graded_clips:
+        if project.export_settings.graded_clips or any(is_360(cam) for cam in project.cameras):
             ex.graded_ready(ex._sequence(es, project_id))
         built = ex._sequence(es, project_id, render=True, to_file=True)
         seq, c, eff = built.seq, built.ctx, built.eff
         unread, capped, notes = built.unread, built.capped, built.notes
         settings = c.project.export_settings
-        cut = ex.graded_ready(built) if settings.graded_clips else None
+        cut = ex.graded_ready(built)
+        baked = cut if cut and cut.graded else None
         seqs = [cut.seq if cut else seq]
         start, _ = ex.sequence_window(c.project, settings, c.a.music_span)
         fps = ex.export_fps(c.project)
         if settings.song_sequences:
             seqs += ex.song_sequences(seqs[0], c.a, start, fps)
-        if settings.multicam_sequence:
-            edit = built.edit
-            seqs.append(ex.stacked_sequence(c.project, seq, c.a, start, fps,
-                                            ex.colour_lumetri(c.project, edit.shots, c.a.music_span), audio_channels))
+        stacked = cut.stacked if cut else ex.stacked_of(built)
+        if stacked is not None:
+            seqs.append(stacked)
         warnings = ex._warnings(c, seq, eff, settings, unread, capped, notes)
         name = f"{saving.stem_of(c.project)}.fcpxml"
     else:
@@ -238,6 +239,8 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
         seqs, warnings, c = _clip_seqs(es, project_id, ids, to_file=True)
         if not seqs:
             raise ApiError(409, {"error": "nothing_to_export", "detail": "None of these clips can be exported yet."})
+        seqs, said = ex.make_flat(c.project, c.project_dir, seqs)
+        warnings = [*warnings, *said]
         what = "clips" if len(seqs) > 1 else f"· {ex._safe_name(seqs[0].name)}"
         name = f"{ex._fit(ex._safe_name(c.project.name))} {ex._fit(what)} {stamp:%Y-%m-%d %H%M}.fcpxml"
         exists = "both"
@@ -247,7 +250,7 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
     except ApiError:
         set_shots = []
     # FCPXML has no place for the match: it goes in the cameras' colour files too
-    coloured = ex.files_of(cut, c, seqs, set_shots, True)
+    coloured = ex.files_of(baked, c, seqs, set_shots, True)
     path = saving.write_main(c.project, saving.save_folder(c.project, c.project_dir), name,
                              write_fcpxml(picture_lengths(seqs), event=c.project.name, starts=starts), exists)
     saving.remember(project_id, path)
@@ -260,7 +263,7 @@ def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends
 
         svc.mutate(project_id, store)
     lost = ex.lights_lost(seqs[:1] if ids is None else seqs)  # a song's own sequence repeats the full set's
-    colour_files, said = ex.colour_beside(c.project, c.project_dir, path, coloured, shots=set_shots, graded=cut, over=exists == "replace")
+    colour_files, said = ex.colour_beside(c.project, c.project_dir, path, coloured, shots=set_shots, graded=baked, flat=cut, over=exists == "replace")
     said += ex.cut_short(seq, ex.pieces(seq)) if cut else []
     return {"path": str(path), "sequences": [s.name for s in seqs],
             "warnings": warnings + ex.not_carried_notes(lost) + said, "not_carried": lost, "colour_files": colour_files}
@@ -612,7 +615,7 @@ def _make_graded(project_id: str, svc: Services, es: EditService, folder: Path, 
     """A job (kind "render", target "graded") that makes the graded clips an editors' file will point at."""
     def cut_now() -> ex.GradedSet:
         built = ex._sequence(es, project_id)
-        return ex.graded_set(built.ctx.project, built.ctx.project_dir, built.seq)
+        return ex.graded_set(built)
 
     running = next((j for j in svc.jobs.active() if j.project_id == project_id and j.kind == "render" and j.target == "graded"), None)
     if running is not None:  # another window asked already
@@ -626,13 +629,13 @@ def _make_graded(project_id: str, svc: Services, es: EditService, folder: Path, 
         progress(0.0, "Getting ready")
         built = ex._sequence(es, project_id, render=True)  # a held frame's still is written here
         ctx = built.ctx
-        cut = ex.graded_set(ctx.project, ctx.project_dir, built.seq)
+        cut = ex.graded_set(built)
         try:
             make_graded(cut.clips, cut.seq, ctx.project_dir / "exports" / "looks", cancelled, progress)
         except RenderCancelled:
             raise JobCancelled() from None
 
-    job = svc.jobs.submit("render", project_id, "graded", run, lane=LANE, held=True)
+    job = svc.jobs.submit("render", project_id, "graded", run, lane=LANE, held=True, label=None if first.graded else "360 clips")
     queue.loose(job)
     return job.model_dump(mode="json")
 

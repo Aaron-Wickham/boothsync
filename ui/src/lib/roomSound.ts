@@ -4,6 +4,7 @@
  * the cameras alone.
  */
 import type { Camera, ExportView, Project, Recording, RoomSound } from "../api/types";
+import { realCameras } from "./sphere";
 
 /** The sound files BoothSync reads (engine room.AUDIO_EXTS). */
 const AUDIO = /\.(wav|bwf|mp3|m4a|aac|aif|aiff|flac)$/i;
@@ -20,10 +21,23 @@ function asRow(room: RoomSound): Camera {
   return row;
 }
 
-/** Every row with recordings: the cameras, then the room sounds. */
-export function soundRows(project: Pick<Project, "cameras" | "room_sounds">): Camera[] {
-  return project.room_sounds?.length ? [...project.cameras, ...project.room_sounds.map(asRow)] : project.cameras;
+const named = new WeakMap<Camera, Camera>();
+/** A 360 camera under its own name, not its first angle's. The same object for the same camera. */
+function asFilmed(cam: Camera): Camera {
+  if (!cam.source) return cam;
+  let row = named.get(cam);
+  if (!row) named.set(cam, (row = { ...cam, label: cam.source }));
+  return row;
 }
+
+/** Every row with recordings: the cameras, then the room sounds. A 360 camera is there once: its angles share its files. */
+export function soundRows(project: Pick<Project, "cameras" | "room_sounds">): Camera[] {
+  const real = realCameras(project);
+  const cams = real.some((c) => c.source) ? real.map(asFilmed) : real;
+  return project.room_sounds?.length ? [...cams, ...project.room_sounds.map(asRow)] : cams;
+}
+/** The same with each angle of a 360 camera a row of its own, for what is done to every angle. */
+export const allRows = (project: Pick<Project, "cameras" | "room_sounds">): Camera[] => [...project.cameras, ...(project.room_sounds ?? []).map(asRow)];
 export const findRoom = (project: Pick<Project, "room_sounds">, id: string | null | undefined): RoomSound | null =>
   project.room_sounds?.find((r) => r.id === id) ?? null;
 

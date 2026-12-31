@@ -127,7 +127,7 @@ function Runner() {
       const of = wait.name ? ` ${wait.name}` : "";
       if (status !== "done") {
         // stopped by hand: nothing to say. The panel shows a failure where its bar was
-        if (status !== "cancelled" && (status === "gone" || away())) toast(`Didn't export${of}: its graded clips weren't finished.`, away() ? toExport : undefined);
+        if (status !== "cancelled" && (status === "gone" || away())) toast(`Didn't export${of}: its clips weren't finished.`, away() ? toExport : undefined);
         return;
       }
       set(projectId, { writing: wait.to });

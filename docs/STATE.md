@@ -1,8 +1,12 @@
 # BoothSync: where it stands
 
-Updated 2026-12-30. Read this first in any new session; update it when something below changes.
+Updated 2026-12-31. Read this first in any new session; update it when something below changes.
 
 ## Now
+- **360 cameras, in three pull requests** (branch `feat/360-angles` is the first; Aaron merges). Asked for on 2026-12-30, mockup approved.
+  - First: 360 MP4s with up to eight angles each. An angle is a normal `Camera` whose recordings have a `view`; the others of a 360 camera point at its first with `angle_of` and share its files, sync and one 3840-wide preview (`engine/src/boothsync/angles.py`, `media/sphere.py`; `ui/src/lib/sphere.ts`, `components/Sphere.tsx`, `screens/AnglesScreen.tsx`). Editors get a flat file for every 360 cut. Checked on made-up 5.7K files only: no real 360 file has been through it.
+  - Next: a cut's or clip's own aim (hold, follow the DJ, move). Then `.insv` files read directly; that needs a real file from each camera to prove.
+- "Look up online" for song names stays as it is (Aaron, 2026-12-31): off unless someone adds a key.
 - Going out as **v1.0.88** (2026-12-30, by hand; #170, #171 and the frame count): a save counts the finished video's frames from its index (`frames_missing` in `export/render.py`) and says so beside the video when they differ from the edit's. The website's privacy page and terms. And cuts that don't load are said once. The open panel (Cuts, Motion or a clip's) says it with Try again; the Cuts row does only when no open panel can. `failInPanel` in `TimelineScreen.tsx` decides. Seen on a copy of #014 at both sizes. Side panels were measured there with long names: every label fits, and what scrolls is the open preset tiles, so nothing was changed.
 - **v1.0.85** is out (2026-12-30, by hand; both release repos, the installer, the website and this Mac checked): a failed "Re-cut this clip" is said once. The clip panel says it; the Cuts row does only while that panel is collapsed, and its Try again re-cuts (before, it only read the edit again). `ClipStep.failError` tells that failure from a later one, which still reads "Not saved". Seen on a copy of #014 at both sizes.
   - The website, asked for by Aaron from an iPhone: no version line under the download buttons (What you need and the release notes say it), no REC line over the app, the wordmark in "Download booth/sync", and on a phone the app's pictures whole and inside the margins (no longer their left part, edge to edge).

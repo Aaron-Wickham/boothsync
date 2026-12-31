@@ -5,6 +5,7 @@ from typing import Any
 
 from boothsync.ai.read_tools import NEEDS_YOU, cuts_said, drops_said, jobs_said, project_status
 from boothsync.ai.toolbox import CLIP, PROJECT, Ctx, Refused, analysis, find_clip, labels, many, num, text, thing, tool, yes
+from boothsync.ai.steps import Own, gone
 from boothsync.api import clips as clips_api, colour, export_features, jobs as jobs_api, projects, rooms, sync
 from boothsync.api.edit_service import GenerateBody, LockOp, MergeNextOp, SetCameraOp, SetLengthOp, SetMotionOp, SplitOp, UnlockOp
 from boothsync.api.import_set import import_set
@@ -13,7 +14,8 @@ from boothsync.edit import motion_presets
 from boothsync.edit.effects import zoom_table
 from boothsync.edit.looks import all_looks
 from boothsync.media.log_curves import LOG_PROFILES
-from boothsync.project.models import PART_KINDS, EffectSetting
+from boothsync.media.sphere import view_of
+from boothsync.project.models import PART_KINDS, EffectSetting, View
 from boothsync.room import find_room
 
 
@@ -463,6 +465,43 @@ def set_camera(ctx: Ctx, project_id: str, camera_id: str, name: str | None = Non
 
     ctx.steps.change(project_id, f"AI: {was}", change)
     return now()
+
+
+@tool("aim_angle", "Aim an angle of a 360 camera",
+      "A 360 camera films all the way round; each of its angles is a camera of its own that shows one direction (`looks` in project_status). This turns an angle, or with `new` adds another one (up to 8 for a camera). "
+      "Look with see_cameras before and after. Leave out what stays as it is.",
+      {"project_id": PROJECT, "camera_id": text("The angle's id; with `new`, any angle of the 360 camera."), "right": num("Degrees to the right of where the camera's front is; less than 0 is left, 180 is behind.", -180, 180),
+       "up": num("Degrees up; less than 0 is down.", -90, 90), "wide": num("How much it takes in, in degrees: 45 close, 70 medium, 95 wide, 120 extra wide.", 30, 130),
+       "new": yes("Add an angle in place of turning this one."), "name": text("The new angle's name.")}, ("project_id", "camera_id"))
+def aim_angle(ctx: Ctx, project_id: str, camera_id: str, right: float | None = None, up: float | None = None, wide: float | None = None, new: bool = False, name: str | None = None) -> dict:
+    cam = find_camera(ctx.svc.load(project_id), camera_id)
+    was = view_of(cam.recordings[0]) if cam.recordings else None
+    if was is None:
+        raise Refused("That is not a 360 camera: it can't be aimed.")
+    given = {k: v for k, v in {"yaw": right, "pitch": up, "fov": wide}.items() if v is not None}
+    if name is not None and not new:
+        raise Refused("set_camera changes the name of an angle that is there.")
+    if new:
+        cam = projects.add_angle(project_id, camera_id, projects.AngleBody(label=name, view=View(**given) if given else None), ctx.svc)
+        out: list = []
+
+        def undo() -> None:
+            out[:] = [projects.delete_camera(project_id, cam.id, ctx.svc)["removed"]]
+
+        ctx.steps.add(project_id, f"AI: add {cam.label}", Own(undo, lambda: ctx.svc.put_back(project_id, out) and None))
+    else:
+        if not given:
+            raise Refused("Say where to aim it.")
+        to = was.model_copy(update=given)
+        ctx.svc.aim(project_id, camera_id, to)
+
+        def turn(there: View, back: View) -> None:
+            if view_of(find_camera(ctx.svc.load(project_id), camera_id).recordings[0]) != there:
+                raise gone(f"{cam.label} was aimed again since, so it stays.")
+            ctx.svc.aim(project_id, camera_id, back)
+
+        ctx.steps.add(project_id, f"AI: aim {cam.label}", Own(lambda: turn(to, was), lambda: turn(was, to)))
+    return next(c for c in project_status(ctx, project_id)["cameras"] if c["id"] == cam.id)
 
 
 @tool("set_how_filmed", "Say how a camera was filmed",

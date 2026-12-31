@@ -5,6 +5,7 @@ import { EditorExports } from "./lib/editorExport";
 import { EngineProvider } from "./lib/engine";
 import { openPath } from "./lib/openPath";
 import { stepOfSearch, TIMELINE_STEPS, useTimelineStep } from "./lib/timelineStep";
+import AnglesScreen from "./screens/AnglesScreen";
 import ImportScreen from "./screens/ImportScreen";
 import ProjectsHome from "./screens/ProjectsHome";
 import SyncReview from "./screens/SyncReview";
@@ -79,6 +80,7 @@ export default function App() {
             <Route path="/p/:id" element={<ProjectShell />}>
               <Route index element={<OpenAtStep />} />
               <Route path="import" element={<ImportScreen />} />
+              <Route path="import/angles/:camId" element={<AnglesScreen />} />
               <Route path="sync" element={<SyncReview />} />
               <Route element={<TimelineLayout />}>
                 {TIMELINE_STEPS.map((step) => (

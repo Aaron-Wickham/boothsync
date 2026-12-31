@@ -16,9 +16,11 @@ from boothsync.media.ffmpeg import AS_JPEG, FFmpegError
 from boothsync.media.audio_clip import CLIP_SR, MAX_CLIP_S, clip_samples, to_wav
 from boothsync.media.envelope import MAX_ENV_S, window_envelope
 from boothsync.media.probe import probe_file
+from boothsync.media.sphere import view_filter, view_name, view_of
 from boothsync.media.waveform import peaks, peaks_with_bands
 
 router = APIRouter(prefix="/api/projects/{project_id}")
+STILL_OF_360 = (1920, 1080)
 
 
 def _file(path: Path, media_type: str | None = None) -> FileResponse:
@@ -76,7 +78,8 @@ def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=8
     if look is None and v != "as-is":  # as the preview is (ui/src/lib/liveColour.ts AS_IS)
         now = looks_now(es, project_id, project).get(rec.id)
         look = shown_look(rec, now) if now is not None else None
-    out = pdir / "analysis" / "stills" / f"{rec.id}-{int(round(t * 1000))}{f'-{key(look)}' if look else ''}-601.jpg"
+    view = view_of(rec)
+    out = pdir / "analysis" / "stills" / f"{rec.id}-{int(round(t * 1000))}{f'-{key(look)}' if look else ''}{f'-{view_name(view)}' if view else ''}-601.jpg"
     # a preview made again (its camera's colour changed) has other frames
     if not out.is_file() or out.stat().st_mtime < src.stat().st_mtime:
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -87,7 +90,7 @@ def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=8
                 size = probe_file(src) if look and (any(look.detail.drawn) or look.areas) else None
                 colour = look_filters(look, Path(made), size.width or 1920, size.height or 1080, grain=False) if size else look_filters(look, Path(made), 1920, 1080)
                 subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{t:.3f}", "-i", str(src),
-                                "-frames:v", "1", "-vf", ",".join([*colour, AS_JPEG]), "-q:v", "3", str(tmp)], check=True, capture_output=True, timeout=30)
+                                "-frames:v", "1", "-vf", ",".join([*([view_filter(view, *STILL_OF_360)] if view else []), *colour, AS_JPEG]), "-q:v", "3", str(tmp)], check=True, capture_output=True, timeout=30)
             tmp.replace(out)
             _keep_newest(out.parent)
         except (OSError, subprocess.SubprocessError) as exc:

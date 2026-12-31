@@ -60,6 +60,8 @@ def unaccept(project_id: str, rec_id: str, svc: Services = Depends(get_services)
 
 @router.post("/{rec_id}/nudge")
 def nudge(project_id: str, rec_id: str, body: Nudge, svc: Services = Depends(get_services)) -> SyncResult:
+    rec_id = svc.lead(project_id, rec_id)
+
     def apply(p: Project) -> SyncResult:
         find_recording(p, rec_id)
         current = current_result(p, rec_id)
@@ -74,6 +76,8 @@ def nudge(project_id: str, rec_id: str, body: Nudge, svc: Services = Depends(get
 
 @router.put("/{rec_id}")
 def manual(project_id: str, rec_id: str, body: ManualOffset, svc: Services = Depends(get_services)) -> SyncResult:
+    rec_id = svc.lead(project_id, rec_id)
+
     def apply(p: Project) -> SyncResult:
         find_recording(p, rec_id)
         p.sync[rec_id] = set_manual_offset(

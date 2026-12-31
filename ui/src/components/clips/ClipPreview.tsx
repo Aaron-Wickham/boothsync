@@ -11,6 +11,7 @@ import { flashFilter, windowTransform } from "../../lib/useProgramEffects";
 import { ColourClockContext, LiveColourContext, placeColours } from "../../lib/liveColour";
 import { PlayheadStore } from "../../lib/playhead";
 import { cropAt, onAir, previewRecordings, previewShots, proxyTime } from "../../lib/clipPreview";
+import { viewOf360 } from "../../lib/sphere";
 import { ColourCanvas } from "../ColourCanvas";
 
 export interface PreviewCuts {
@@ -145,13 +146,14 @@ export function ClipPreview({ project, clip, cuts, onShown, onFail, whole, clock
   }, [project, shots, start, end, cuts, full, motion, footage, playhead]);
 
   const cameraOf = (r: string) => project.cameras.find((c) => c.recordings.some((x) => x.id === r))?.id;
+  const viewOf = (r: string) => viewOf360(project.cameras.flatMap((c) => c.recordings).find((x) => x.id === r));
   return (
     <ColourClockContext.Provider value={playhead}>
     <span ref={box} className={full ? "clip-preview whole" : "clip-preview"} data-testid="clip-preview" aria-hidden="true">
       {recs.map((r) => (
         <Fragment key={r}>
           <video data-rec={r} data-camera={cameraOf(r)} src={footage?.[r]?.src ?? api.proxyUrl(project.id, r)} muted playsInline preload="auto" tabIndex={-1} onError={() => live.current.onFail()} />
-          <ColourCanvas cube={colours[r]?.preview ?? null} spans={colours[r]?.spans} camera={cameraOf(r)} />
+          <ColourCanvas cube={colours[r]?.preview ?? null} spans={colours[r]?.spans} camera={cameraOf(r)} view={viewOf(r)} />
         </Fragment>
       ))}
     </span>

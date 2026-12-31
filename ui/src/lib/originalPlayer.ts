@@ -16,8 +16,8 @@ export interface Chapter {
 /** what Chromium can decode; anything else waits for its preview */
 const PLAYABLE = new Set(["h264", "hevc"]);
 
-/** a container Chromium opens (MXF isn't one), holding whole frames */
-const opens = (path: string, m: Recording["media"][number]) => !path.toLowerCase().endsWith(".mxf") && !m.interlaced;
+/** a container Chromium opens (MXF isn't one), holding whole frames; a 360 file waits for its preview, or every angle would play it again */
+const opens = (path: string, m: Recording["media"][number]) => !path.toLowerCase().endsWith(".mxf") && !m.interlaced && !m.sphere;
 
 /** The recording can be watched from its own files. */
 export const playsOriginal = (r: Pick<Recording, "files" | "media" | "offline">): boolean =>

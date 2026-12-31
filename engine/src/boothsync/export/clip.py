@@ -37,6 +37,7 @@ from boothsync.room import find_room
 from boothsync.export.fades import KEY_STEP_S, fade_keys, rise
 from boothsync.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Lumetri, Param, rate_of
 from boothsync.export.xmeml import write_xmeml
+from boothsync.media.sphere import view_name
 from boothsync.project.models import Clip, Project
 
 FADE_IN_FRAMES = 2
@@ -111,6 +112,7 @@ def sequence_fingerprint(seq: ExportSequence) -> str:
     media = [m.model_copy(update={"audio_channels": 2}) if m.audio_channels > 0 else m for m in seq.media]
     # an editor's file has nothing of a section's or a cut's colour in it
     colours = [f"{i.start}{i.colour.model_dump_json()}" for t in seq.video for i in t if i.colour is not None]
+    colours += [f"{i.start}{view_name(i.view)}" for t in seq.video for i in t if i.view is not None]
     return hashlib.sha256((write_xmeml([seq.model_copy(update={"media": media})]) + "".join(colours)).encode()).hexdigest()
 
 

@@ -61,7 +61,7 @@ def auto_recordings(project: Project, *, full_set: bool = True) -> set[str]:
 
 def waiting(project: Project) -> int:
     """Recordings left out of the automatic edit until their sync is done or confirmed."""
-    return sum(1 for cam in project.cameras for r in cam.recordings if not confirmed(project, r))
+    return sum(1 for cam in project.cameras if cam.angle_of is None for r in cam.recordings if not confirmed(project, r))
 
 
 def _size(cam: Camera) -> tuple[int, int] | None:

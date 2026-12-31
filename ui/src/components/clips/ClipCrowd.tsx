@@ -18,6 +18,7 @@ import { soundRows } from "../../lib/roomSound";
 import { camerasWithFootage } from "../../lib/timeline";
 import { CrowdLevelControl, crowdNote, crowdWord } from "../CrowdLevel";
 import { CrowdShaping, LoudnessControl } from "../ExportPanelSound";
+import { cameraName, realCameras } from "../../lib/sphere";
 import { YOUTUBE_LUFS } from "../../lib/exportExtras";
 
 const hasSound = (c: Camera) => c.recordings.some((r) => r.media.some((m) => m.has_audio));
@@ -43,7 +44,7 @@ export function ClipCrowdSection({ projectId, clip, cameras: allCameras, rooms =
 }) {
   const id = useId();
   // a camera with no footage (its only import failed) is no crowd choice
-  const cameras = useMemo(() => [...soundRows({ cameras: [], room_sounds: rooms }), ...camerasWithFootage({ cameras: allCameras })], [allCameras, rooms]);
+  const cameras = useMemo(() => [...soundRows({ cameras: [], room_sounds: rooms }), ...camerasWithFootage({ cameras: realCameras({ cameras: allCameras }) })], [allCameras, rooms]);
   const own = useMemo(() => (given ? null : createAuditionPlayer()), [given]);
   const player = given ?? own!;
   useEffect(() => () => own?.dispose(), [own]);
@@ -73,7 +74,7 @@ export function ClipCrowdSection({ projectId, clip, cameras: allCameras, rooms =
   };
   const camId = crowd.camera_id ?? roomCameraId ?? cameras.find(hasSound)?.id ?? null;
   const noSound = !cameras.some(hasSound);
-  const options: CameraTileOption[] = cameras.map((c) => ({ id: c.id, disabled: !hasSound(c), title: hasSound(c) ? undefined : "No sound" }));
+  const options: CameraTileOption[] = cameras.map((c) => ({ id: c.id, name: cameraName(c), disabled: !hasSound(c), title: hasSound(c) ? undefined : "No sound" }));
   const hear = () => {
     if (hearing) {
       stopHearing();

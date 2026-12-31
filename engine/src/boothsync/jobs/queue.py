@@ -226,6 +226,13 @@ class JobQueue:
         with self._lock:
             return any(j.kind in kinds and j.status not in _TERMINAL for j in self._jobs.values())
 
+    def working_on(self, project_id: str, kind: str, target: str | None) -> bool:
+        """Whether a job of `kind` for `target` is queued or running and will finish: one told to stop runs on until its
+        next progress call, and what it would have made has to be asked for again."""
+        with self._lock:
+            return any(j.project_id == project_id and j.kind == kind and j.target == target and j.status not in _TERMINAL
+                       and not self._cancel_flags[j.id].is_set() for j in self._jobs.values())
+
     def cancel(self, job_id: str) -> None:
         with self._lock:
             job = self._jobs[job_id]

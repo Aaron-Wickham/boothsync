@@ -87,6 +87,24 @@ def test_cancel_running_job(queue):
     assert done.error is None
 
 
+def test_a_job_told_to_stop_no_longer_counts_as_working(queue):
+    """Until its next progress call it still runs, but what it would have made must be asked for again."""
+    started, proceed = threading.Event(), threading.Event()
+
+    def fn(progress):
+        started.set()
+        proceed.wait(30)
+        progress(0.9)
+
+    job = queue.submit("video", "p1", "r1", fn)
+    assert started.wait(30)
+    assert queue.working_on("p1", "video", "r1") and not queue.working_on("p1", "video", "r2") and not queue.working_on("p2", "video", "r1")
+    queue.cancel(job.id)
+    assert queue.get(job.id).status == "running" and not queue.working_on("p1", "video", "r1")
+    proceed.set()
+    _wait(queue, job.id)
+
+
 def test_progress_is_throttled(queue):
     def fn(progress):
         for i in range(1000):

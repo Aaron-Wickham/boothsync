@@ -116,7 +116,7 @@ def _point_at(svc: Services, es: EditService, project_id: str, got: locate.Answe
             if any(f in {now for now, _ in got.found.values()} for f in r.files)}
     live = {j.target for j in svc.jobs.list(project_id) if j.kind == "proxy" and j.status in ("queued", "running")}
     for rid in (recs & here & came) - live:
-        if not find_recording(project, rid).proxy_path:
+        if not (rec := find_recording(project, rid)).proxy_path and rec.angle_of is None:
             svc.submit_proxy(project_id, rid)
     music = project.master_audio is not None and any(now == project.master_audio.path for now, _ in got.found.values())
     svc._sync_missing(project_id, sorted(recs & here if music else recs & here & came))

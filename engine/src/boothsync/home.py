@@ -30,7 +30,8 @@ from boothsync.camera_colour import lut_tag, preview_lut, rec_lut
 from boothsync.edit import store as edit_store
 from boothsync.media.as_filmed import as_whole, unsqueezed
 from boothsync.media.ffmpeg import AS_JPEG, FFmpegError, lut_filter, read_args, run_ffmpeg
-from boothsync.project.models import MediaInfo, Project, Recording
+from boothsync.media.sphere import small_view, view_of
+from boothsync.project.models import MediaInfo, Project, Recording, View
 from boothsync.sync.service import to_recording
 
 PLACED = {"ok", "manual", "needs_review"}
@@ -123,6 +124,7 @@ class Picture(NamedTuple):
     t: float
     lut: Path | None = None
     filmed: MediaInfo | None = None  # the file is the camera's own
+    view: View | None = None  # where an angle of a 360 camera looks
 
 
 def _picture(rec: Recording, project_dir: Path, t: float) -> Picture | None:
@@ -131,12 +133,12 @@ def _picture(rec: Recording, project_dir: Path, t: float) -> Picture | None:
     if rec.proxy_path:
         proxy = Path(rec.proxy_path).resolve()
         if proxy.is_relative_to((project_dir / "proxies").resolve()) and proxy.is_file():
-            return Picture(rec.id, proxy, round(t, 2), preview_lut(rec))
+            return Picture(rec.id, proxy, round(t, 2), preview_lut(rec), view=view_of(rec))
         return None
     at = 0.0
     for path, m in zip(rec.files, rec.media):
         if t < at + m.duration_s and Path(path).is_file():
-            return Picture(rec.id, Path(path), round(t - at, 2), rec_lut(rec), m)
+            return Picture(rec.id, Path(path), round(t - at, 2), rec_lut(rec), m, view_of(rec))
         at += m.duration_s
     return None
 
@@ -166,7 +168,7 @@ def thumb_source(project: Project, a, project_dir: Path) -> Picture | None:
 
 def thumb_key(src: Picture) -> str:
     colour = f"|{lut_tag(src.lut)}" if src.lut else ""
-    return hashlib.sha1(f"{src.rec_id}|{src.path}|{_mtime(src.path)}|{src.t}{colour}|601".encode()).hexdigest()[:16]
+    return hashlib.sha1(f"{src.rec_id}|{src.path}|{_mtime(src.path)}|{src.t}{colour}{f'|{src.view!r}' if src.view else ''}|601".encode()).hexdigest()[:16]
 
 
 def camera_thumb_source(project: Project, cam_id: str, project_dir: Path) -> Picture | None:
@@ -178,6 +180,12 @@ def camera_thumb_source(project: Project, cam_id: str, project_dir: Path) -> Pic
         if pic is not None:
             return pic
     return None
+
+
+def sphere_source(project: Project, cam_id: str, project_dir: Path) -> Picture | None:
+    """Everything a 360 camera sees, at the time of its picture on Import: what its angles are aimed in."""
+    src = camera_thumb_source(project, cam_id, project_dir)
+    return src._replace(view=None) if src is not None and src.view is not None else None
 
 
 def frame_source(project: Project, project_dir: Path, t: float, rec_id: str | None = None) -> Picture | None:
@@ -215,7 +223,7 @@ def render_thumb(project_dir: Path, src: Picture, prefix: str = "home", width: i
     own = [*as_whole(src.filmed), *unsqueezed(src.filmed)] if src.filmed else []
     try:
         run_ffmpeg([*read_args(src.path), "-ss", f"{src.t:.3f}", "-i", str(src.path), "-an", "-frames:v", "1",
-                    "-vf", ",".join([*own, f"scale={width}:-2", *([lut_filter(src.lut)] if src.lut else []), AS_JPEG]), "-q:v", "4", "-f", "image2", str(tmp)])
+                    "-vf", ",".join([*own, *small_view(src.view, width), f"scale={width}:-2", *([lut_filter(src.lut)] if src.lut else []), AS_JPEG]), "-q:v", "4", "-f", "image2", str(tmp)])
         if not tmp.is_file() or tmp.stat().st_size == 0:
             return path if path.is_file() else None
         os.replace(tmp, path)

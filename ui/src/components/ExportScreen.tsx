@@ -511,7 +511,7 @@ export function ExportScreen({ project, exp, now = () => 0, onJump = noop, onPla
         {/* what the last export wrote and what needs a look scroll in their own box; the buttons under them never do */}
         <div className="export-foot-info group" hidden={!!taken && !lost}>
           {/* what is being made now comes first: the box is short in a short window */}
-          {sound?.graded && clipsEnd !== "done" && <RenderStatus projectId={project.id} state={clips} onCancel={() => renders.cancel(GRADED)} onReveal={reveal} label="Making graded clips" what="graded clips" />}
+          {(sound?.graded || view?.graded) && clipsEnd !== "done" && <RenderStatus projectId={project.id} state={clips} onCancel={() => renders.cancel(GRADED)} onReveal={reveal} label={sound?.graded ? "Making graded clips" : "Making 360 clips"} what={sound?.graded ? "graded clips" : "360 clips"} />}
           {soundStatus}
           {editor && <EditorHandoff path={editor.path} onReveal={() => reveal(editor.path)} />}
           {last && (

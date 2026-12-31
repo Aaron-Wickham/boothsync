@@ -17,6 +17,7 @@ from boothsync.colour_match import ROOM_LIT, to_lab
 from boothsync.colour_samples import At, _name, places
 from boothsync.grade import values
 from boothsync.media.ffmpeg import one_shot, read_args
+from boothsync.media.sphere import small_view
 from boothsync.project.models import Project
 
 log = logging.getLogger(__name__)
@@ -50,7 +51,7 @@ class CantRead(Exception):
 def small_picture(at: At) -> np.ndarray | None:
     """What a camera saw about then, measured. Only whole pictures of the file are read: ten times sooner than the exact one."""
     p = one_shot(["ffmpeg", "-v", "error", "-nostdin", *read_args(at.path), "-noaccurate_seek", "-skip_frame", "nokey",
-                        "-ss", f"{max(0.0, at.at):.3f}", "-i", str(at.path), "-frames:v", "1", "-an", "-vf", f"scale={W}:{H},format=rgb24",
+                        "-ss", f"{max(0.0, at.at):.3f}", "-i", str(at.path), "-frames:v", "1", "-an", "-vf", ",".join([*small_view(at.view, W), f"scale={W}:{H}", "format=rgb24"]),
                         "-f", "rawvideo", "-"])
     if len(p.stdout) != W * H * 3:
         if p.returncode != 0:

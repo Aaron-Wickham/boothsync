@@ -20,8 +20,9 @@ from boothsync.grade import camera_look, cut_colour, draw, shown_look
 from boothsync.jobs.queue import Job
 from boothsync.looks import LOOKS
 from boothsync.media.ffmpeg import one_shot
+from boothsync.media.sphere import view_of
 from boothsync.project.grading import WHEELS, Grade
-from boothsync.room import sound_rows
+from boothsync.room import row_name, sound_rows
 from boothsync.sync.service import to_recording
 
 WAIT_MOST = 40  # seconds: some AI apps give a tool a minute
@@ -82,6 +83,8 @@ def project_status(ctx: Ctx, project_id: str) -> dict:
             col = camera_state(c)
             cam |= {"kind": "camera", "role": c.role, "mount": c.motion, "motion_percent": c.motion_pct, "in_full_set": c.full_set,
                     "how_filmed": col["name"] or col["profile"]}
+            if (v := view_of(c.recordings[0]) if c.recordings else None) is not None:  # one angle of a camera that films all the way round
+                cam["looks"] = {"right": v.yaw, "up": v.pitch, "wide": v.fov, "of_360_camera": row_name(c)}
             if col["ask"]:
                 cam["how_filmed_unsure"] = f"Its files don't say. The likely answer is {col['ask']}: ask the user, then use set_how_filmed."
         else:
@@ -316,7 +319,7 @@ def _close(rec, t: float, width: int, area: dict | None):
     path, into, preview, own = source
     # never made bigger than it was filmed (a phone's upright picture has its sides the other way round: it can be)
     full = min(round(width / w), own or 1920, 8192)
-    img = decode_frame(path, into, full - full % 2)
+    img = decode_frame(path, into, full - full % 2, view_of(rec))
     if img is None:
         return None, preview
     high, wide = img.shape[:2]

@@ -225,7 +225,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
           {m && !room && (
             <>
               <Fact label="Picture">
-                {`${m.width}×${m.height}${m.bit_depth != null ? `, ${m.bit_depth}-bit` : ""}`}
+                {`${(m.sphere ?? [m.width, m.height]).join("×")}${m.bit_depth != null ? `, ${m.bit_depth}-bit` : ""}`}
               </Fact>
               <Fact label="Frame rate">
                 {fpsKnown(m.fps) ? `${fpsLabel(m.fps)} a second${m.variable_fps ? ", not steady" : ""}` : "Not known"}

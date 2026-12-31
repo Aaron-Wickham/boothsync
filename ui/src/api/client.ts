@@ -1,6 +1,7 @@
 import { desktop } from "../lib/desktop";
 import { tellOffline } from "../lib/offline";
 import type {
+  SphereView,
   AddedSounds,
   AiConnection,
   AiStep,
@@ -318,6 +319,13 @@ export const api = {
   addCamera: (id: string, label?: string) => request<Camera>("POST", `${base(id)}/cameras`, label ? { label } : {}),
   patchCamera: (id: string, camId: string, patch: CameraPatch) =>
     request<Camera>("PATCH", `${base(id)}/cameras/${seg(camId)}`, patch),
+  /** Another angle of a 360 camera; without a view it looks away from the ones there are. */
+  addAngle: (id: string, camId: string, angle: { label?: string; view?: SphereView } = {}) => request<Camera>("POST", `${base(id)}/cameras/${seg(camId)}/angles`, angle),
+  aimAngle: (id: string, camId: string, view: SphereView) => request<Camera>("PUT", `${base(id)}/cameras/${seg(camId)}/view`, view),
+  /** Take the camera's 2:1 files as 360, or as ordinary pictures. */
+  set360: (id: string, camId: string, on: boolean) => request<Camera>("PUT", `${base(id)}/cameras/${seg(camId)}/sphere`, { on }),
+  /** Everything a 360 camera sees (a JPEG, 2:1); `v` changes when its footage does. */
+  sphereUrl: (id: string, camId: string, v: string) => `${base(id)}/cameras/${seg(camId)}/sphere?${new URLSearchParams({ v })}`,
   /** Sound files: the music when there is none yet, else room sounds (parts of one recording become one). */
   addSounds: (id: string, paths: string[], roomId?: string) =>
     request<AddedSounds>("POST", `${base(id)}/sounds`, roomId ? { paths, room_id: roomId } : { paths }, LONG),

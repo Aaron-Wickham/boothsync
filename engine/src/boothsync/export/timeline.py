@@ -8,7 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from boothsync.project.grading import Grade
-from boothsync.project.models import ColourLook, Fps, standard_fps
+from boothsync.project.models import ColourLook, Fps, View, standard_fps
 
 
 class Rate(BaseModel):
@@ -38,6 +38,7 @@ class Media(BaseModel):
     matrix: str | None = Field(default=None, exclude_if=lambda v: v is None)  # to read it with, when it names none
     stored_size: tuple[int, int] | None = Field(default=None, exclude_if=lambda v: v is None)  # squeezed pixels: MediaInfo's
     interlaced: Literal["top", "bottom"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    sphere: bool = Field(default=False, exclude_if=lambda v: not v)  # 360: an item shows its `view` of it, width x height
     # the time of its recording its first frame is from (a later file of a long one, a held frame): where the DJ is then
     starts: float = Field(default=0.0, exclude_if=lambda v: v == 0.0)
 
@@ -107,6 +108,8 @@ class ClipItem(BaseModel):
     graded: bool = Field(default=False, exclude_if=lambda v: not v)
     # sound from this pair of its file's channels (0-based); None: the file as it is
     first_channel: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    # where it looks in a 360 file (boothsync.media.sphere)
+    view: View | None = Field(default=None, exclude_if=lambda v: v is None)
     # False: on the timeline but switched off, for an editor to switch on
     enabled: bool = Field(default=True, exclude_if=lambda v: v)
 

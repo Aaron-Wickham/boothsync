@@ -113,7 +113,7 @@ describe("an editors' file that waits for its graded clips", () => {
     wait();
     projectJobs.mockResolvedValue([]);
     renderAt();
-    expect(await screen.findByText("Didn't export Warehouse: its graded clips weren't finished.")).toBeInTheDocument();
+    expect(await screen.findByText("Didn't export Warehouse: its clips weren't finished.")).toBeInTheDocument();
     expect(api.exportPremiere).not.toHaveBeenCalled();
     expect(localStorage.getItem(KEY)).toBeNull();
   });
