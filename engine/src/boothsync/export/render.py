@@ -57,7 +57,7 @@ from boothsync.media import hdr as hlg
 from boothsync.media.as_filmed import SAY_709, as_whole, read_as
 from boothsync.media.cut_off import has_picture_at, sound_stops
 from boothsync.media.expr import num, piecewise
-from boothsync.media.ffmpeg import AS_JPEG, TEXT, chip_args, lut_filter, one_shot
+from boothsync.media.ffmpeg import AS_JPEG, TEXT, FFmpegError, chip_args, lut_filter, one_shot, run_ffprobe
 from boothsync.media.working import white_of
 from boothsync.paths import app_dir
 
@@ -471,6 +471,20 @@ def _too_big(path: Path, target: float) -> list[str]:
     return [said] if said else []
 
 
+def frames_missing(path: Path, wanted: int) -> list[str]:
+    """What to say when the saved video's own index counts other than the `wanted` frames. The index is read, not the
+    whole file. Said beside the video, not refused: it may still be fine to use. An index without a count says nothing."""
+    try:
+        got = next((int(s.get("nb_frames") or 0) for s in run_ffprobe(path)["streams"] if s.get("codec_type") == "video"), 0)
+    except (FFmpegError, OSError, KeyError, ValueError):
+        return []
+    if got <= 0 or got == wanted:
+        return []
+    n = abs(got - wanted)
+    log.warning("the saved video has %d frames, the edit %d", got, wanted)
+    return [f"The video is {n} frame{'' if n == 1 else 's'} {'shorter' if got < wanted else 'longer'} than your edit. Watch it through before you use it, or save it again."]
+
+
 def _all_there(seq: ExportSequence, parts: list[_Piece]) -> None:
     """Every file the video shows or plays is there. One gone would be found halfway through, and a lost sound is
     silence to the mix."""
@@ -822,6 +836,7 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
             cancel, on_seconds=lambda t: say(join_at + (0.99 - join_at) * min(1.0, t / max(length, 1e-6)), "Saving the file"))
         if spec.codec != "prores" and not software:  # software goes by how it looks, not by a rate
             notes += _too_big(part, spec.mbps)
+        notes += frames_missing(part, seq.duration)
         dest = land(part, dest, over)
     except BaseException as exc:
         _told(exc, dest)

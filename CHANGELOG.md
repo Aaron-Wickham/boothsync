@@ -2,9 +2,11 @@
 
 What changed for people using BoothSync, newest first. The same notes are on each [GitHub release](https://github.com/Aaron-Wickham/boothsync-releases/releases) and in the app under Help › What's New.
 
-## 1.0.86 (2026-12-30)
+## 1.0.88 (2026-12-30)
 
+- After saving a video, BoothSync checks that every frame of your edit is in it, and tells you if any are missing.
 - Fixed: when your cuts don't load, BoothSync says so once, with one Try again.
+- The website has a privacy page and terms, linked at the bottom of the page.
 
 ## 1.0.85 (2026-12-30)
 
