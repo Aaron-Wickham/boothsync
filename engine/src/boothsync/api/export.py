@@ -269,7 +269,7 @@ def _match_key(project: Project, ref: str, span: tuple[float, float]) -> str:
                 stamp = -1
             sync = project.sync.get(r.id)
             recs.append((cam.id, r.id, r.proxy_path, stamp, [(f, _mtime(Path(f))) for f in r.files], sync.model_dump(mode="json") if sync else None,
-                         profile_of(r), str(rec_lut(r)), _mtime(rec_lut(r))))
+                         profile_of(r), str(rec_lut(r)), _mtime(rec_lut(r)), *((view_name(v),) if (v := view_of(r)) else ())))
     return repr((ref, tuple(round(x, 3) for x in span), recs, _match_version(project)))
 
 

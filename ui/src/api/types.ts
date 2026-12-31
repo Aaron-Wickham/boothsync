@@ -153,6 +153,8 @@ export interface Camera {
   /** in the full set's automatic edit: null/absent = by its shape (portrait or odd-shaped left out) */
   full_set?: boolean | null;
   /** another angle of this 360 camera: a camera of its own, cut out of the same files */
+  /** where this angle of a 360 camera looks; its recordings each have it too */
+  view?: SphereView;
   angle_of?: string;
   /** what the 360 camera itself is called, once its first angle has a name of its own */
   source?: string;

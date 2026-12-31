@@ -24,7 +24,7 @@ def is_360(cam: Camera) -> bool:
 
 
 def camera_view(cam: Camera) -> View:
-    return next((r.view for r in cam.recordings if is_sphere(r) and r.view is not None), None) or View()
+    return cam.view or next((r.view for r in cam.recordings if is_sphere(r) and r.view is not None), None) or View()
 
 
 def source_name(cam: Camera) -> str:
@@ -61,6 +61,13 @@ def _files(cam: Camera) -> set[str]:
 
 def settle(p: Project) -> None:
     """Bring every angle in step with its first one, in place."""
+    for cam in p.cameras:  # a file added later, or moved here, looks where the others do
+        if cam.angle_of is None and is_360(cam):
+            view = camera_view(cam)
+            cam.view = None if view == View() else view
+            for r in cam.recordings:
+                if is_sphere(r):
+                    r.view = cam.view
     if not any(c.angle_of for c in p.cameras):
         return
     leads = {c.id: c for c in p.cameras if c.angle_of is None}
@@ -82,6 +89,7 @@ def settle(p: Project) -> None:
         if cam.angle_of is None:
             continue
         lead, view = leads[cam.angle_of], camera_view(cam)
+        cam.view = view  # kept with the camera: its recordings can all be taken out, and put back
         # one camera on one stand: how it was held, how far it was from the speakers and its name are every angle's
         cam.motion, cam.mic_distance_m, cam.source = lead.motion, lead.mic_distance_m, source_name(lead)
         mine = {r.files[0]: r for r in cam.recordings if r.files}
@@ -108,7 +116,7 @@ def add_angle(p: Project, cam: Camera, label: str, view: View, role: str = "othe
     """Another angle of a 360 camera, after the ones it has."""
     group = family(p, cam)
     new = Camera(id=cam_id or uuid.uuid4().hex[:8], label=label, role=role, motion=group[0].motion, mic_distance_m=group[0].mic_distance_m,
-                 angle_of=group[0].id, recordings=[])
+                 angle_of=group[0].id, view=view, recordings=[])
     new.recordings = [Recording(id=_id_for(new, r), angle_of=r.id, view=view, **{k: getattr(r, k) for k in _SHARED})
                       for r in group[0].recordings if is_sphere(r)]
     p.cameras.insert(p.cameras.index(group[-1]) + 1, new)
@@ -153,6 +161,7 @@ def rename_source(p: Project, cam: Camera, name: str) -> None:
 def set_view(cam: Camera, view: View) -> list[str]:
     """Aim an angle, in all its recordings; the ids of those that look somewhere else now."""
     out = []
+    cam.view = view
     for r in cam.recordings:
         if is_sphere(r) and (r.view or View()) != view:
             r.view = view

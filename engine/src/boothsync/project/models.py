@@ -194,6 +194,8 @@ class Camera(BaseModel):
     full_set: bool | None = None
     # another angle of this 360 camera (boothsync.angles)
     angle_of: FileId | None = Field(default=None, exclude_if=lambda v: v is None)
+    # where this angle of a 360 camera looks, in all its recordings (each has it as its own `view`); None: straight ahead
+    view: View | None = Field(default=None, exclude_if=lambda v: v is None)
     # what the 360 camera itself is called, once its first angle has a name of its own (every angle carries it)
     source: str | None = Field(default=None, exclude_if=lambda v: v is None)
 

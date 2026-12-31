@@ -296,3 +296,78 @@ def test_an_ai_sees_aims_and_adds_angles(client, three60):
     plain = new_camera(client, pid, label="Flat")
     assert "not a 360" in ai.no("aim_angle", project_id=pid, camera_id=plain, right=5)
     wait_idle(client, pid)
+
+
+def views(client, pid) -> dict[str, list[float]]:
+    return {c["id"]: [(r.get("view") or {}).get("yaw", 0) for r in c["recordings"]] for c in project(client, pid)["cameras"]}
+
+
+def test_a_file_taken_out_and_put_back_looks_where_it_did(client, three60):
+    pid, first, second = three60
+    client.put(path_of(client, pid, first, "/view"), json={"yaw": 30})
+    client.put(path_of(client, pid, second, "/view"), json={"yaw": -70})
+    rec = project(client, pid)["cameras"][0]["recordings"][0]["id"]
+    out = client.delete(f"/api/projects/{pid}/recordings/{rec}").json()["removed"]
+    assert views(client, pid) == {first: [], second: []}
+    assert client.post(f"/api/projects/{pid}/put-back", json={"removed": [out]}).status_code == 200
+    assert views(client, pid) == {first: [30], second: [-70]}
+
+
+def test_a_file_added_later_looks_where_the_camera_does(client, three60, tmp_path):
+    pid, first, second = three60
+    client.put(path_of(client, pid, first, "/view"), json={"yaw": 90})
+    client.app.state.services.mutate(pid, lambda p: p.cameras[0].recordings.append(
+        p.cameras[0].recordings[0].model_copy(update={"id": "later", "files": ["/gone/VID_2.mp4"], "view": None}, deep=True)))
+    assert views(client, pid) == {first: [90, 90], second: [pytest.approx(180, abs=360), pytest.approx(180, abs=360)]}
+    assert len(set(views(client, pid)[second])) == 1
+
+
+def test_360_switched_off_and_on_again_looks_where_it_did(client, three60):
+    pid, first, second = three60
+    client.delete(path_of(client, pid, second))
+    client.put(path_of(client, pid, first, "/view"), json={"yaw": 40, "fov": 70})
+    for on in (False, True):
+        assert client.put(path_of(client, pid, first, "/sphere"), json={"on": on}).status_code == 200
+    assert project(client, pid)["cameras"][0]["recordings"][0]["view"]["yaw"] == 40
+    wait_idle(client, pid)
+
+
+def test_what_was_worked_out_from_an_old_view_is_not_used_for_a_new_one(client, three60):
+    from boothsync.api.export import _match_key
+    from boothsync.colour_samples import _name, places
+    from boothsync.locate import same_recording
+    from boothsync.media.sphere import as_flat
+
+    pid, first, second = three60
+    load = lambda: client.app.state.services.load(pid)
+    names = lambda p: (_match_key(p, first, (0, 60)), _name(places(p, p.cameras[1], [10.0, 20.0], {p.cameras[1].recordings[0].id: (0.0, 60.0)})))
+    was = names(load())
+    client.put(path_of(client, pid, second, "/view"), json={"yaw": 90})
+    now = names(load())
+    assert was[0] != now[0] and was[1] != now[1]
+    m = load().cameras[0].recordings[0].media[0]  # moved files are known whichever way they were taken
+    assert same_recording(as_flat(m), m) and same_recording(m, as_flat(m))
+    wait_idle(client, pid)
+
+
+def test_a_preview_made_again_keeps_nothing_of_a_view_changed_meanwhile(client, three60, monkeypatch):
+    from boothsync.api import services as services_mod
+    from boothsync.project.models import View
+
+    pid, first, second = three60
+    svc = client.app.state.services
+    a, b = (c.recordings[0].id for c in svc.load(pid).cameras)
+    folder = svc.store.project_dir(pid)
+    assert video_path(folder, a).is_file() and video_path(folder, b).is_file()
+    real = services_mod.make_proxy
+
+    def slow(*args, **kw):
+        out = real(*args, **kw)
+        monkeypatch.setattr(svc, "_look_through", lambda *_a, **_k: None)  # so what stays is what was carried over
+        svc.aim(pid, second, View(yaw=90))
+        return out
+
+    monkeypatch.setattr(services_mod, "make_proxy", slow)
+    svc.submit_proxy(pid, a, same_picture=True)
+    wait_idle(client, pid)
+    assert video_path(folder, a).is_file() and not video_path(folder, b).is_file()

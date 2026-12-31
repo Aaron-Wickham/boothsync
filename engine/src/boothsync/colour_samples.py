@@ -22,7 +22,7 @@ from boothsync.camera_colour import picture_at
 from boothsync.colour_match import edge_moments, moments, to_lab, white_wall
 from boothsync.grade import Look, converted, key, look_of, shown_look, values
 from boothsync.media.ffmpeg import one_shot, read_args
-from boothsync.media.sphere import small_view, view_of
+from boothsync.media.sphere import small_view, view_name, view_of
 from boothsync.project.models import Camera, Project, View
 from boothsync.sync.service import to_recording
 
@@ -160,7 +160,7 @@ def places(project: Project, cam: Camera, times: list[float], spans: dict[str, t
 
 
 def _name(at: list[At]) -> str:
-    said = [(round(a.t, 3), str(a.path), a.path.stat().st_mtime_ns, round(a.at, 3), key(a.look), a.look.was) for a in at]
+    said = [(round(a.t, 3), str(a.path), a.path.stat().st_mtime_ns, round(a.at, 3), key(a.look), a.look.was, *((view_name(a.view),) if a.view else ())) for a in at]
     return hashlib.sha256(repr((VERSION, WIDTH, EVERY, said)).encode()).hexdigest()[:16]
 
 
@@ -184,6 +184,13 @@ def kept(folder: Path, camera_id: str, lights: bool) -> dict[float, Moment]:
             if seen := _load(path):
                 return seen
     return {}
+
+
+def forget(folder: Path, camera_id: str) -> None:
+    """Its picture is another one now (a 360 angle aimed elsewhere)."""
+    for kind in ("light-", ""):
+        for path in (folder / "analysis" / "colour").glob(f"{kind}{camera_id}-*.npz"):
+            path.unlink(missing_ok=True)
 
 
 def _keep(path: Path, seen: dict[float, Moment]) -> None:
