@@ -1,4 +1,5 @@
 /** A grade in the app: what a new one is, what the tools hold, and one not saved yet drawn on the picture while a control is moved. */
+import { cameraName } from "./sphere";
 import { colourApi } from "../api/client";
 import type { ColourName, ColourSettings, Grade, GradeDetail, GradeDraft, GradeLight, GradeTool, OneColour, Project, WheelName } from "../api/types";
 import { clearDrafts, moveDrawn, parseCube, setDraft } from "./liveColour";
@@ -56,7 +57,8 @@ export function toolSays(g: Grade, tool: GradeTool): string {
 /** Export's one line about the colour. A camera that has to be asked about comes first. */
 export function colourSummary(v: ColourSettings | null, matched: boolean, project: Pick<Project, "cameras">): string {
   const ask = v?.cameras.find((c) => c.ask || c.found);
-  if (ask) return `Check how ${project.cameras.find((c) => c.id === ask.camera_id)?.label ?? "a camera"} was filmed`;
+  const cam = ask && project.cameras.find((c) => c.id === ask.camera_id);
+  if (ask) return `Check how ${cam ? cameraName(cam) : "a camera"} was filmed`;
   const g = v?.grade;
   const finer = [...(g?.sections ?? []), ...(g?.cuts ?? [])];
   const graded = !!g && [g.all, ...Object.values(g.cameras), ...finer.map((x) => x.grade)].some((x) => !plainGrade(x));

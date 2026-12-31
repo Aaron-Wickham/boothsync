@@ -6,6 +6,7 @@ import type { AnalysisData, EditView, EffectiveDrop, FlatColour, Project, Shot }
 import { runOf } from "./editSelection";
 import { beatPeriod, BEATS_PER_BAR, dropNumber } from "./songMap";
 import type { LaneInfo } from "./timeline";
+import { cameraName } from "./sphere";
 
 export type Check = { key: string; t: number; end?: number; text: string } & (
   | { kind: "drop"; drop: EffectiveDrop }
@@ -90,13 +91,13 @@ function softZooms(edit: EditView, name: (id: string) => string): Check[] {
 
 /** A file that has no place on the music: where its camera's file before it ends, else where the music starts. */
 function unsynced(lanes: readonly LaneInfo[], from: number): Check[] {
-  return lanes.flatMap((l) =>
+  return lanes.filter((l) => !l.camera.angle_of).flatMap((l) =>
     l.unsynced.flatMap((r) => {
       const status = l.unsyncedStatus[r.id];
       if (status !== "manual_required" && status !== "failed") return []; // one still syncing isn't a problem yet
       const before = l.camera.recordings.slice(0, l.camera.recordings.indexOf(r)).findLast((x) => l.blocks.some((b) => b.recId === x.id));
       const end = before && Math.max(...l.blocks.filter((b) => b.recId === before.id).map((b) => b.end));
-      return [{ kind: "sync" as const, key: `sync:${r.id}`, t: end ?? from, text: `${l.camera.label} is not synced${end === undefined ? "" : " from here"}`, recId: r.id }];
+      return [{ kind: "sync" as const, key: `sync:${r.id}`, t: end ?? from, text: `${cameraName(l.camera)} is not synced${end === undefined ? "" : " from here"}`, recId: r.id }];
     }),
   );
 }

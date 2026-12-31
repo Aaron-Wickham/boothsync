@@ -87,7 +87,7 @@ def wanted(project: Project, rec_id: str | None = None) -> list[Wanted]:
 
     for row in sound_rows(project):
         for rec in row.recordings:
-            if rec_id in (None, rec.id) and rec.offline:
+            if rec_id in (None, rec.id) and rec.offline and rec.angle_of is None:
                 for path, info in _files_of(rec):
                     if not Path(path).exists():
                         want(path, info, rec.id)
@@ -116,8 +116,8 @@ def same_recording(info: MediaInfo, was: MediaInfo) -> bool:
         return False
     if bool(info.width) != bool(was.width) or info.has_audio != was.has_audio:
         return False
-    size = (was.width, was.height)
-    if size not in ((info.width, info.height), info.stored_size):
+    size = was.sphere or (was.width, was.height)  # whichever of them was taken as 360: that is the project's to say
+    if size not in (info.sphere or (info.width, info.height), info.stored_size):
         return False
     if info.fps and was.fps and was.fps.den > 0:
         rates = [info.fps.value] + ([2 * info.fps.value] if info.interlaced and was.interlaced is None else [])  # halves, once counted

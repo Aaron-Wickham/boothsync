@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { api } from "../api/client";
 import type { Job, JobKind, Project } from "../api/types";
 import { recordingLabel, stemText } from "./recordingLabel";
-import { soundRows } from "./roomSound";
+import { allRows, soundRows } from "./roomSound";
 import { batchTime, jobLeft, RECENT_S, steadyEnd, wholeMinutes, type Sample } from "./timeLeft";
 
 export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Preview", sync: "Sync", probe: "File check", place: "Clock check", analyze: "Music analysis", video: "Footage check", people: "Find people", tracks: "Find tracks", render: "Save the video", history: "DJ history", library: "Music folder", lookup: "Song lookup" };
@@ -64,7 +64,7 @@ const BY_CAMERA: ReadonlySet<JobKind> = new Set(["import", "place"]);
 export function jobsForProject(jobs: Job[], project: Project | null): Job[] {
   if (!project) return jobs;
   const cams = new Set(project.cameras.map((c) => c.id));
-  const recs = new Set(soundRows(project).flatMap((c) => c.recordings.map((r) => r.id)));
+  const recs = new Set(allRows(project).flatMap((c) => c.recordings.map((r) => r.id)));
   const kept = jobs.filter((j) => {
     if (BY_RECORDING.has(j.kind)) return j.target != null && recs.has(j.target);
     if (BY_CAMERA.has(j.kind)) return j.target != null && cams.has(j.target);
@@ -109,9 +109,10 @@ export function groupJobs(jobs: Job[], dismissed: ReadonlySet<string> = NO_DISMI
 /** "{Kind} · {camera label} · {recording label}". Proxy and sync jobs target a recording; import and place target a camera. */
 export function jobTitle(job: Job, project: Project | null): string {
   const parts: string[] = [KIND_LABEL[job.kind]];
-  if (job.kind === "render") parts.push(job.target === "full_set" ? "Full set" : job.target === "audio" ? "Sound" : job.target === "graded" ? "Graded clips" : job.target === "test" ? "10 second test" : job.label || "Clip");
+  if (job.kind === "render") parts.push(job.target === "full_set" ? "Full set" : job.target === "audio" ? "Sound" : job.target === "graded" ? (job.label ?? "Graded clips") : job.target === "test" ? "10 second test" : job.label || "Clip");
   else if (project && job.target) {
-    for (const cam of soundRows(project)) {
+    // a 360 camera's files are its own; what is looked for in the picture is an angle's
+    for (const cam of (job.kind === "video" || job.kind === "people" ? allRows : soundRows)(project)) {
       const byCamera = job.kind === "import" || job.kind === "place";
       if (byCamera && cam.id === job.target) parts.push(cam.label);
       const r = cam.recordings.find((x) => x.id === job.target);

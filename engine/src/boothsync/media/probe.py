@@ -6,6 +6,7 @@ from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
 
+from boothsync.media import sphere
 from boothsync.media.camera_notes import camera_notes
 from boothsync.media.color import colour_facts, dolby_vision
 from boothsync.media.ffmpeg import FFmpegError, run_ffprobe
@@ -209,7 +210,7 @@ def probe_file(path: Path) -> MediaInfo:
 
     channels = (audio or {}).get("channels")
 
-    return MediaInfo(
+    info = MediaInfo(
         path=str(path),
         duration_s=duration,
         width=width,
@@ -232,6 +233,8 @@ def probe_file(path: Path) -> MediaInfo:
         stored_size=stored,
         interlaced=halves,
     )
+    round_it = video is not None and shape == 1 and sphere.looks_like_sphere(path, video, width, height, duration)
+    return sphere.as_sphere(info) if round_it else info
 
 
 _CHANNELS: dict[tuple[str, int], int] = {}

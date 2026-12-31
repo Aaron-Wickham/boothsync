@@ -9,7 +9,7 @@ from pathlib import Path
 
 from boothsync.jobs.queue import ProgressFn
 from boothsync.camera_colour import marked, profile_of, rec_lut
-from boothsync.media import as_filmed
+from boothsync.media import as_filmed, sphere
 from boothsync.media.concat import CHAPTER_TIMELINE_AF, write_concat_list as _write_list
 from boothsync.media.ffmpeg import FFmpegError, chip_reads_av1, run_ffmpeg
 from boothsync.project.models import Recording
@@ -49,7 +49,10 @@ def build_proxy_command(rec: Recording, out: Path, concat_list: Path, hw_decode:
         vf.append(as_filmed.read_as(matrix))
     squeezed = first is not None and first.pixel_aspect
     high = 2 * round(PROXY_WIDTH * first.height / first.width / 2) if squeezed else -2
-    vf.append(f"scale={PROXY_WIDTH}:{high}" + ("" if plain else ":out_color_matrix=bt709"))
+    # a sphere is kept whole, and big enough for each angle to be cut out of it
+    whole = 2 * (min(sphere.PREVIEW_WIDTH, first.sphere[0]) // 2) if first is not None and first.sphere else None
+    size = f"{whole}:{2 * (whole // 4)}" if whole else f"{PROXY_WIDTH}:{high}"
+    vf.append(f"scale={size}" + ("" if plain else ":out_color_matrix=bt709"))
     if squeezed:
         vf.append("setsar=1")
     vf.append("format=yuv420p")
@@ -64,7 +67,7 @@ def build_proxy_command(rec: Recording, out: Path, concat_list: Path, hw_decode:
         "-copyts", "-f", "concat", "-safe", "0", "-i", str(concat_list),
         "-map", "0:v:0",
         "-vf", ",".join(vf),
-        "-c:v", "h264_videotoolbox", "-b:v", "4M",
+        "-c:v", "h264_videotoolbox", "-b:v", "16M" if first is not None and first.sphere else "4M",
         "-g", str(_key_interval_frames(rec)),
     ]
     if not plain:
@@ -115,6 +118,7 @@ def _signature(rec: Recording, profile: str, lut: Path | None) -> dict:
         "lut_mtime_ns": lut_mtime,
         "sources": [[f, mtime(f)] for f in rec.files],
         "params_version": PARAMS_VERSION,
+        **({"sphere": True} if sphere.is_sphere(rec) else {}),
         **({"says": "bt709"} if marked(rec) else {}),  # left out for the others, so theirs stay good
     }
 

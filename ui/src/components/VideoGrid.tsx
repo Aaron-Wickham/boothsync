@@ -7,6 +7,7 @@ import { statusClass, statusLabel } from "../lib/status";
 import { useSlowLoad } from "../lib/useSlowLoad";
 import { cropGuide, gridLayout, parseAspect, syncReadout, type CoverageBlock, type LaneInfo } from "../lib/timeline";
 import { LiveColourContext } from "../lib/liveColour";
+import { viewOf360 } from "../lib/sphere";
 import CamChip from "./CamChip";
 import { ColourCanvas } from "./ColourCanvas";
 import { OriginalVideo } from "./OriginalVideo";
@@ -228,7 +229,7 @@ const CameraTile = memo(function CameraTile(p: TileProps) {
                 setFailed((cur) => new Set(cur).add(b.recId));
               }}
             />
-            <ColourCanvas cube={colours[b.recId]?.preview ?? null} spans={colours[b.recId]?.spans} before={colours[b.recId]?.before?.preview} draft={colours[b.recId]?.before && `${b.recId}:preview`} camera={camera.id} hidden={b.recId !== activeRec || failed.has(b.recId)} />
+            <ColourCanvas cube={colours[b.recId]?.preview ?? null} spans={colours[b.recId]?.spans} before={colours[b.recId]?.before?.preview} draft={colours[b.recId]?.before && `${b.recId}:preview`} camera={camera.id} hidden={b.recId !== activeRec || failed.has(b.recId)} view={viewOf360(camera.recordings.find((r) => r.id === b.recId))} />
             </Fragment>
           ))}
         {/* only the one under the playhead: these are big files, and a browser opens six at a time */}
@@ -409,7 +410,7 @@ function VideoGrid({ lanes, projectId, sync, active, outputAspect, selectedCam, 
         );
       })}
       {isProgram && overlay}
-      {isProgram && program && <ProgramOverlay state={program} effectsOff={effectsOff} projectId={projectId} />}
+      {isProgram && program && <ProgramOverlay state={program} effectsOff={effectsOff} projectId={projectId} still={program.still && lanes.flatMap((l) => l.camera.recordings).find((r) => r.id === program.still!.recId)} />}
     </section>
   );
 }

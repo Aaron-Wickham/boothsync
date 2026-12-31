@@ -76,6 +76,16 @@ def sound_rows(project: Project) -> list[Camera | RoomSound]:
     return [*project.room_sounds, *project.cameras]
 
 
+def own_rows(project: Project) -> list[Camera | RoomSound]:
+    """The rows with files of their own: another angle of a 360 camera has its first one's."""
+    return [r for r in sound_rows(project) if getattr(r, "angle_of", None) is None]
+
+
+def row_name(row: Camera | RoomSound) -> str:
+    """What a row's sound and files go by: a 360 camera's own name, not its first angle's."""
+    return getattr(row, "source", None) or row.label
+
+
 def has_audio_file(rec: Recording) -> bool:
     return bool(rec.proxy_path) and Path(rec.proxy_path).is_file()
 

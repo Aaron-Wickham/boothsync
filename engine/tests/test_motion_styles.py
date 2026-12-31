@@ -153,7 +153,7 @@ def test_the_effects_hash_moves_with_the_dj_spot_roles_and_a_continue():
 
 
 class _Media:
-    path, width, height = "/x.mp4", 3840, 2160
+    path, width, height, sphere = "/x.mp4", 3840, 2160, None
 
 
 class _Rec:

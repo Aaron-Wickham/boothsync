@@ -29,6 +29,7 @@ from boothsync.media.as_filmed import as_whole, assumed_matrix, read_as, unsquee
 from boothsync.media.ffmpeg import read_args
 from boothsync.media.log_curves import LOG_PROFILES
 from boothsync.media.probe import picture_seconds
+from boothsync.media.sphere import view_filter, view_name, view_of
 from boothsync.project.models import Fps, MediaInfo, Project, Recording
 from boothsync.sync.service import to_master, to_recording
 
@@ -110,7 +111,8 @@ class Builder:
         late = self.delay.get(rec.id, 0.0)
         name = f"{rec.id}-{int(round(t * 1000))}" + (f"-{int(round(late * 1000))}" if late else "")
         matrix = assumed_matrix(m)  # read as the moving picture is, or the colour jumps as the frame holds
-        name += (f"-{matrix}" if matrix else "") + ".png"
+        view = view_of(rec)
+        name += (f"-{matrix}" if matrix else "") + (f"-{view_name(view)}" if view else "") + ".png"
         path = (self.stills / name) if self.stills is not None else Path("stills") / name
         if self.stills is not None and not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -119,6 +121,8 @@ class Builder:
                 path = path.with_name(f"{path.stem}-preview.png")
                 local = max(0.0, t - self.delay.get(rec.id, 0.0))  # the preview is the whole recording
             fix = [*as_whole(m), *([read_as(matrix)] if matrix else []), *unsqueezed(m)] if src == m.path else []
+            if view is not None:
+                fix.append(view_filter(view, m.width, m.height))
             vf = ["-vf", ",".join(fix)] if fix else []
             part = path.with_name(f".{path.stem}.part.png")
             try:
@@ -235,7 +239,7 @@ class MediaTable:
                 id=f"file-{len(self.by_path) + 1}", path=m.path, duration=round(m.duration_s * self.fps),
                 width=m.width, height=m.height, audio_channels=self.count(m.path) if m.has_audio else 0,
                 hdr={"hdr_hlg": "hlg", "hdr_pq": "pq"}.get(profile_of(rec)),
-                matrix=assumed_matrix(m), stored_size=m.stored_size, interlaced=m.interlaced,
+                matrix=assumed_matrix(m), stored_size=m.stored_size, interlaced=m.interlaced, sphere=m.sphere is not None,
                 starts=sum(x.duration_s for x in rec.media[:i]),
             )
         return self.by_path[m.path].id
@@ -407,7 +411,7 @@ def video_item(p: Piece, mid: str, fit: float, motion: Motion | None) -> ClipIte
             params.append(Param(name="position", point=point(frames[0])))
     return ClipItem(
         name=item_name(m.path), media_id=mid, start=p.start, end=p.end, src_in=p.src_in,
-        src_out=p.src_out, params=params, rec_id=p.rec.id,
+        src_out=p.src_out, params=params, rec_id=p.rec.id, view=view_of(p.rec),
     )
 
 

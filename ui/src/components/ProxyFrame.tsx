@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import type { Recording, SyncResult } from "../api/types";
+import type { Recording, SphereView, SyncResult } from "../api/types";
 import { OriginalPlayer } from "../lib/originalPlayer";
 import { PictureFollower, type PictureVideo } from "../lib/pictureFollow";
 import { toRecording } from "../lib/syncMap";
@@ -15,6 +15,8 @@ interface Props {
   original?: { projectId: string; recording: Recording } | null;
   /** what its picture still needs to show normal colour (lib/liveColour) */
   cube?: string | null;
+  /** 360 footage: where it looks */
+  view?: SphereView | null;
   /** Recording time to show. */
   recT: number;
   durationS: number;
@@ -30,7 +32,7 @@ interface Props {
 }
 
 /** The preview at a recording time, paused or following what is played. Dimmed while a seek is in flight; a slate when there is nothing to show. */
-export default function ProxyFrame({ src, original = null, cube = null, recT, durationS, frameS, caption, captionTitle, label, follow }: Props) {
+export default function ProxyFrame({ src, original = null, cube = null, view = null, recT, durationS, frameS, caption, captionTitle, label, follow }: Props) {
   const video = useRef<(PictureVideo & { pause(): void }) | null>(null);
   /** a new player of the original files: put on its frame like a new preview */
   const [originals, setOriginals] = useState(0);
@@ -117,7 +119,7 @@ export default function ProxyFrame({ src, original = null, cube = null, recT, du
             onSeeked={() => setSeeking(false)}
             onError={() => setFailed(true)}
           />
-          <ColourCanvas cube={cube} hidden={!!outside} />
+          <ColourCanvas cube={cube} hidden={!!outside} view={view} />
           </Fragment>
         )}
         {own && original && !failed && (

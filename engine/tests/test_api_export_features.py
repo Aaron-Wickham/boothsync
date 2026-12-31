@@ -302,7 +302,7 @@ def test_an_export_on_graded_clips_asks_for_them_first_then_points_at_them(clien
     # each file is its cut with half a second each side, in the app's own colour
     svc = client.app.state.services
     built = export_api._sequence(EditService(svc), pid)
-    cut = export_api.graded_set(svc.load(pid), svc.store.project_dir(pid), built.seq)
+    cut = export_api.graded_set(built)
     looks = project_looks(built.ctx.project, built.ctx.project_dir)
     media = {m.id: m for m in cut.seq.media}
     seen = 0
@@ -400,7 +400,7 @@ def test_a_vignette_stays_out_of_graded_clips_and_is_said(client, filmed):
 
     def clips():
         svc = client.app.state.services
-        return {c.path.name for c in export_api.graded_set(svc.load(pid), svc.store.project_dir(pid), export_api._sequence(EditService(svc), pid).seq).clips}
+        return {c.path.name for c in export_api.graded_set(export_api._sequence(EditService(svc), pid)).clips}
 
     was = clips()
     client.put(f"/api/projects/{pid}/colour/grade", json={"camera_id": cam, "grade": {"exposure": 0.5, "temperature": 30, "detail": {"fade": 10, "vignette": 80}}})

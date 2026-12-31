@@ -22,7 +22,8 @@ from boothsync.camera_colour import picture_at
 from boothsync.colour_match import edge_moments, moments, to_lab, white_wall
 from boothsync.grade import Look, converted, key, look_of, shown_look, values
 from boothsync.media.ffmpeg import one_shot, read_args
-from boothsync.project.models import Camera, Project
+from boothsync.media.sphere import small_view, view_name, view_of
+from boothsync.project.models import Camera, Project, View
 from boothsync.sync.service import to_recording
 
 log = logging.getLogger(__name__)
@@ -50,12 +51,13 @@ class At:
     at: float  # time in the file
     look: Look  # how a picture read from it becomes normal colour
     rec: str = ""  # the recording it is from
+    view: View | None = None  # where an angle of a 360 one looks
 
 
-def read_frames(path: Path, t: float) -> np.ndarray | None:
+def read_frames(path: Path, t: float, view: View | None = None) -> np.ndarray | None:
     """FRAMES pictures from `t` on, as (n, h, WIDTH, 3) values from 0 to 1."""
     p = one_shot(["ffmpeg", "-v", "error", "-nostdin", *read_args(path), "-ss", f"{max(0.0, t):.3f}", "-i", str(path), "-frames:v", str(FRAMES),
-                        "-vf", f"scale={WIDTH}:-2,format=rgb24", "-f", "image2pipe", "-c:v", "ppm", "-"])
+                        "-vf", ",".join([*small_view(view, WIDTH), f"scale={WIDTH}:-2", "format=rgb24"]), "-f", "image2pipe", "-c:v", "ppm", "-"])
     if p.returncode != 0:
         return None
     out, data = [], p.stdout
@@ -152,13 +154,13 @@ def places(project: Project, cam: Camera, times: list[float], spans: dict[str, t
             if got is not None:
                 path, at, preview = got
                 own = converted(look_of(rec))
-                out.append(At(t, path, at, (shown_look(rec, own) or Look(was=own.profile)) if preview else own, rec.id))
+                out.append(At(t, path, at, (shown_look(rec, own) or Look(was=own.profile)) if preview else own, rec.id, view_of(rec)))
                 break
     return out
 
 
 def _name(at: list[At]) -> str:
-    said = [(round(a.t, 3), str(a.path), a.path.stat().st_mtime_ns, round(a.at, 3), key(a.look), a.look.was) for a in at]
+    said = [(round(a.t, 3), str(a.path), a.path.stat().st_mtime_ns, round(a.at, 3), key(a.look), a.look.was, *((view_name(a.view),) if a.view else ())) for a in at]
     return hashlib.sha256(repr((VERSION, WIDTH, EVERY, said)).encode()).hexdigest()[:16]
 
 
@@ -182,6 +184,13 @@ def kept(folder: Path, camera_id: str, lights: bool) -> dict[float, Moment]:
             if seen := _load(path):
                 return seen
     return {}
+
+
+def forget(folder: Path, camera_id: str) -> None:
+    """Its picture is another one now (a 360 angle aimed elsewhere)."""
+    for kind in ("light-", ""):
+        for path in (folder / "analysis" / "colour").glob(f"{kind}{camera_id}-*.npz"):
+            path.unlink(missing_ok=True)
 
 
 def _keep(path: Path, seen: dict[float, Moment]) -> None:
@@ -264,7 +273,7 @@ def _read(project: Project, folder: Path, times: list[float], edges: set[float],
             seen = _load(path)
             if seen is None:
                 def one(a: At) -> tuple[bool, Moment | None]:
-                    frames = read_frames(a.path, a.at)
+                    frames = read_frames(a.path, a.at, a.view)
                     return frames is not None, seen_in(frames, a.look, faces) if frames is not None else None
 
                 with ThreadPoolExecutor(6) as pool:

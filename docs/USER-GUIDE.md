@@ -28,7 +28,8 @@ You can also add things one by one: **Choose music…**, **Add camera**, **Add r
 - **Room sound.** This is a separate recorder in the room, such as a Zoom H5. Add it here and mix it in on Export.
 - **Tracklist** (optional). Paste one track per line, or a SoundCloud playlist link. Song names then show on the timeline and in your YouTube chapters.
 - **Log footage.** If a camera filmed flat, **Filmed in** in Details shows Auto, Normal or Log. Auto is usually right. If you choose Log yourself, pick who made the camera, then the log it was set to. If the files don't say how they were filmed, the camera's row asks: check the picture and press **Yes** or **No**.
-- **Files it can't use.** 360 and RAW files are named on the camera's row with what to convert them to. A file that was cut off says where its picture stops: copy it from the card again.
+- **360 cameras.** Add a 360 video (an MP4 twice as wide as it is high) like any other. Its card shows everything the camera saw, and **Add angle** turns one camera into up to eight. Each angle cuts, takes color and gets motion like a camera of its own. Press an angle to aim it: drag the picture, press the strip, or use the arrow keys. **Width** goes from Close to Extra wide. If a 360 video isn't recognized, turn on **360 camera** in its Details.
+- **Files it can't use.** Unstitched 360 files (.insv, .360) and RAW files are named on the camera's row with what to convert them to. A file that was cut off says where its picture stops: copy it from the card again.
 
 Most footage plays as soon as it's imported. BoothSync also makes a light preview of each file so it plays smoothly, and you can go on to the next steps while it does. Your video is still made from the originals.
 
@@ -181,6 +182,8 @@ Keep the drives with your recordings connected while a video is being saved. If 
 
 To keep editing somewhere else, open **For an editor** and choose **Export to Premiere** or **Resolve / Final Cut**. Keep your original files where they are, because the editor plays from them.
 
+An editor can't aim inside a 360 video, so BoothSync first makes a normal, flat video of each cut from a 360 angle, with half a second extra at both ends. Keep that folder beside the export.
+
 Your color goes along as color files beside the export, one for each color your clips have. To skip adding them, turn on **Graded clips** in Editor's files: BoothSync makes ProRes copies with the color done, and the project opens on those. They take a lot of space, so the panel says how much first.
 
 Areas, and color that changes over a cut, can't go in a color file. Your editor gets them only with **Graded clips** on.
@@ -220,7 +223,9 @@ Any camera that records sound, because that sound is what BoothSync lines up. It
 
 Log footage from Sony, Canon, Nikon, Panasonic, Fujifilm, Blackmagic, Apple, Samsung and Insta360 cameras can be turned into normal color too. Those haven't been checked on real clips yet. If the color looks wrong, choose the camera maker's own color file in that camera's **Details** on Import. **Use BoothSync's conversion** takes it off again.
 
-360 and RAW files have to be converted first.
+360 cameras work from the MP4 their own app exports (choose 360 or equirectangular, at full size). Unstitched 360 files (.insv, .360) and RAW files have to be converted first.
+
+The preview of a 360 video covers everything the camera saw, so it is larger: about 7 GB for each hour, against about 2 GB for another camera. All its angles share the one preview.
 
 ## Where your files are
 

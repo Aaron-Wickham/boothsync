@@ -28,6 +28,7 @@ class Removed(BaseModel):
     auto: Grade | None = None
     export_room: bool = False  # the export's room sound was this one
     clip_room: bool = False  # ... and the clips'
+    angles: list[str] = Field(default_factory=list)  # the other angles of the 360 camera that went
 
 
 def drop_room(p: Project, room: RoomSound) -> tuple[bool, bool]:
@@ -54,7 +55,8 @@ def take_out(p: Project, row_id: str, rec_id: str | None, review: Callable[[Proj
     before = {rid: res.model_copy(deep=True) for rid, res in p.sync.items()}
     out = Removed(camera=None if room else was, room=was if room else None, at=rows.index(row), recs=recs,
                   row_too=rec_id is None or room is not None and len(recs) == len(row.recordings),
-                  sync={r: before[r] for r in recs if r in before})
+                  sync={r: before[r] for r in recs if r in before},
+                  angles=[c.id for c in p.cameras if c.angle_of == row_id])
     row.recordings = [r for r in row.recordings if r.id not in recs]
     for rid in recs:
         p.sync.pop(rid, None)
@@ -105,6 +107,9 @@ def put_back(p: Project, r: Removed, review: Callable[[Project, str], None]) -> 
         if r.clip_room and p.clip_crowd.camera_id is None:
             p.clip_crowd.camera_id = was.id
     elif made:
+        for c in p.cameras:
+            if c.id in r.angles and c is not row:
+                c.angle_of = row.id
         g = p.grade
         if r.grade is not None:
             g.cameras.setdefault(was.id, r.grade)

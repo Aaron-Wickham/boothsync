@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
-from typing import Callable, TypeVar
+from typing import Any, Callable, TypeVar
 
 from fastapi import Request
 
@@ -49,6 +49,7 @@ from boothsync.analysis.store import (
     ANALYSIS_VERSION, AnalysisStamp, StoredAnalysis, _mtime_ns as _mtime_now, analysis_path, is_current, load_analysis,
     save_analysis, stamp_for,
 )
+from boothsync import angles, colour_samples
 from boothsync import home as home_mod
 from boothsync import trackfiles
 from boothsync.music_settings import load_settings
@@ -65,8 +66,9 @@ from boothsync.media.cut_off import can_decode, picture_ends_early, picture_unti
 from boothsync.media.gopro import collect_media_files, group_recordings, left_out
 from boothsync.media.probe import CantUse, probe_file
 from boothsync.media.proxy import make_proxy
+from boothsync.media.sphere import as_flat, as_sphere, can_be_sphere, is_sphere, view_of
 from boothsync.media import waveform
-from boothsync.project.models import Camera, ColorProfile, Framing, MediaInfo, PreAccept, Project, Recording, SyncResult
+from boothsync.project.models import Camera, ColorProfile, Framing, MediaInfo, PreAccept, Project, Recording, SyncResult, View
 from boothsync.api.removed import Removed, put_back, take_out
 from boothsync.project.store import NotANumberError, NotFound, ProjectStore, RegistryUnreadableError
 from boothsync.project.sync_state import current_result, current_sync, master_stamp
@@ -93,9 +95,9 @@ log = logging.getLogger(__name__)
 
 
 def _still_needs(rec: Recording) -> dict:
-    """{lut} for a look at a recording's proxy whose picture is as filmed; {} for one in normal colour."""
-    lut = preview_lut(rec)
-    return {"lut": lut} if lut is not None else {}
+    """{lut} for a look at a recording's proxy whose picture is as filmed, {view} for an angle of a 360 one; {} for a flat one in normal colour."""
+    lut, view = preview_lut(rec), view_of(rec)
+    return {**({"lut": lut} if lut is not None else {}), **({"view": view} if view is not None else {})}
 
 
 def _proxy_unchanged(proxy: Path, before: int) -> bool:
@@ -166,6 +168,17 @@ class _Import:
     project_id: str
     recs: list[str] = field(default_factory=list)
     undone: bool = False
+
+
+def _same_colour(p: Project, src: str, dst: str) -> None:
+    """Give camera `dst` the color of `src`, in place; one it has already stays."""
+    for kept in (p.grade.cameras, p.grade.looks, *(x.cameras for x in p.grade.lights)):
+        if src in kept and dst not in kept:
+            kept[dst] = kept[src].model_copy(deep=True)
+            if kept is p.grade.cameras and p.grade.auto and src in p.grade.auto.cameras:  # and Auto grade knows its own settings there
+                p.grade.auto.cameras[dst] = p.grade.auto.cameras[src].model_copy(deep=True)
+    if src in p.grade.unlit:
+        p.grade.unlit = sorted({*p.grade.unlit, dst})
 
 
 def review_camera_of(p: Project, rec_id: str) -> None:
@@ -374,6 +387,7 @@ class Services:
             except ValueError as exc:
                 raise _unreadable(project_id, exc) from None
             result = fn(project)
+            angles.settle(project)
             try:
                 self.store.save(project)
             except OSError as exc:
@@ -388,6 +402,12 @@ class Services:
     # -- job submission ------------------------------------------------------
     # Retryable work is described by a small spec ({"kind", "project_id", "rec_id"}) kept here,
     # never on the Job model; retry rebuilds the work through the same submit_* function.
+    def _lead_or_self(self, project_id: str, rec_id: str) -> str:
+        try:
+            return angles.lead_recording(self.store.load(project_id), rec_id)
+        except (KeyError, OSError, ValueError):
+            return rec_id  # said by whoever needs the project
+
     def _register(self, job: Job, spec: dict) -> Job:
         with self._specs_guard:
             self._specs[job.id] = spec
@@ -411,13 +431,16 @@ class Services:
             return 1.0
         m = media[0]
         fps = m.fps.num / m.fps.den if m.fps and m.fps.num > 0 and m.fps.den > 0 else 30.0
-        return m.width * m.height * fps / (3840 * 2160 * 30)
+        w, h = m.sphere or (m.width, m.height)
+        return w * h * fps / (3840 * 2160 * 30)
 
     def submit_proxy(self, project_id: str, rec_id: str, same_picture: bool = False) -> Job:
         """The recording's preview: a small picture file, or for room sound its sound ready to play.
         `same_picture`: only its colour changes, so what was found in the old one (people, the footage check)
-        still holds and is kept. Looking again finds a hair more or less, and that moved the user's cuts."""
+        still holds and is kept. Looking again finds a hair more or less, and that moved the user's cuts.
+        The angles of a 360 recording share one: it is made for the first, and each is then looked at by itself."""
         project_dir = self.store.project_dir(project_id)
+        rec_id = self._lead_or_self(project_id, rec_id)
 
         def room_sound(rec: Recording, progress: ProgressFn) -> None:
             from boothsync.media.audio_health import CLIP_PREFIX, SILENT_PREFIX, health_warnings, measure_recording
@@ -440,17 +463,20 @@ class Services:
             if self._is_room(project, rec_id):
                 return room_sound(rec, progress)
             old = Path(rec.proxy_path) if same_picture and rec.proxy_path else None
-            video = video_mod.load_video(project_dir, rec_id, old) if old else None
-            if video is not None:
-                video = video.model_copy(update={"picture_ns": video.picture})
-            found = [(video, video_mod.save_video),
-                     (people_mod.load_people(project_dir, rec_id, old), people_mod.save_people)] if old else []
+            found: list[tuple[str, View | None, Any, Callable]] = []
+            for rid in angles.all_angles(project, rec_id) if old else ():
+                video = video_mod.load_video(project_dir, rid, old)
+                if video is not None:
+                    video = video.model_copy(update={"picture_ns": video.picture})
+                view = view_of(find_recording(project, rid))
+                found += [(rid, view, video, video_mod.save_video), (rid, view, people_mod.load_people(project_dir, rid, old), people_mod.save_people)]
             path = make_proxy(rec, project_dir, progress)
-            for analysis, save in found:
-                if analysis is not None:
-                    save(project_dir, analysis.model_copy(update={"proxy_mtime_ns": path.stat().st_mtime_ns}))
 
             def set_proxy(p: Project) -> None:
+                now = {r.id: r for cam in p.cameras for r in cam.recordings}
+                for rid, view, analysis, save in found:  # not of one aimed elsewhere, or taken out, meanwhile
+                    if analysis is not None and rid in now and view_of(now[rid]) == view:
+                        save(project_dir, analysis.model_copy(update={"proxy_mtime_ns": path.stat().st_mtime_ns}))
                 for cam in p.cameras:
                     for r in cam.recordings:
                         if r.id == rec_id:
@@ -488,21 +514,101 @@ class Services:
     def _video_after_proxy(self, project_id: str, rec_id: str) -> Callable[[Job], None]:
         def cb(job: Job) -> None:
             try:
-                room = self._is_room(self.store.load(project_id), rec_id)
+                project = self.store.load(project_id)
             except (KeyError, OSError, ValueError):
                 return
-            if job.status == "done" and not room:
-                video = self._video_if_needed_rec(project_id, rec_id, then=self._people_follow())
-                # then finding people, last in line (boothsync.edit.people), so Follow the DJ, the drop
-                # opener and Motion's aim at the DJ are ready without asking
-                if video is not None:
-                    self.jobs.on_done(video.id, lambda _j: self._people_if_needed_rec(project_id, rec_id))
-                else:
-                    self._people_if_needed_rec(project_id, rec_id)
+            if job.status == "done" and not self._is_room(project, rec_id):
+                for rid in angles.all_angles(project, rec_id):
+                    self._look_through(project_id, rid)
 
         return cb
 
-    def _people_if_needed_rec(self, project_id: str, rec_id: str) -> Job | None:
+    def _look_through(self, project_id: str, rec_id: str, again: bool = False) -> None:
+        """The footage check, then finding people, last in line (boothsync.edit.people), so Follow the DJ, the drop
+        opener and Motion's aim at the DJ are ready without asking. `again`: its picture is a new one, so having failed before says nothing."""
+        video = self._video_if_needed_rec(project_id, rec_id, then=self._people_follow())
+        if video is not None:
+            self.jobs.on_done(video.id, lambda _j: self._people_if_needed_rec(project_id, rec_id, again))
+        else:
+            self._people_if_needed_rec(project_id, rec_id, again)
+
+    # -- angles of a 360 camera (boothsync.angles) ----------------------------------------------
+    def lead(self, project_id: str, rec_id: str) -> str:
+        """The recording whose files, preview and sync `rec_id` uses: itself, but for another angle's."""
+        return angles.lead_recording(self.load(project_id), rec_id)
+
+    def add_angle(self, project_id: str, cam_id: str, label: str | None = None, view: View | None = None) -> Camera:
+        def add(p: Project) -> Camera:
+            cam = find_camera(p, cam_id)
+            if not angles.is_360(cam):
+                raise ApiError(409, {"error": "not_360", "detail": "Only a 360 camera has angles."})
+            group = angles.family(p, cam)
+            if len(group) >= angles.MOST:
+                raise ApiError(409, {"error": "too_many_angles", "detail": f"A 360 camera can have {angles.MOST} angles."})
+            new = angles.add_angle(p, cam, label or angles.next_name(p, group[0]), view or angles.next_view(group))
+            _same_colour(p, group[0].id, new.id)
+            return new.model_copy(deep=True)
+
+        new = self.mutate(project_id, add)
+        for r in new.recordings:
+            self._look_through(project_id, r.id)
+        return new
+
+    def aim(self, project_id: str, cam_id: str, view: View) -> Camera:
+        """Point an angle somewhere else. What was found in its old picture goes, and it is looked through again."""
+        project_dir = self.store.project_dir(project_id)
+
+        def apply(p: Project) -> tuple[Camera, list[str]]:
+            cam = find_camera(p, cam_id)
+            if not angles.is_360(cam):
+                raise ApiError(409, {"error": "not_360", "detail": "Only a 360 camera can be aimed."})
+            moved = angles.set_view(cam, view)
+            if moved:
+                colour_samples.forget(project_dir, cam.id)
+            self._forget_seen(project_dir, moved)
+            return cam.model_copy(deep=True), moved
+
+        cam, moved = self.mutate(project_id, apply)
+        self._look_again(project_id, moved)
+        return cam
+
+    @staticmethod
+    def _forget_seen(project_dir: Path, rec_ids: list[str]) -> None:
+        for rid in rec_ids:
+            video_mod.video_path(project_dir, rid).unlink(missing_ok=True)
+            people_mod.people_path(project_dir, rid).unlink(missing_ok=True)
+
+    def _look_again(self, project_id: str, rec_ids: list[str]) -> None:
+        """Look through recordings whose picture is another view now."""
+        for job in self.jobs.list(project_id):
+            if job.kind in ("video", "people") and job.target in rec_ids and job.status in ("queued", "running"):
+                self.jobs.cancel(job.id)
+        for rid in rec_ids:
+            self._look_through(project_id, rid, again=True)
+
+    def set_360(self, project_id: str, cam_id: str, on: bool) -> Camera:
+        """Take a camera's 2:1 files as 360, or as ordinary pictures, whatever BoothSync made of them. Its previews are made again."""
+
+        def apply(p: Project) -> tuple[Camera, list[str]]:
+            cam = angles.family(p, find_camera(p, cam_id))[0]
+            if not on and any(c.angle_of == cam.id for c in p.cameras):
+                raise ApiError(409, {"error": "has_angles", "detail": "Remove its other angles first."})
+            changed = []
+            for r in cam.recordings:
+                if r.media and all(can_be_sphere(m) for m in r.media) and is_sphere(r) != on:
+                    r.media = [as_sphere(m) if on else as_flat(m) for m in r.media]
+                    r.proxy_path = None  # where it looked stays with the camera, for when it is 360 again
+                    changed.append(r.id)
+            if on and not angles.is_360(cam):
+                raise ApiError(409, {"error": "not_2_1", "detail": "A 360 picture is twice as wide as it is high. This one isn't."})
+            return cam.model_copy(deep=True), changed
+
+        cam, changed = self.mutate(project_id, apply)
+        for rid in changed:
+            self.submit_proxy(project_id, rid)
+        return cam
+
+    def _people_if_needed_rec(self, project_id: str, rec_id: str, again: bool = False) -> Job | None:
         """Queue finding people for a recording with a proxy file and no current boxes, unless a job for
         it is live or has failed (Follow the DJ can still ask again). Off with BOOTHSYNC_AUTO_PEOPLE=0."""
         if env("AUTO_PEOPLE", "1") == "0":
@@ -514,8 +620,8 @@ class Services:
         if not self.has_proxy_file(rec) or self._people_current(project_id, rec):
             return None
         with self._people_submit:
-            if any(j.kind == "people" and j.target == rec_id and j.status in ("queued", "running", "failed")
-                   for j in self.jobs.list(project_id)):
+            if self.jobs.working_on(project_id, "people", rec_id) or not again and any(
+                    j.kind == "people" and j.target == rec_id and j.status == "failed" for j in self.jobs.list(project_id)):
                 return None
         return self.submit_people(project_id, rec_id)
 
@@ -573,7 +679,9 @@ class Services:
                         raise
                     continue  # replaced or removed under the decode: look again
                 if _proxy_unchanged(proxy, before) and result.proxy_mtime_ns == before:
-                    video_mod.save_video(project_dir, result)  # atomic; a failure leaves no file
+                    with self._lock(project_id):  # aimed elsewhere meanwhile: a newer job looks there (aim)
+                        if view_of(still_there(self.store.load(project_id), rec_id)) == view_of(rec):
+                            video_mod.save_video(project_dir, result)  # atomic; a failure leaves no file
                     break
                 # replaced while decoding (ffmpeg kept the old inode): the result is stale
             else:
@@ -598,8 +706,7 @@ class Services:
         if video_mod.load_video(self.store.project_dir(project_id), rec_id, Path(rec.proxy_path)) is not None:
             return None
         with self._video_submit:
-            if any(j.kind == "video" and j.target == rec_id and j.status in ("queued", "running")
-                   for j in self.jobs.list(project_id)):
+            if self.jobs.working_on(project_id, "video", rec_id):
                 return None
         return self.submit_video(project_id, rec_id, then)
 
@@ -646,7 +753,9 @@ class Services:
                         raise
                     continue  # replaced or removed under the decode: look again
                 if _proxy_unchanged(proxy, before) and result.proxy_mtime_ns == before:
-                    people_mod.save_people(project_dir, result)  # atomic; a failure leaves no file
+                    with self._lock(project_id):
+                        if view_of(still_there(self.store.load(project_id), rec_id)) == view_of(rec):
+                            people_mod.save_people(project_dir, result)  # atomic; a failure leaves no file
                     break
             else:
                 raise JobError("no_preview", "proxy kept changing while finding people")
@@ -905,6 +1014,7 @@ class Services:
 
     def submit_sync(self, project_id: str, rec_id: str, listen_only: bool = False) -> Job:
         """`listen_only`: a take whose tracks are only to be told apart; the place it was given by hand stays."""
+        rec_id = self._lead_or_self(project_id, rec_id)
         # Snapshot of what this job is about to replace; if the user changed it (manual offset,
         # nudge, accept) while the job ran, the result is discarded rather than clobbering them.
         try:
@@ -980,6 +1090,7 @@ class Services:
 
     def resync(self, project_id: str, rec_id: str) -> Job:
         """Re-sync one recording, then re-place its camera."""
+        rec_id = self._lead_or_self(project_id, rec_id)
         job = self.submit_sync(project_id, rec_id)
         try:
             cam = self._camera_of(self.store.load(project_id), rec_id)
@@ -1109,7 +1220,7 @@ class Services:
         by_camera: dict[str, list[Job]] = {}
         for cam in sound_rows(project):
             for rec in cam.recordings:
-                if not rec.media or rec.offline or (rec_ids is not None and rec.id not in rec_ids):
+                if not rec.media or rec.offline or rec.angle_of or (rec_ids is not None and rec.id not in rec_ids):
                     continue
                 cur = current_result(project, rec.id)
                 if skip_manual and cur is not None and cur.status == "manual":
@@ -1127,6 +1238,7 @@ class Services:
         """Set/clear the colour override: drop the stale proxy, re-encode, and sync afterwards
         only if the recording had no sync result. In-flight proxy jobs are cancelled by submit_proxy."""
         find_recording(self.load(project_id), rec_id)  # 404 early
+        rec_id = self.lead(project_id, rec_id)
         proxies = self.store.project_dir(project_id) / "proxies"
 
         def apply(p: Project) -> tuple[Recording, bool]:
@@ -1153,7 +1265,9 @@ class Services:
         the answer to "how was this filmed?", for the clips that don't say (`asked`), not those that do. The files' own
         notes are read again first, so a project from before BoothSync read them catches up. The previews
         there are stay on screen until the new ones are made, and only previews whose colour changed are."""
-        cam = find_camera(self.load(project_id), cam_id)
+        project = self.load(project_id)
+        cam = angles.family(project, find_camera(project, cam_id))[0]
+        cam_id = cam.id
         facts = {m.path: read_colour(Path(m.path)) for r in cam.recordings for m in r.media}
 
         def apply(p: Project) -> None:
@@ -1178,7 +1292,7 @@ class Services:
             if project.id in self._previews_checked:
                 return
         old = [r for cam in project.cameras for r in cam.recordings
-               if marked(r) and self.has_proxy_file(r) and not preview_usable(r)]
+               if not r.angle_of and marked(r) and self.has_proxy_file(r) and not preview_usable(r)]
         here = [r for r in old if files_here(r)]
         with self._cache_guard:
             if project.id in self._previews_checked:
@@ -1215,6 +1329,9 @@ class Services:
         takes. Files stay on disk; jobs still working on what goes are cancelled (a running one's result is dropped by
         its own checks)."""
 
+        if rec_id is not None:  # one file is in every angle of its camera, or in none
+            rec_id = self._lead_or_self(project_id, rec_id)
+
         def apply(p: Project) -> Removed:
             row = row_id or next((c.id for c in sound_rows(p) if any(r.id == rec_id for r in c.recordings)), None)
             if row is None:
@@ -1223,6 +1340,10 @@ class Services:
 
         out = self.mutate(project_id, apply)
         self._cancel_for(project_id, {*out.recs, *([row_id] if row_id else [])})
+        if row_id and out.angles:  # another angle is the first one now: what was being made for all of them starts again
+            project = self.store.load(project_id)
+            for r in (r for c in project.cameras if c.id in out.angles and c.angle_of is None for r in c.recordings):
+                self.process_recording(project_id, r.id)
         return out
 
     def _cancel_for(self, project_id: str, targets: set[str]) -> None:
@@ -1248,6 +1369,7 @@ class Services:
                 self.process_recording(project_id, rid)
             except (ApiError, NotFound, OSError):
                 pass  # it is back; what can't start now is offered on its row
+            self._look_through(project_id, rid)  # stopped when it went, and an angle's own: its preview is another's
         return back
 
     def undo_import(self, project_id: str, job_id: str) -> list[Removed]:
@@ -1273,6 +1395,8 @@ class Services:
         again. A camera left with nothing goes: moving back with it as `camera` makes it again. `at` and `camera_at` are
         places in their lists, for an undo that puts everything back where it was; without them, by filming time."""
 
+        rec_id = self._lead_or_self(project_id, rec_id)
+
         def filmed(r: Recording) -> tuple[float, str]:
             when = r.media[0].creation_time if r.media else None
             return when.timestamp() if when else math.inf, r.files[0]
@@ -1289,15 +1413,10 @@ class Services:
                 stem = re.sub(r"\s+\d+$", "", src.label) or src.label
                 taken = {c.label for c in p.cameras}
                 label = next(f"{stem} {n}" for n in itertools.count(2) if f"{stem} {n}" not in taken)
-                dst = (camera or Camera(id=uuid.uuid4().hex[:8], label=label, motion=src.motion)).model_copy(update={"recordings": []})
+                dst = (camera or Camera(id=uuid.uuid4().hex[:8], label=label, motion=src.motion)).model_copy(update={"recordings": [], "angle_of": None})
                 p.cameras.insert(p.cameras.index(src) + 1 if camera_at is None else camera_at, dst)
-                for kept in (p.grade.cameras, p.grade.looks, *(x.cameras for x in p.grade.lights)):  # a clip looks the same under its new camera
-                    if src.id in kept and dst.id not in kept:
-                        kept[dst.id] = kept[src.id].model_copy(deep=True)
-                        if kept is p.grade.cameras and p.grade.auto and src.id in p.grade.auto.cameras:  # and Auto grade knows its own settings there
-                            p.grade.auto.cameras[dst.id] = p.grade.auto.cameras[src.id].model_copy(deep=True)
-                if src.id in p.grade.unlit:
-                    p.grade.unlit = sorted({*p.grade.unlit, dst.id})
+                _same_colour(p, src.id, dst.id)  # a clip looks the same under its new camera
+            dst = angles.family(p, dst)[0]
             if dst is src:
                 return dst, False
             rec = next(r for r in src.recordings if r.id == rec_id)
@@ -1315,7 +1434,13 @@ class Services:
             by_clock = res is not None and res.status == "ok" and any(x.code == "placed_by_clock" for x in res.reasons)
             return dst, by_clock
 
+        views = {r.id: view_of(r) for c in self.store.load(project_id).cameras for r in c.recordings}
         dst, by_clock = self.mutate(project_id, apply)
+        # into a 360 camera that looks elsewhere: its angle's view is the recording's now
+        moved = [r.id for c in self.store.load(project_id).cameras for r in c.recordings if r.id in views and view_of(r) != views[r.id]]
+        if moved:
+            self._forget_seen(self.store.project_dir(project_id), moved)
+            self._look_again(project_id, moved)
         if by_clock:
             project = self.store.load(project_id)
             if project.master_audio is not None and not project.master_offline:
@@ -1326,9 +1451,9 @@ class Services:
         """Queue whatever a recording is missing (its proxy, its sync, or both: neither waits for
         the other); [] when nothing is."""
         project = self.load(project_id)
+        rec_id = angles.lead_recording(project, rec_id)
         rec = find_recording(project, rec_id)
-        if any(j.kind in ("proxy", "sync") and j.target == rec_id and j.status in ("queued", "running")
-               for j in self.jobs.list(project_id)):
+        if any(self.jobs.working_on(project_id, kind, rec_id) for kind in ("proxy", "sync")):
             return []
         out = []
         if rec.proxy_path is None and not rec.offline:
@@ -1340,6 +1465,8 @@ class Services:
         return out
 
     def accept_sync(self, project_id: str, rec_id: str) -> SyncResult:
+        rec_id = self._lead_or_self(project_id, rec_id)
+
         def apply(p: Project) -> SyncResult:
             find_recording(p, rec_id)
             cur = current_result(p, rec_id)
@@ -1361,6 +1488,8 @@ class Services:
         return self.mutate(project_id, apply)
 
     def unaccept_sync(self, project_id: str, rec_id: str) -> SyncResult:
+        rec_id = self._lead_or_self(project_id, rec_id)
+
         def apply(p: Project) -> SyncResult:
             find_recording(p, rec_id)
             cur = current_result(p, rec_id)
@@ -1435,7 +1564,7 @@ class Services:
         def add(p: Project) -> list[Recording]:
             if batch.undone:
                 raise JobCancelled()
-            cam = find_camera(p, cam_id)
+            cam = angles.family(p, find_camera(p, cam_id))[0]
             known = {r.id: r for c in sound_rows(p) for r in c.recordings}
             new = [r for r in recordings if new_here(r, known)]
             for r in cam.recordings:  # said about an earlier import

@@ -62,6 +62,15 @@ ColorProfile = Literal["standard", "hdr_hlg", "hdr_pq", "unknown", "gp_log", "gp
                        "graded"]  # only ever chosen by hand: a look is in the picture already. No conversion, and only its brightness is matched
 
 
+class View(BaseModel):
+    """Where an angle of a 360 camera looks, in degrees (boothsync.media.sphere)."""
+
+    yaw: float = Field(default=0.0, ge=-180, le=180, allow_inf_nan=False)
+    pitch: float = Field(default=0.0, ge=-90, le=90, allow_inf_nan=False)
+    roll: float = Field(default=0.0, ge=-180, le=180, allow_inf_nan=False)
+    fov: float = Field(default=95.0, ge=30, le=130, allow_inf_nan=False)
+
+
 class MediaInfo(BaseModel):
     path: str
     duration_s: float
@@ -92,6 +101,8 @@ class MediaInfo(BaseModel):
     pixel_aspect: str | None = Field(default=None, exclude_if=lambda v: v is None)
     # ... and the size it is stored at, turned as it is shown.
     stored_size: tuple[int, int] | None = Field(default=None, exclude_if=lambda v: v is None)
+    # A 360 picture's own size. `width` and `height` are then the flat view's an angle shows (boothsync.media.sphere).
+    sphere: tuple[int, int] | None = Field(default=None, exclude_if=lambda v: v is None)
     # Filmed as half pictures (interlaced): the half shown first. None: whole frames.
     interlaced: Literal["top", "bottom"] | None = Field(default=None, exclude_if=lambda v: v is None)
     # Nothing in the file settles how it was filmed: the likely answer, for the user to check. None: settled.
@@ -124,6 +135,10 @@ class Recording(BaseModel):
     drive_away: bool = Field(default=False, exclude_if=lambda v: not v)
     color_override: ColorProfile | None = None
     proxy_path: str | None = None
+    # Where a 360 recording looks; None: straight ahead (or it isn't 360).
+    view: View | None = Field(default=None, exclude_if=lambda v: v is None)
+    # Another angle of this recording: its files, preview and place on the music are that one's (boothsync.angles).
+    angle_of: FileId | None = Field(default=None, exclude_if=lambda v: v is None)
     warnings: list[str] = Field(default_factory=list)
     # Room sound only (RoomSound): the first channel (0-based) of the pair that is used, and the gain that
     # brings its loudest moment to just under full scale (a 32-bit float file can be far quieter, or over).
@@ -177,6 +192,12 @@ class Camera(BaseModel):
     # in the full set's automatic edit: None = by its shape (a portrait or odd-shaped camera is left out,
     # boothsync.edit.guard.odd_aspect); True / False = the user's "Use in the full set" switch
     full_set: bool | None = None
+    # another angle of this 360 camera (boothsync.angles)
+    angle_of: FileId | None = Field(default=None, exclude_if=lambda v: v is None)
+    # where this angle of a 360 camera looks, in all its recordings (each has it as its own `view`); None: straight ahead
+    view: View | None = Field(default=None, exclude_if=lambda v: v is None)
+    # what the 360 camera itself is called, once its first angle has a name of its own (every angle carries it)
+    source: str | None = Field(default=None, exclude_if=lambda v: v is None)
 
     def zoom_level(self) -> CameraZoom:
         return self.zoom if self.zoom is not None else MOUNT_ZOOM.get(self.motion, "full")

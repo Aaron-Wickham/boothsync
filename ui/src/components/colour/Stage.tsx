@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from "react";
 import type { CameraColour, Camera } from "../../api/types";
 import { pictureOf, shownNow } from "../../lib/grading";
-import { filmedAt, readGraded, type Compare } from "../../lib/liveColour";
+import { filmedAt, pictureSize, readGraded, type Compare } from "../../lib/liveColour";
 import { usePlayheadSelect, type PlayheadStore } from "../../lib/playhead";
 import { stageFit, type StageFit, type StageTier } from "../../lib/stageFit";
 import { activeBlock, type CoverageBlock } from "../../lib/timeline";
@@ -234,7 +234,7 @@ function PickLayer({ picking, onEnd }: { picking: Picking; onEnd: () => void }) 
     const now = shownNow();
     const video = now?.canvas.previousElementSibling;
     if (!now || !(video instanceof HTMLVideoElement) || !video.videoWidth) return void toast("There's no picture here to pick from.");
-    const at = spotIn(video.getBoundingClientRect(), { w: video.videoWidth, h: video.videoHeight }, e.clientX, e.clientY);
+    const at = spotIn(video.getBoundingClientRect(), pictureSize(video), e.clientX, e.clientY);
     if (!at) return;
     const rgb = filmedAt(video, ...at);
     if (!rgb) return void toast("Couldn't read the picture. Try again.");

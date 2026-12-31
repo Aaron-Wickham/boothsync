@@ -60,7 +60,7 @@ def test_its_colour_file_comes_with_it_into_a_project_without_it(client, rig, tm
         f.unlink()
     import boothsync.api.colour as colour_api
     monkeypatch.setattr(colour_api, "picture_at", lambda rec, t: (source, t, True))
-    monkeypatch.setattr(colour_api, "decode_frame", lambda path, t, h: np.dstack([np.linspace(0, 1, 32)[None].repeat(18, 0), *[np.full((18, 32), 0.3)] * 2]))
+    monkeypatch.setattr(colour_api, "decode_frame", lambda path, t, h, view=None: np.dstack([np.linspace(0, 1, 32)[None].repeat(18, 0), *[np.full((18, 32), 0.3)] * 2]))
     colour_api._decoded.cache_clear()
     tile = client.get(f"{_base(pid)}/frame", params={"preset": kept["id"]})
     plain = client.get(f"{_base(pid)}/frame")

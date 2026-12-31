@@ -4,7 +4,7 @@ import type { ExportItem, Job, JobKind, Project } from "../api/types";
 import { jobErrorReason } from "./errors";
 import { KIND_LABEL } from "./jobs";
 import { statusLabel } from "./status";
-import { soundRows } from "./roomSound";
+import { allRows, soundRows } from "./roomSound";
 
 /** Videos of a project that isn't open: the Mac notification when the last of them ends, with that project's name. The open one's come from its jobs. */
 export function useSavedElsewhere(items: ExportItem[], openId: string | null): void {
@@ -24,7 +24,7 @@ export function useSavedElsewhere(items: ExportItem[], openId: string | null): v
 
 function cameraLabel(project: Project | null, job: Job): string | null {
   if (!project || !job.target) return null;
-  for (const cam of soundRows(project)) {
+  for (const cam of (job.kind === "video" || job.kind === "people" ? allRows : soundRows)(project)) {
     if (cam.id === job.target || cam.recordings.some((r) => r.id === job.target)) return cam.label;
   }
   return null;
@@ -98,7 +98,7 @@ function notification(j: Job, jobs: Job[]): string | null {
   if (j.kind !== "render") return `${KIND_LABEL[j.kind]} ${j.status}`;
   if (j.target === "test") return null;
   if (j.status === "done" && jobs.some((o) => o.kind === "render" && (o.status === "queued" || o.status === "running"))) return null;
-  const what = j.target === "audio" ? "sound" : j.target === "graded" ? "graded clips" : "video";
+  const what = j.target === "audio" ? "sound" : j.target === "graded" ? (j.label ?? "graded clips") : "video";
   return j.status === "failed" ? `Couldn't save the ${what}` : `${what[0].toUpperCase()}${what.slice(1)} saved`;
 }
 

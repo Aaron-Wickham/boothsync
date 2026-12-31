@@ -85,7 +85,7 @@ def default_project_fps(project: Project) -> Fps:
     weight: dict[Fraction, float] = defaultdict(float)
     fps_of: dict[Fraction, Fps] = {}
     for cam in project.cameras:
-        for rec in cam.recordings:
+        for rec in (r for r in cam.recordings if r.angle_of is None):
             for m in rec.media:
                 fps = standard_fps(m.fps) if m.fps is not None else None
                 if fps is None:  # no rate, or none an edit can be built at (variable rate, a tick rate)

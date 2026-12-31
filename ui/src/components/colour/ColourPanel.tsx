@@ -2,6 +2,7 @@
  * The Colour step's panel: Auto grade (or Match colour), then a level (the whole set, a camera, or the section or cut under the
  * playhead), a row per tool that says what it changes there, and a row per camera for how it was filmed. Each level's grade is added to the one before it. Everything here is one step of the undo history (lib/useGrading.ts, lib/exportSteps.ts).
  */
+import { cameraName, realCameras } from "../../lib/sphere";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { gradeFileUrl } from "../../api/client";
 import type { AnalysisData, Grade, Project, Shot } from "../../api/types";
@@ -125,7 +126,7 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
     { value: "cut" as const, label: "This cut", title: shots.length ? "The cut under the playhead. Its color locks it." : "There are no cuts yet", disabled: !shots.length, dot: !!g?.cuts?.length },
   ];
   const ending = on?.kind === "cut" && !!on.atEnd;
-  const asks = view?.cameras.find((c) => (c.ask || c.found) && project.cameras.find((x) => x.id === c.camera_id)?.recordings.length);
+  const asks = view?.cameras.find((c) => (c.ask || c.found) && realCameras(project).find((x) => x.id === c.camera_id)?.recordings.length);
   const wanted = row === undefined ? (asks ? asks.camera_id : "look") : row;
   const open = ending && (wanted === "look" || wanted === "detail") ? "light" : wanted; // those two are the start's
   const setOpen = (next: string | null) => (stage.setPicking(null), setRow(next));
@@ -208,7 +209,7 @@ export function ColourPanel({ project, colour, exp, stage, cameras, playhead, se
 
 /** How each camera was filmed: a row each, with the choice inside. One that needs an answer says so. */
 function Filmed({ project, cameras, colour, readOnly }: { project: Project; cameras: StageCamera[]; colour: ColourHook; readOnly: boolean }) {
-  const cams = colour.view?.cameras.filter((c) => project.cameras.find((x) => x.id === c.camera_id)?.recordings.length) ?? [];
+  const cams = colour.view?.cameras.filter((c) => realCameras(project).find((x) => x.id === c.camera_id)?.recordings.length) ?? [];
   if (!cams.length) return null;
   return (
     <RowGroup title="How it was filmed" tip="Flat (log) footage gets its normal color back in the app, the MP4 and the clips. Your editor gets it as color files beside the export.">
@@ -217,8 +218,8 @@ function Filmed({ project, cameras, colour, readOnly }: { project: Project; came
         const shown = cameras.find((x) => x.camera.id === c.camera_id);
         const { say, ask } = filmedValue(c);
         return (
-          <Section key={c.camera_id} id={c.camera_id} title={cam.label} lead={shown && <CamChip n={shown.n} color={shown.color} reuse={shown.reuse} />} value={ask ? <WarnValue>{say}</WarnValue> : say} lazy>
-            <CameraColourSetting projectId={project.id} state={c} label={cam.label} colour={colour} readOnly={readOnly} recs={cam.recordings} />
+          <Section key={c.camera_id} id={c.camera_id} title={cameraName(cam)} lead={shown && <CamChip n={shown.n} color={shown.color} reuse={shown.reuse} />} value={ask ? <WarnValue>{say}</WarnValue> : say} lazy>
+            <CameraColourSetting projectId={project.id} state={c} label={cameraName(cam)} colour={colour} readOnly={readOnly} recs={cam.recordings} />
           </Section>
         );
       })}

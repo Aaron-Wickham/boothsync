@@ -59,8 +59,9 @@ from boothsync.grade import (
 from boothsync.looks import LOOKS
 from boothsync.media.color import cube_text
 from boothsync.media.log_curves import LOG_PROFILES
+from boothsync.media.sphere import view_of
 from boothsync.project.grading import ColourFile, Grade, OneColour
-from boothsync.project.models import ColourLook, Project, Recording, SectionGrade
+from boothsync.project.models import ColourLook, Project, Recording, SectionGrade, View
 from boothsync.sync.service import to_recording
 
 router = APIRouter(prefix="/api/projects/{project_id}/colour")
@@ -731,8 +732,8 @@ def cube(project_id: str, rec_id: str, v: str | None = None, of: Literal["previe
 
 
 @lru_cache(maxsize=16)
-def _decoded(path: str, _mtime_ns: int, t: float) -> np.ndarray | None:
-    return decode_frame(Path(path), t, 480)
+def _decoded(path: str, _mtime_ns: int, t: float, view: str | None = None) -> np.ndarray | None:
+    return decode_frame(Path(path), t, 480, View.model_validate_json(view) if view else None)
 
 
 def _shown_at(project: Project, shots: list, t: float) -> tuple[str, Recording] | None:
@@ -761,7 +762,7 @@ def _moment(project: Project, shots: list, a, camera_id: str | None, at: float |
             continue
         cam_id, rec = got
         pic = picture_at(rec, to_recording(project.sync[rec.id], t))
-        img = _decoded(str(pic[0]), pic[0].stat().st_mtime_ns, round(pic[1], 3)) if pic else None
+        img = _decoded(str(pic[0]), pic[0].stat().st_mtime_ns, round(pic[1], 3), view.model_dump_json() if (view := view_of(rec)) else None) if pic else None
         if img is not None:
             return cam_id, rec, img, t
     return None

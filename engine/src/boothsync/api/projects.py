@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 
+from boothsync import angles
 from boothsync.api.removed import Removed
 from boothsync.api.services import (
     ApiError, Services, find_camera, get_services, project_view, require_path,
@@ -18,7 +19,7 @@ from boothsync.media.ffmpeg import FFmpegError
 from boothsync.media.probe import probe_file
 from boothsync.project.models import (
     AnalysisOverrides, Camera, CameraZoom, ColorProfile, Fps, MediaInfo, Motion, Project, ProjectSummary, Recording, Role, Tracklist,
-    standard_fps,
+    View, standard_fps,
 )
 from boothsync.project.store import NotFound, ProjectExistsError, ProjectOpenError
 from boothsync.project.sync_state import is_stale, pending_result
@@ -55,6 +56,7 @@ class CameraCreate(BaseModel):
 
 class CameraPatch(BaseModel):
     label: str | None = None
+    source: str | None = None  # the 360 camera an angle belongs to
     role: Role | None = None
     motion: Motion | None = None
     zoom: CameraZoom | None = None  # the camera's Motion: full, half or off (the mount's default until set)
@@ -367,6 +369,24 @@ def camera_thumb(project_id: str, cam_id: str, svc: Services = Depends(get_servi
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
 
 
+@router.get("/{project_id}/cameras/{cam_id}/sphere")
+def camera_sphere(project_id: str, cam_id: str, svc: Services = Depends(get_services)):
+    """Everything a 360 camera sees at the time of its Import picture, 1920 wide: its angles are aimed in it.
+    404 no_picture for any other camera, and until there is footage. Sent no-cache, as the thumbs."""
+    from fastapi.responses import FileResponse
+
+    from boothsync import home as home_mod
+
+    project = svc.load(project_id)
+    lead = angles.family(project, find_camera(project, cam_id))[0].id
+    pdir = svc.store.project_dir(project_id)
+    src = home_mod.sphere_source(project, lead, pdir)
+    path = home_mod.render_thumb(pdir, src, prefix=f"sphere-{lead}", width=1920) if src else None
+    if path is None:
+        raise ApiError(404, {"error": "no_picture", "detail": "No 360 footage to show yet."})
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
+
+
 @router.get("/{project_id}/frame")
 def set_frame(project_id: str, t: float, svc: Services = Depends(get_services)):
     """A small picture of the set at master time `t` (the camera the edit shows there): the Drops cards'
@@ -413,18 +433,53 @@ def sort_set_folder(project_id: str, body: FolderBody, svc: Services = Depends(g
 @router.patch("/{project_id}/cameras/{cam_id}")
 def patch_camera(project_id: str, cam_id: str, body: CameraPatch, svc: Services = Depends(get_services)) -> Camera:
     _name_fits(body.label)
+    _name_fits(body.source)
     # null is an answer only where nothing picked is a state of its own (an undo of the first pick)
     changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k in ("zoom", "motion_pct", "full_set")}
 
     def patch(p: Project) -> Camera:
         cam = find_camera(p, cam_id)
         for k, v in changes.items():
-            setattr(cam, k, v)
+            if k == "label":
+                angles.rename(p, cam, v)
+            elif k == "source":
+                angles.rename_source(p, cam, v)
+            else:  # how it was held is the camera's, whichever angle says so
+                setattr(angles.family(p, cam)[0] if k == "motion" else cam, k, v)
         if "zoom" in changes and "motion_pct" not in changes:
             cam.motion_pct = None
         return cam.model_copy(deep=True)
 
     return svc.mutate(project_id, patch)
+
+
+class AngleBody(BaseModel):
+    label: str | None = None
+    view: View | None = None  # None: turned away from the angles there are
+
+
+@router.post("/{project_id}/cameras/{cam_id}/angles")
+def add_angle(project_id: str, cam_id: str, body: AngleBody | None = None, svc: Services = Depends(get_services)) -> Camera:
+    """Another angle of a 360 camera: a camera of its own, cut out of the same recordings."""
+    body = body or AngleBody()
+    _name_fits(body.label)
+    return svc.add_angle(project_id, cam_id, body.label, body.view)
+
+
+@router.put("/{project_id}/cameras/{cam_id}/view")
+def aim_camera(project_id: str, cam_id: str, body: View, svc: Services = Depends(get_services)) -> Camera:
+    """Where an angle of a 360 camera looks, in all its recordings."""
+    return svc.aim(project_id, cam_id, body)
+
+
+class SphereBody(BaseModel):
+    on: bool
+
+
+@router.put("/{project_id}/cameras/{cam_id}/sphere")
+def set_360(project_id: str, cam_id: str, body: SphereBody, svc: Services = Depends(get_services)) -> Camera:
+    """Take a camera's 2:1 files as 360 (or not), whatever BoothSync told them to be."""
+    return svc.set_360(project_id, cam_id, body.on)
 
 
 @router.delete("/{project_id}/cameras/{cam_id}")

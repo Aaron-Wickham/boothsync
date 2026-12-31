@@ -4,6 +4,7 @@ import { groupJobs, jobsForProject, latestJob } from "./jobs";
 import { minutesText } from "./timeLeft";
 import { musicGone, recGone } from "./missing";
 import { soundRows } from "./roomSound";
+import { realCameras } from "./sphere";
 
 export interface ReadinessReason {
   /** Why Continue is disabled; empty when nothing needs saying. */
@@ -60,7 +61,7 @@ export function readiness(project: Project, allJobs: Job[]): Readiness {
   const jobs = jobsForProject(allJobs, project);
   const recs = soundRows(project).flatMap((c) => c.recordings);
   /** a camera's own: room sound alone makes no set */
-  const filmed = new Set(project.cameras.flatMap((c) => c.recordings.map((r) => r.id)));
+  const filmed = new Set(realCameras(project).flatMap((c) => c.recordings.map((r) => r.id)));
   const skipped = recs.filter((r) => r.offline && !r.proxy_path).length;
   const active = recs.filter((r) => !r.offline);
   const failedJobs = groupJobs(jobs).failed;
@@ -133,7 +134,7 @@ export interface NextStep {
 export function nextStep(project: Project, allJobs: Job[], etaMin: number | null): NextStep {
   const jobs = jobsForProject(allJobs, project);
   const r = readiness(project, jobs);
-  const filmed = project.cameras.flatMap((c) => c.recordings);
+  const filmed = realCameras(project).flatMap((c) => c.recordings);
   const online = soundRows(project).flatMap((c) => c.recordings).filter((x) => !x.offline);
   const filmedOnline = filmed.filter((x) => !x.offline);
   const base = { secondary: null, enabled: true, reason: "" } as const;

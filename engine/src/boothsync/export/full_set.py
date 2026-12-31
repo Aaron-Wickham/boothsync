@@ -34,7 +34,7 @@ from boothsync.export.rate import export_fps
 from boothsync.export.room_file import original_items
 from boothsync.jobs.failure import SaidError
 from boothsync.project.models import ExportSettings, MediaInfo, Project, framing_for
-from boothsync.room import find_room, only_music, room_ids, sound_view
+from boothsync.room import find_room, only_music, room_ids, row_name, sound_view
 
 _EPS = 1e-9
 # the music must leave this much between the end of the first crossfade and the start of the second:
@@ -100,12 +100,14 @@ def room_cameras(project: Project, music_span: tuple[float, float]) -> list[Room
         kind = "room" if cam.id in rooms else "camera"
         if not cam.recordings:
             continue  # no footage at all (its only import failed): not a room-sound choice
+        if cam.angle_of:
+            continue  # the same mic as its first angle
         reach = sound_reach(project, cam.id)
         if reach is None:
-            out.append(RoomCamera(camera_id=cam.id, label=cam.label, has_sound=False, kind=kind, lead_max_s=0, tail_max_s=0))
+            out.append(RoomCamera(camera_id=cam.id, label=row_name(cam), has_sound=False, kind=kind, lead_max_s=0, tail_max_s=0))
         else:
             out.append(RoomCamera(
-                camera_id=cam.id, label=cam.label, has_sound=True, kind=kind,
+                camera_id=cam.id, label=row_name(cam), has_sound=True, kind=kind,
                 lead_max_s=max(0, math.floor(m0 - reach[0] + _EPS)),
                 tail_max_s=max(0, math.floor(reach[1] - m1 + _EPS)),
             ))

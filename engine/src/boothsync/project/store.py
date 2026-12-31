@@ -249,7 +249,7 @@ def _missing_folder(p: Project) -> str | None:
 
 def _sync_summary(p: Project) -> SyncSummary:
     ok = review = manual_required = pending = 0
-    for cam in [*p.room_sounds, *p.cameras]:
+    for cam in [*p.room_sounds, *(c for c in p.cameras if c.angle_of is None)]:
         for rec in cam.recordings:
             res = current_result(p, rec.id)
             status = res.status if res is not None else "pending"
@@ -449,7 +449,7 @@ class ProjectStore:
             gone = _missing_folder(p)
             out.append(ProjectSummary(
                 id=p.id, name=p.name, folder=folder, created_at=_aware(p.created_at),
-                camera_count=sum(1 for c in p.cameras if c.recordings),  # cameras with footage (a failed import adds none)
+                camera_count=sum(1 for c in p.cameras if c.recordings and c.angle_of is None),  # cameras with footage (a failed import adds none)
                 offline=gone is not None, offline_folder=gone,
                 sync_summary=_sync_summary(p),
             ))

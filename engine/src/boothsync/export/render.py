@@ -58,8 +58,10 @@ from boothsync.media.as_filmed import SAY_709, as_whole, read_as
 from boothsync.media.cut_off import has_picture_at, sound_stops
 from boothsync.media.expr import num, piecewise
 from boothsync.media.ffmpeg import AS_JPEG, TEXT, FFmpegError, chip_args, lut_filter, one_shot, run_ffprobe
+from boothsync.media.sphere import view_filter
 from boothsync.media.working import white_of
 from boothsync.paths import app_dir
+from boothsync.project.models import View
 
 log = logging.getLogger(__name__)
 
@@ -216,6 +218,8 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
     if media.matrix is not None:
         pre.insert(0, read_as(media.matrix))
     pre = as_whole(media) + pre
+    if media.sphere:
+        pre.append(view_filter(item.view or View(), media.width or 1920, media.height or 1080))
     w, h = frame or scaled_size(seq, k)
     sc, ov = geometry(item, media, w, h, off, k, rate_str(seq))
     laid = ov

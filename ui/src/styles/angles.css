@@ -1,0 +1,49 @@
+/* ---- 360 cameras: the strip of everything it saw, its card on Import, and the Angles page ---- */
+.sphere-strip { position: relative; aspect-ratio: 3.6; border-radius: var(--r-md); overflow: hidden; background: var(--bg); }
+.sphere-strip[data-aims] { cursor: crosshair; touch-action: none; }
+/* the middle of the height: the floor and the ceiling are mostly stretched (lib/sphere.ts STRIP_PART) */
+.sphere-strip > img { position: absolute; top: 50%; left: 0; width: 100%; aspect-ratio: 2; transform: translateY(-50%); display: block; user-select: none; }
+.sphere-strip > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sphere-strip path { fill: none; stroke-width: 1.5px; stroke-linejoin: round; }
+.sphere-strip path[data-on] { stroke-width: 3px; fill: color-mix(in srgb, var(--text) 8%, transparent); }
+
+.cam-card.sphere { grid-template-columns: minmax(0, 1fr); padding: var(--sp-3); }
+.cam-card.sphere .cam-recs { grid-column: 1; padding: 0; }
+.cam-angles { display: flex; flex-direction: column; gap: var(--sp-3); }
+.cam-angles-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); margin: 0; }
+.cam-angles .ui-tile.add { justify-content: center; align-items: center; }
+.cam-angles .ui-tile.add .ui-tile-name > span { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.angle-picture { display: block; width: 100%; height: 100%; }
+
+/* as tall as the window: the picture takes the room that is left, the panel scrolls inside itself */
+.angles { display: grid; grid-template-columns: minmax(0, 1fr) var(--angles-pane-w, var(--side-w)); gap: var(--sp-3); height: calc(100dvh - var(--appbar-h) - var(--notice-h) - 2 * var(--sp-4)); min-height: 400px; }
+@media (max-width: 1240px) { .angles { --angles-pane-w: 300px; } }
+.angles-stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+/* never so high that it takes the picture's room */
+.angles-stage > .sphere-strip { flex: none; width: min(100%, 24dvh * 3.6); align-self: center; }
+.angles-pic { flex: 1 1 0; min-height: 0; container-type: size; display: grid; place-items: center; }
+.angles-view { position: relative; width: min(100cqw, 100cqh * 16 / 9); aspect-ratio: 16 / 9; border-radius: var(--r-lg); overflow: hidden; background: var(--surface-2); cursor: grab; touch-action: none; user-select: none; }
+.angles-view.grabbing { cursor: grabbing; }
+.angles-view:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.angles-video { position: absolute; inset: 0; }
+.angles-video > video { width: 100%; height: 100%; display: block; opacity: 0; }
+.angles-tag { position: absolute; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-ctl); background: var(--tile-cap-bg); font: var(--type-label); pointer-events: none; }
+.angles-tag.name { top: var(--sp-3); left: var(--sp-3); max-width: 80%; overflow-wrap: anywhere; }
+.angles-tag.hint-tag { bottom: var(--sp-3); left: 50%; transform: translateX(-50%); white-space: nowrap; }
+.angles-transport { flex: none; display: flex; align-items: center; gap: var(--sp-3); min-height: calc(var(--ctl-h) + 2 * var(--sp-1)); padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-2); }
+.angles-transport .strip { flex: 1; display: block; }
+.angles-transport .strip-x { display: none; }
+.angles-transport .timebar { height: var(--ctl-h-sm); }
+.angles-panel { height: 100%; }
+.angles-panel > .panel-body { display: flex; flex-direction: column; gap: var(--sp-5); }
+.angles-panel > .panel-body > * { flex: none; }
+.angles-field { display: flex; flex-direction: column; gap: var(--sp-2); }
+.angles-field > h3 { margin: 0; }
+.angles-list { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0 calc(-1 * var(--sp-2)); }
+.angles-list > .btn { margin: var(--sp-2) var(--sp-2) 0; }
+.angle-row { display: grid; grid-template-columns: 84px var(--cam-chip) minmax(0, 1fr); align-items: center; gap: var(--sp-2); padding: var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: inherit; font: var(--type-body); text-align: left; cursor: pointer; transition: background var(--t-fast); }
+.angle-row:hover { background: var(--surface-2); }
+.angle-row[aria-pressed="true"] { background: var(--surface-3); }
+.angle-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.angle-row .angle-picture, .angle-row .cam-tile-pic { width: 84px; height: auto; aspect-ratio: 16 / 9; border-radius: var(--r-sm); overflow: hidden; background: var(--bg); }
+.angle-row-name { overflow-wrap: anywhere; }

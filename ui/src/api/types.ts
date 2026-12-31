@@ -14,6 +14,15 @@ export type LogProfileId =
 /** graded: only ever chosen by hand, a look is in the picture already */
 export type ColorProfile = "standard" | "graded" | "hdr_hlg" | "hdr_pq" | "sdr_2020" | "sdr_p3" | "unknown" | LogProfileId;
 
+/** Where an angle of a 360 camera looks, in degrees (engine View): yaw to the right, pitch up, roll clockwise; `fov`: how
+ * much the longer side of the frame takes in. Drawn by lib/sphere.ts. */
+export interface SphereView {
+  yaw: number;
+  pitch: number;
+  roll: number;
+  fov: number;
+}
+
 export interface MediaInfo {
   path: string;
   duration_s: number;
@@ -27,6 +36,8 @@ export interface MediaInfo {
   pixel_aspect?: string;
   /** squeezed pixels: the width and height it is stored at */
   stored_size?: [number, number];
+  /** 360 footage: the size of the whole picture; `width` and `height` are then the flat one an angle is made as */
+  sphere?: [number, number];
   /** filmed as half pictures: the one shown first; absent for whole frames */
   interlaced?: "top" | "bottom";
   color_profile: ColorProfile;
@@ -67,6 +78,10 @@ export interface Recording {
   warnings: string[];
   /** User-confirmed colour profile; null when the detected one stands. */
   color_override: ColorProfile | null;
+  /** 360 footage: where it looks (absent: straight ahead) */
+  view?: SphereView | null;
+  /** another angle's: the first one's recording, whose files, preview and place on the music it has */
+  angle_of?: string;
   /** room sound: the first of the two channels it uses (0 when absent), and how much its sound was turned up */
   audio_pair?: number;
   audio_gain_db?: number;
@@ -137,6 +152,12 @@ export interface Camera {
   mic_distance_m?: number;
   /** in the full set's automatic edit: null/absent = by its shape (portrait or odd-shaped left out) */
   full_set?: boolean | null;
+  /** another angle of this 360 camera: a camera of its own, cut out of the same files */
+  /** where this angle of a 360 camera looks; its recordings each have it too */
+  view?: SphereView;
+  angle_of?: string;
+  /** what the 360 camera itself is called, once its first angle has a name of its own */
+  source?: string;
   recordings: Recording[];
 }
 
@@ -489,6 +510,8 @@ export interface ProjectSettingsPatch {
 
 export interface CameraPatch {
   label?: string;
+  /** the name of the 360 camera an angle belongs to */
+  source?: string;
   role?: Role;
   motion?: Motion;
   /** null = back to the mount's own */
@@ -2159,6 +2182,8 @@ export interface Mp4Info {
 /** The graded clips an editors' file still needs (graded_clips on); size and time are estimates. */
 export interface GradedInfo {
   clips: number;
+  /** only for the 360 angles: an editor can't aim in a 360 file, so each cut of one is a flat file */
+  flat?: boolean;
   /** of those, how many can't be made: their camera's files aren't there */
   away: number;
   seconds: number;

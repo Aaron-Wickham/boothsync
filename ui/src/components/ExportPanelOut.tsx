@@ -149,7 +149,7 @@ export function RenderDone({ projectId, path, what = "video", primary, onReveal 
 
 /** A render (`what`: a video, or the sound on its own): its bar and Cancel while it runs; then "Saved {file}" with Play (it plays here, from the engine) and
  * Show in Finder; or what went wrong. */
-export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Saving the video", what = "video", primary }: { projectId: string; state: RenderState; onCancel: () => void; onReveal: (path: string) => void; label?: string; what?: "video" | "sound" | "graded clips"; /** the file is the panel's answer: Show in Finder is its white button */ primary?: boolean }) {
+export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Saving the video", what = "video", primary }: { projectId: string; state: RenderState; onCancel: () => void; onReveal: (path: string) => void; label?: string; what?: "video" | "sound" | "graded clips" | "360 clips"; /** the file is the panel's answer: Show in Finder is its white button */ primary?: boolean }) {
   const { job, result, error } = state;
   const minutes = useJobMinutes(job);
   let body: ReactNode = null;

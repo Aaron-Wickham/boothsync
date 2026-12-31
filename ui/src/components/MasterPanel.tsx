@@ -19,6 +19,7 @@ import { LocateLine } from "./LocateLine";
 import PathInput from "./PathInput";
 import SoundKind from "./SoundKind";
 import { soundRows } from "../lib/roomSound";
+import { realCameras } from "../lib/sphere";
 
 const RESOLUTIONS: [number, number][] = [
   [3840, 2160],
@@ -50,7 +51,7 @@ interface Props {
 /** The most common camera frame rate (first chapter of each recording); ties go to the higher rate. */
 function mostCommonFps(project: Project): Fps | null {
   const counts = new Map<string, { fps: Fps; n: number }>();
-  for (const r of project.cameras.flatMap((c) => c.recordings)) {
+  for (const r of realCameras(project).flatMap((c) => c.recordings)) {
     const f = r.media[0]?.fps;
     if (!fpsKnown(f)) continue;
     const key = fpsLabel(f);

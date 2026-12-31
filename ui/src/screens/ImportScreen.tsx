@@ -5,7 +5,8 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import type { Camera, Job } from "../api/types";
 import { useColour } from "../lib/colour";
-import CameraCard, { roleUnset } from "../components/CameraCard";
+import CameraCard from "../components/CameraCard";
+import { roleUnset } from "../components/CameraRole";
 import MasterPanel from "../components/MasterPanel";
 import RoomCard from "../components/RoomCard";
 import { LiveJobs, LiveText, RowJobs, SetJobs } from "../components/LiveJobs";
@@ -17,8 +18,8 @@ import { useHelpTour } from "../lib/help";
 import { baseName } from "../lib/mediaWarnings";
 import { nextStep, readiness, type NextStep } from "../lib/readiness";
 import { isAudioPath, soundRows } from "../lib/roomSound";
-import { failedSyncTargets } from "../lib/attention";
-import { placedByClock } from "../lib/reasons";
+import { importNext } from "../lib/importNext";
+import { realCameras } from "../lib/sphere";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { Notice } from "../ui/Notice";
@@ -248,13 +249,8 @@ export default function ImportScreen() {
       {soundBusy ? "Adding…" : <><Icon name="add" />Add room sound</>}
     </button>
   );
-  // Sync is a check: with every recording matched by sound and nothing to look at, the way on is Drops (Sync stays in the steps)
-  const syncFailed = failedSyncTargets(jobs);
-  const syncSettled = soundRows(project).flatMap((c) => c.recordings).every((x) => {
-    const s = project.sync[x.id];
-    return !x.offline && !syncFailed.has(x.id) && (s?.status === "ok" || s?.status === "manual") && !(placedByClock(s) && (s.decision_rev ?? 0) === 0);
-  });
-  const goSync = () => navigate(`/p/${project.id}/${syncSettled ? "drops" : "sync"}`);
+  const next = importNext(project, jobs);
+  const goNext = () => navigate(`/p/${project.id}/${next.path}`);
 
   function stripAction(s: NextStep) {
     switch (s.action) {
@@ -289,11 +285,11 @@ export default function ImportScreen() {
       </button>
     ) : null;
 
-  const withFootage = project.cameras.filter((c) => c.recordings.length > 0);
+  const cameras = realCameras(project);
+  const withFootage = cameras.filter((c) => c.recordings.length > 0);
   // a camera whose drive is away isn't ready: its row says File missing
   const readyCams = withFootage.filter((c) => !c.recordings.some((x) => x.offline)).length;
   const readyText = `${readyCams === withFootage.length ? "" : `${readyCams} of `}${withFootage.length} ${withFootage.length === 1 ? "camera" : "cameras"} ready`;
-  const allIn = step.action === "continue" && step.enabled;
   const needs = (k: number) => (k === 1 ? "needs" : "need");
   const reviewLink = [
     r.needsReview > 0 && `${r.needsReview} ${needs(r.needsReview)} a look`,
@@ -310,10 +306,10 @@ export default function ImportScreen() {
         {said}
       </p>
       {/* white once it can be pressed; while the set-folder list is open its Start import is */}
-      <NextStepButton name={allIn && syncSettled ? "Drops" : "Sync"} primary={!planShown} disabled={!allIn} reason={step.action === "continue" ? step.reason : step.action === "master" ? "Add the music first" : step.action === "camera" ? "Add a camera first" : step.title} onClick={goSync} />
+      <NextStepButton name={next.name} primary={!planShown} disabled={!next.ready} reason={next.reason} onClick={goNext} />
       <PageHeader
         className="import-header"
-        status={planShown ? "Check the list, then Start import" : allIn ? readyText : <LiveText of={(s) => nextStep(project, jobs, s.importMin).title} />}
+        status={planShown ? "Check the list, then Start import" : next.ready ? readyText : <LiveText of={(s) => nextStep(project, jobs, s.importMin).title} />}
         detail={
           <>
             {!planShown && <span>{step.body}</span>} <span>{`Previews ${r.proxyDone} of ${r.proxyTotal}`}</span> <span>{`In time ${r.syncDone} of ${r.syncTotal}`}</span>
@@ -371,7 +367,7 @@ export default function ImportScreen() {
                 </Notice>
               )}
               <div className="cam-grid">
-                {project.cameras.map((c) => (
+                {cameras.map((c) => (
                   <RowJobs key={c.id} ids={[c.id, ...c.recordings.map((x) => x.id)]}>
                     {(own, jobEta) => (
                       <CameraCard
@@ -397,7 +393,7 @@ export default function ImportScreen() {
                 <div className="cam-add">
                   {addButton}
                   {soundButton}
-                  {project.cameras.length >= 5 && <span className="hint">Most sets use 2–5 cameras.</span>}
+                  {cameras.length >= 5 && <span className="hint">Most sets use 2–5 cameras.</span>}
                 </div>
               </div>
             </section>

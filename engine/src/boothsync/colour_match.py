@@ -29,7 +29,8 @@ from boothsync.export.timeline import Lumetri
 from boothsync.looks import s_curve
 from boothsync.media.ffmpeg import one_shot, read_args
 from boothsync.media.log_curves import shoulder
-from boothsync.project.models import Camera, Project, Recording
+from boothsync.media.sphere import small_view, view_of
+from boothsync.project.models import Camera, Project, Recording, View
 from boothsync.sync.service import to_recording
 
 MOMENTS = 16
@@ -104,11 +105,11 @@ def edge_moments(span: tuple[float, float], spans: dict[str, tuple[float, float]
     return [t for a, b in ((lo, m0), (m1, hi)) if b - a > EDGE_MOMENTS for t in moments((a, b), EDGE_MOMENTS)]
 
 
-def decode_frame(path: Path, t: float, width: int = FRAME_W) -> np.ndarray | None:
-    """The frame at `t` s of `path`, `width` px wide, as (h, w, 3) float RGB in [0, 1]."""
+def decode_frame(path: Path, t: float, width: int = FRAME_W, view: View | None = None) -> np.ndarray | None:
+    """The frame at `t` s of `path`, `width` px wide, as (h, w, 3) float RGB in [0, 1]. `view`: what an angle of a 360 file shows."""
     proc = one_shot(
         ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", *read_args(path), "-ss", f"{max(0.0, t):.3f}", "-i", str(path),
-         "-frames:v", "1", "-vf", f"scale={width}:-2", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+         "-frames:v", "1", "-vf", ",".join([*small_view(view, width), f"scale={width}:-2"]), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
     )
     row = width * 3
     h = len(proc.stdout) // row
@@ -182,7 +183,7 @@ def _recording_at(project: Project, cam: Camera, t: float, spans: dict[str, tupl
     return None
 
 
-Frames = Callable[[Path, float], np.ndarray | None]
+Frames = Callable[..., np.ndarray | None]  # (file, time in it), and `view` for a 360 one
 
 
 def look_at(project: Project, cam: Camera, times: list[float], spans: dict[str, tuple[float, float]],
@@ -193,7 +194,8 @@ def look_at(project: Project, cam: Camera, times: list[float], spans: dict[str, 
             return None
         at = to_recording(project.sync[rec.id], t)
         path, at, preview = picture_at(rec, at) or (Path(rec.proxy_path or rec.files[0]), at, bool(rec.proxy_path))
-        f = frames(path, at)
+        view = view_of(rec)
+        f = frames(path, at) if view is None else frames(path, at, view=view)
         return t, None if f is None else as_normal(rec, f, preview)
 
     seen = Seen([], [], {})

@@ -33,6 +33,8 @@ from pydantic import BaseModel, PrivateAttr, ValidationError, model_serializer
 from boothsync import aside, kept
 from boothsync.edit.dj_track import TRACK_VERSION, Pin, Seen, dj_gaps, dj_track
 from boothsync.media.ffmpeg import FFmpegError, lut_filter, run_ffprobe
+from boothsync.media.sphere import small_view
+from boothsync.project.models import View
 from boothsync.project.store import real_numbers_only
 
 log = logging.getLogger(__name__)
@@ -353,13 +355,13 @@ def _detect(frame_rgba: np.ndarray) -> list[Box]:
 
 
 # -- decode -----------------------------------------------------------------------------------
-def _size(proxy: Path) -> tuple[int, float]:
+def _size(proxy: Path, view: View | None = None) -> tuple[int, float]:
     """(decode height for W px wide, duration s) of the proxy's first video stream."""
     info = run_ffprobe(proxy)
     v = next((s for s in info.get("streams", []) if s.get("codec_type") == "video"), None)
     if v is None or not v.get("width") or not v.get("height"):
         raise FFmpegError("no video stream")
-    h = max(2, int(round(W * int(v["height"]) / int(v["width"]) / 2)) * 2)
+    h = max(2, int(round(W * (9 / 16 if view is not None else int(v["height"]) / int(v["width"])) / 2)) * 2)
     try:
         duration = float(info["format"]["duration"])
     except (KeyError, ValueError):
@@ -367,13 +369,13 @@ def _size(proxy: Path) -> tuple[int, float]:
     return h, duration
 
 
-def analyze_people(proxy: Path, rec_id: str, on_progress: ProgressFn, lut: Path | None = None) -> PeopleAnalysis:
-    """`lut`: the .cube the proxy's picture still needs (camera_colour.preview_lut)."""
+def analyze_people(proxy: Path, rec_id: str, on_progress: ProgressFn, lut: Path | None = None, view: View | None = None) -> PeopleAnalysis:
+    """`lut`: the .cube the proxy's picture still needs (camera_colour.preview_lut). `view`: where an angle of a 360 one looks."""
     proxy = Path(proxy)
     mtime = proxy.stat().st_mtime_ns  # taken first: a proxy replaced mid-run then reads stale
-    h, duration = _size(proxy)
+    h, duration = _size(proxy, view)
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(proxy), "-an",
-           "-vf", f"fps={RATE:g},scale={W}:{h}{f',{lut_filter(lut)}' if lut else ''}", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]
+           "-vf", ",".join([f"fps={RATE:g}", *small_view(view, W), f"scale={W}:{h}", *([lut_filter(lut)] if lut else [])]), "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]
     err: deque[str] = deque(maxlen=40)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
@@ -414,7 +416,7 @@ def analyze_people(proxy: Path, rec_id: str, on_progress: ProgressFn, lut: Path 
     return PeopleAnalysis(rec_id=rec_id, proxy_mtime_ns=mtime, samples=samples, poses=poses)
 
 
-def _trace(proxy: Path, size: tuple[int, int], gap: tuple[int, int, Seen, Seen], rate: float, lut: Path | None) -> dict[int, Box]:
+def _trace(proxy: Path, size: tuple[int, int], gap: tuple[int, int, Seen, Seen], rate: float, lut: Path | None, view: View | None = None) -> dict[int, Box]:
     """{sample: the DJ} through a gap, where there is telling. Their head is followed on from the last sighting and
     back from the next: a trace that slips off them (onto a friend behind, or the wall) does so in one of the two,
     so only where both say the same is it them."""
@@ -424,7 +426,7 @@ def _trace(proxy: Path, size: tuple[int, int], gap: tuple[int, int, Seen, Seen],
     n = (b - a) * step + 1
     got = subprocess.run(
         ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{a / rate + LAG_S:.3f}", "-i", str(proxy), "-an",
-         "-vf", f"fps={TRACE_RATE},scale={w}:{h}{f',{lut_filter(lut)}' if lut else ''}", "-frames:v", str(n),
+         "-vf", ",".join([f"fps={TRACE_RATE}", *small_view(view, w), f"scale={w}:{h}", *([lut_filter(lut)] if lut else [])]), "-frames:v", str(n),
          "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"], capture_output=True, check=True, timeout=300).stdout
     frames = np.frombuffer(got, np.uint8).reshape(-1, h, w, 4)
     if len(frames) < n:
@@ -451,7 +453,7 @@ def _trace(proxy: Path, size: tuple[int, int], gap: tuple[int, int, Seen, Seen],
     return out
 
 
-def trace_gaps(pa: PeopleAnalysis, proxy: Path, role: str, on_progress: ProgressFn, lut: Path | None = None) -> PeopleAnalysis:
+def trace_gaps(pa: PeopleAnalysis, proxy: Path, role: str, on_progress: ProgressFn, lut: Path | None = None, view: View | None = None) -> PeopleAnalysis:
     """`pa` with the DJ traced through the moments nothing was found of them, kept as one more body pose: `dj_track`
     takes it when it could be them. A gap that can't be traced stays as it was (bridged straight)."""
     out = PeopleAnalysis(rec_id=pa.rec_id, proxy_mtime_ns=pa.proxy_mtime_ns, rate=pa.rate, samples=pa.samples,
@@ -459,11 +461,11 @@ def trace_gaps(pa: PeopleAnalysis, proxy: Path, role: str, on_progress: Progress
     gaps = dj_gaps(pa.samples, pa.rate, role, pa.poses)
     if not gaps:
         return out
-    h = max(2, round(_size(Path(proxy))[0] * TRACE_W / W / 2) * 2)
+    h = max(2, round(_size(Path(proxy), view)[0] * TRACE_W / W / 2) * 2)
     for k, gap in enumerate(gaps):
         on_progress(k / len(gaps), "Finding people")
         try:
-            found = _trace(Path(proxy), (TRACE_W, h), gap, pa.rate, lut)
+            found = _trace(Path(proxy), (TRACE_W, h), gap, pa.rate, lut, view)
         except Exception:  # noqa: BLE001 - a gap left as it was is no failed job
             log.info("could not trace a gap of %s", pa.rec_id, exc_info=True)
             continue

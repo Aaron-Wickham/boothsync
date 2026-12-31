@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import type { Area } from "../../api/types";
 import { goneBy, inShape, moveTo, sizeTo, turnTo } from "../../lib/areas";
 import { shownNow } from "../../lib/grading";
-import { djNow } from "../../lib/liveColour";
+import { djNow, pictureSize } from "../../lib/liveColour";
 import type { Shaping } from "../../lib/useColourStage";
 import { useDrag } from "./useDrag";
 
@@ -28,8 +28,9 @@ function usePicture(layer: React.RefObject<HTMLDivElement | null>): Box | null {
       const r = video?.getBoundingClientRect();
       let now: Box | null = null;
       if (on && canvas && r?.width && video instanceof HTMLVideoElement && video.videoWidth) {
-        const k = Math.min(r.width / video.videoWidth, r.height / video.videoHeight);
-        const [w, h] = [video.videoWidth * k, video.videoHeight * k];
+        const size = pictureSize(video);
+        const k = Math.min(r.width / size.w, r.height / size.h);
+        const [w, h] = [size.w * k, size.h * k];
         now = { x: r.left - on.left + (r.width - w) / 2, y: r.top - on.top + (r.height - h) / 2, w, h, dj: djNow(canvas) };
       }
       const is = JSON.stringify(now);

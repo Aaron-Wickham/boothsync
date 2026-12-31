@@ -31,11 +31,13 @@ from boothsync.edit.people import PeopleAnalysis
 from boothsync.grade import Look, look_filters
 from boothsync.media.ffmpeg import AS_JPEG, run_ffmpeg
 from boothsync.media.probe import probe_file
-from boothsync.project.models import Clip, Project, Recording, framing_for
+from boothsync.media.sphere import view_filter, view_name, view_of
+from boothsync.project.models import Clip, Project, Recording, View, framing_for
 from boothsync.sync.service import to_recording
 
 People = Callable[[str], PeopleAnalysis | None]
 
+THUMB_FROM = (1280, 720)  # the picture an angle of a 360 camera is cut out at first
 THUMB_W, THUMB_H = 360, 640  # sharp on a card at 2x; in the key, so a smaller one made before is replaced
 OFFSET_S = 0.5  # the frame is taken this far into the cut (not past its end)
 QUALITY = 4  # ffmpeg -q:v for the JPEG
@@ -49,6 +51,7 @@ class ThumbSource:
     proxy_t: float  # proxy (= recording) time of the frame, s
     cx: float  # the window's centre across the picture, 0..1 (clamped)
     key: str
+    view: View | None = None  # where an angle of a 360 camera looks
 
 
 def thumbs_dir(project_dir: Path) -> Path:
@@ -127,8 +130,11 @@ def thumb_source(project: Project, project_dir: Path, clip: Clip, shot: Shot | N
     lut = rec_lut(rec)
     if lut is not None:
         raw += f"|{lut_tag(lut)}"
+    view = view_of(rec)
+    if view is not None:
+        raw += f"|{view_name(view)}"
     key = hashlib.sha256(f"{raw}|{colour}|601".encode()).hexdigest()[:12]
-    return ThumbSource(rec_id=rec.id, proxy=proxy, proxy_t=proxy_t, cx=cx, key=key)
+    return ThumbSource(rec_id=rec.id, proxy=proxy, proxy_t=proxy_t, cx=cx, key=key, view=view)
 
 
 def thumb_keys(project: Project, project_dir: Path, people: People | None = None, colour: str = "") -> dict[str, str]:
@@ -168,10 +174,11 @@ def render_thumb(project_dir: Path, clip_id: str, src: ThumbSource, look: Look |
             f":x='max(0,min(iw-ow,iw*{src.cx:.4f}-ow/2))':y='(ih-oh)/2'")
     fit = f"{crop},scale={THUMB_W}:{THUMB_H}"
     size = probe_file(src.proxy) if look is not None and look.areas else None
+    flat = [view_filter(src.view, *THUMB_FROM, smooth=False)] if src.view is not None else []
     colour = look_filters(look.at(src.proxy_t) if look is not None else None, looks_dir(project_dir), THUMB_W, THUMB_H, grain=False, picture=(size.width, size.height) if size and size.width and size.height else None, place=lambda *_: f"{fit},{in_all()}")
     try:
         run_ffmpeg(["-ss", f"{src.proxy_t:.3f}", "-i", str(src.proxy), "-an", "-frames:v", "1",
-                    "-vf", ",".join([fit, *colour, AS_JPEG]), "-q:v", str(QUALITY), "-f", "image2", str(tmp)])
+                    "-vf", ",".join([*flat, fit, *colour, AS_JPEG]), "-q:v", str(QUALITY), "-f", "image2", str(tmp)])
         if not tmp.is_file() or tmp.stat().st_size == 0:
             return path if path.is_file() else None  # another request may have written it meanwhile
         os.replace(tmp, path)

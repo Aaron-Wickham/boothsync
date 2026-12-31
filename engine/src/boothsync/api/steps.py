@@ -20,7 +20,8 @@ from boothsync.grade import as_drawn
 from boothsync.export.video import at_video_rate
 from boothsync.jobs.queue import Job
 from boothsync.project.models import Project, Recording
-from boothsync.room import sound_rows
+from boothsync.media.sphere import is_sphere
+from boothsync.room import own_rows
 
 router = APIRouter(prefix="/api/projects/{project_id}/steps")
 
@@ -39,7 +40,7 @@ def _failed(jobs: list[Job]) -> tuple[set[str], set[str]]:
 
 def plays_original(rec: Recording) -> bool:
     """The app can play the recording's own files until it has a preview (ui/src/lib/originalPlayer.ts playsOriginal)."""
-    return (not rec.offline and len(rec.files) == len(rec.media) > 0
+    return (not rec.offline and not is_sphere(rec) and len(rec.files) == len(rec.media) > 0
             and all(m.duration_s > 0 and m.video_codec in ("h264", "hevc") and not m.interlaced for m in rec.media)
             and not any(f.lower().endswith(".mxf") for f in rec.files))
 
@@ -47,7 +48,7 @@ def plays_original(rec: Recording) -> bool:
 def footage_steps(project: Project, jobs: list[Job]) -> dict[str, bool]:
     """Import (every usable recording has a sync result and can be watched: its preview, or its own files) and Sync (all placed, none needs a look)."""
     failed, failed_sync = _failed(jobs)
-    recs = [r for row in sound_rows(project) for r in row.recordings]
+    recs = [r for row in own_rows(project) for r in row.recordings]
     filmed = {r.id for c in project.cameras for r in c.recordings}
     status = {r.id: project.sync[r.id].status if r.id in project.sync else "pending" for r in recs}
     usable = [r for r in recs if not r.offline and r.id not in failed]
