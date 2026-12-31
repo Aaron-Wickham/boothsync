@@ -2,6 +2,17 @@
 
 What changed for people using BoothSync, newest first. The same notes are on each [GitHub release](https://github.com/Aaron-Wickham/boothsync-releases/releases) and in the app under Help › What's New.
 
+## 1.0.91 (2026-12-31)
+
+**New: 360 cameras**
+
+- Add the .insv files from an Insta360 straight from the card, or any 360 video as an MP4. BoothSync puts both lenses together itself. This hasn't been checked with a real camera's files yet, so try a short recording first.
+- One 360 camera can give you up to eight angles. Each one cuts, colors and exports like a camera of its own.
+- Drag the picture to point an angle wherever you want. It can hold still, follow the DJ, or move from one view to another over a cut.
+- Aim a single cut or a clip its own way, while the others stay as they are.
+- Clips from a 360 camera are made in the clip's own shape, so upright clips stay sharp.
+- Premiere, Final Cut and Resolve get each 360 angle as a normal flat video.
+
 ## 1.0.88 (2026-12-30)
 
 - After saving a video, BoothSync checks that every frame of your edit is in it, and tells you if any are missing.
