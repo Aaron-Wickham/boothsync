@@ -1209,6 +1209,7 @@ describe("review fixes", () => {
     ]);
     renderAt();
     await screen.findByText("#012 Warehouse");
+    await quiet(); // what the Import screen asks for as it opens has come: none of it lands between the lines below
     const live = document.querySelector("[aria-live='polite']") as HTMLElement;
     await send({ type: "job", job: job("a", { kind: "proxy", target: "r1", status: "done" }) });
     await send({ type: "job", job: job("b", { kind: "proxy", target: "r2", status: "done" }) });
