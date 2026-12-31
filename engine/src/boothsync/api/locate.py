@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
@@ -11,6 +10,7 @@ from boothsync import locate
 from boothsync.api.edit import get_edit_service
 from boothsync.api.edit_service import EditService
 from boothsync.api.services import ApiError, Services, find_recording, get_services, project_view, require_path
+from boothsync.media.sphere import files_of
 from boothsync.project.models import Project
 
 router = APIRouter(prefix="/api/projects/{project_id}")
@@ -61,7 +61,7 @@ def locate_files(project_id: str, body: LocateBody, svc: Services = Depends(get_
 
     {project, found: [{rec_id, was, now}], left: [{rec_id, file, why}]}, rec_id null for the music. `why`: not_there;
     different (a file of that name is another recording: `length_s` is that one's, `was_s` the missing one's); two_fit;
-    in_use (`by`: the camera that has it, null for the music). 400 no_paths / not_found."""
+    in_use (`by`: the camera that has it, null for the music); beside (a 360 camera's second file: it belongs next to the first). 400 no_paths / not_found."""
     if not body.paths:
         raise ApiError(400, {"error": "no_paths"})
     paths = [require_path(p) for p in body.paths]
@@ -80,9 +80,9 @@ def locate_files(project_id: str, body: LocateBody, svc: Services = Depends(get_
         "project": project_view(svc.load(project_id)),
         "found": [{"rec_id": r, "was": w.path, "now": got.found[w.path][0]} for w in want if w.path in got.found for r in w.recs],
         # a recorder's track that is turned off isn't missed
-        "left": [{"rec_id": r, "file": Path(w.path).name, "why": x.why,
+        "left": [{"rec_id": r, "file": w.gone, "why": x.why,
                   **({"by": x.by} if x.why == "in_use" else {"length_s": x.length_s, "was_s": w.info.duration_s} if x.why == "different" else {})}
-                 for w in want if (x := got.left.get(w.path)) is not None and w.path in heard for r in w.recs],
+                 for w in want if (x := got.left.get(w.path)) is not None and any(str(f) in heard for f in files_of(w.path, w.info.lenses)) for r in w.recs],
     }
 
 
@@ -92,12 +92,12 @@ def _point_at(svc: Services, es: EditService, project_id: str, got: locate.Answe
     pdir = svc.store.project_dir(project_id)
 
     def put(p: Project) -> set[str]:
-        was = p.master_audio
+        was, files = p.master_audio, locate.with_seconds(p, got.found)
         locate.move(p, got.found)
         # before the project says so: whoever reads it next finds the analysis of this very file
         if was is not None and was.path in got.found and locate.same_samples(got.found[was.path][1], was):
             notes.music(pdir, was.path, got.found[was.path][0])
-        notes.previews(pdir, p, got.found)
+        notes.previews(pdir, p, files)
         return {r.id for row in [*p.room_sounds, *p.cameras] for r in row.recordings}
 
     try:

@@ -80,6 +80,29 @@ class Aim(BaseModel):
     end: View | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
+class Lens(BaseModel):
+    """How one lens of a 360 camera draws the room on its square picture (boothsync.media.insv, boothsync.media.turning)."""
+
+    xi: float | None = None  # the lens model's (Mei); None: only how wide it is, `fx` of the picture for 100 degrees
+    fx: float
+    fy: float
+    cx: float  # its middle and its size are shares of the picture
+    cy: float
+    k: list[float] = Field(default_factory=lambda: [0.0] * 5, min_length=5, max_length=5)
+    p: list[float] = Field(default_factory=lambda: [0.0] * 2, min_length=2, max_length=2)
+    turn: list[float] = Field(min_length=9, max_length=9)  # row by row, from the view (x right, y down, z ahead) to the lens
+
+
+class Lenses(BaseModel):
+    """A file that has the pictures of both lenses, as filmed: the whole picture is made of them each time it is read."""
+
+    kind: Literal["beside", "tracks", "files"]  # side by side in one picture, a video track each, or a file each
+    order: list[int]  # which half, track or file each lens has
+    other: str | None = Field(default=None, exclude_if=lambda v: v is None)  # the second file's name, in the same folder
+    side: int  # pixels along one lens's picture
+    pair: list[Lens] = Field(min_length=2, max_length=2)
+
+
 class MediaInfo(BaseModel):
     path: str
     duration_s: float
@@ -112,6 +135,8 @@ class MediaInfo(BaseModel):
     stored_size: tuple[int, int] | None = Field(default=None, exclude_if=lambda v: v is None)
     # A 360 picture's own size. `width` and `height` are then the flat view's an angle shows (boothsync.media.sphere).
     sphere: tuple[int, int] | None = Field(default=None, exclude_if=lambda v: v is None)
+    # ... which the file has as its two lenses filmed it. None: put together already.
+    lenses: Lenses | None = Field(default=None, exclude_if=lambda v: v is None)
     # Filmed as half pictures (interlaced): the half shown first. None: whole frames.
     interlaced: Literal["top", "bottom"] | None = Field(default=None, exclude_if=lambda v: v is None)
     # Nothing in the file settles how it was filmed: the likely answer, for the user to check. None: settled.

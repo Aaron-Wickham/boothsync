@@ -23,6 +23,7 @@ import numpy as np
 
 from boothsync.export.mixdown import seq_fps
 from boothsync.export.recipe import Spec
+from boothsync.media.turning import Feeds, TurnFailed
 from boothsync.export.render import Looks, frame_command, is_still, item_at, item_graph, item_input, scaled_size
 from boothsync.export.timeline import ClipItem, ExportSequence, Media
 from boothsync.media.ffmpeg import one_shot
@@ -73,6 +74,8 @@ def score_command(seq: ExportSequence, frame: int, looks: Looks, folder: Path,
         args = ["-ss", f"{at + (item.src_in + off) / fps:.6f}", "-t", f"{1 / fps + 1.0:.6f}", "-i", path]
         if look is not None and not as_filmed:  # the proxy has the camera's LUT in it already
             look = replace(look, lut=None, profile=None, was=look.profile)
+    elif m.lenses is not None:  # two lenses' pictures: only its preview is looked through
+        return None
     else:
         args = item_input(item, m, seq, 1, 0 if is_still(m) else off)
     graph = item_graph(item, m, seq, look, 1, folder, "[0:v]", "[c]", off, SCORE_W / seq.width)
@@ -115,10 +118,15 @@ def picked_frame(seq: ExportSequence, frame: int, looks: Looks, folder: Path, wi
         return None
     with tempfile.TemporaryDirectory(prefix="boothsync-poster-") as tmp:
         out = Path(tmp) / "poster.jpg"
-        cmd = frame_command(seq, frame, looks, folder, out, width, spec)
-        if cmd is None:
+        try:
+            with Feeds() as feeds:
+                cmd = frame_command(seq, frame, looks, folder, out, width, spec, feeds)
+                if cmd is None:
+                    return None
+                proc = one_shot(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *cmd])
+        except TurnFailed as exc:
+            log.warning("couldn't draw the poster: %s", exc)
             return None
-        proc = one_shot(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *cmd])
         if proc.returncode != 0 or not out.is_file():
             log.warning("couldn't draw the poster: %s", proc.stderr[-500:])
             return None
@@ -133,11 +141,12 @@ def write_poster(seq: ExportSequence, around: int, looks: Looks, dest: Path, fol
         return None
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(f".{dest.stem}.part{dest.suffix}")
-    cmd = frame_command(seq, f, looks, folder, part, min(JPEG_W, seq.width))
-    if cmd is None:
-        return None
     try:
-        proc = one_shot(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *cmd])
+        with Feeds() as feeds:
+            cmd = frame_command(seq, f, looks, folder, part, min(JPEG_W, seq.width), feeds=feeds)
+            if cmd is None:
+                return None
+            proc = one_shot(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *cmd])
         if proc.returncode != 0 or not part.is_file():
             log.warning("couldn't write the poster %s: %s", dest, proc.stderr[-500:])
             return None
@@ -157,7 +166,7 @@ def write_posters(jobs: Sequence[tuple[ExportSequence, int, Path]], looks: Looks
         seq, around, dest = jobs[k]
         try:
             return write_poster(seq, around, looks, dest, folder, proxies, k in exact)
-        except OSError:
+        except (OSError, TurnFailed):
             log.warning("couldn't write the poster %s", dest, exc_info=True)
             return None
         finally:

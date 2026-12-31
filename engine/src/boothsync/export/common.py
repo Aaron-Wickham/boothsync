@@ -29,7 +29,8 @@ from boothsync.media.as_filmed import as_whole, assumed_matrix, read_as, unsquee
 from boothsync.media.ffmpeg import read_args
 from boothsync.media.log_curves import LOG_PROFILES
 from boothsync.media.probe import picture_seconds
-from boothsync.media.sphere import view_filter, view_name, view_of, flat_size, is_sphere, shaped
+from boothsync.media.turning import Feeds, TurnFailed
+from boothsync.media.sphere import files_of, view_filter, view_name, view_of, flat_size, is_sphere, shaped
 from boothsync.project.models import Fps, MediaInfo, Project, Recording, View
 from boothsync.sync.service import to_master, to_recording
 from boothsync.aim import view_then
@@ -129,7 +130,7 @@ class Builder:
         path = (self.stills / name) if self.stills is not None else Path("stills") / name
         if self.stills is not None and not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
-            src = m.path if Path(m.path).exists() else (rec.proxy_path or m.path)
+            src = m.path if all(f.exists() for f in files_of(m.path, m.lenses)) else (rec.proxy_path or m.path)
             if src != m.path:  # smaller, from the preview: under a name of its own, so the real one is made once its drive is back
                 path = path.with_name(f"{path.stem}-preview.png")
                 local = max(0.0, t - self.delay.get(rec.id, 0.0))  # the preview is the whole recording
@@ -138,11 +139,18 @@ class Builder:
                 fix.append(view_filter(view, m.width, m.height))
             vf = ["-vf", ",".join(fix)] if fix else []
             part = path.with_name(f".{path.stem}.part.png")
+            before = [*read_args(src), "-ss", f"{local:.3f}"]
             try:
-                subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *read_args(src), "-ss", f"{local:.3f}",
-                                "-i", src, *vf, "-frames:v", "1", str(part)], check=True, capture_output=True, timeout=60)
+                with Feeds() as feeds:
+                    source = [*before, "-i", src]
+                    if m.lenses is not None and src == m.path:  # its two pictures are put together first
+                        source, says = feeds.add(src, before, [], (m.width, m.height), "30", 1, lambda _: view or View(), m.lenses)
+                        fix = [*([says] if says else []), *([read_as(matrix)] if matrix else [])]
+                        vf = ["-vf", ",".join(fix)] if fix else []
+                    subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *source, *vf, "-frames:v", "1", str(part)],
+                                   check=True, capture_output=True, timeout=60)
                 os.replace(part, path)
-            except (OSError, subprocess.SubprocessError) as exc:
+            except (OSError, subprocess.SubprocessError, TurnFailed) as exc:
                 log.warning("couldn't write the held frame %s: %s", path, exc)
                 part.unlink(missing_ok=True)
             if not path.exists():
@@ -253,7 +261,7 @@ class MediaTable:
                 id=f"file-{len(self.by_path) + 1}", path=m.path, duration=round(m.duration_s * self.fps),
                 width=m.width, height=m.height, audio_channels=self.count(m.path) if m.has_audio else 0,
                 hdr={"hdr_hlg": "hlg", "hdr_pq": "pq"}.get(profile_of(rec)),
-                matrix=assumed_matrix(m), stored_size=m.stored_size, interlaced=m.interlaced, sphere=m.sphere is not None,
+                matrix=assumed_matrix(m), stored_size=m.stored_size, interlaced=m.interlaced, sphere=m.sphere is not None, lenses=m.lenses,
                 starts=sum(x.duration_s for x in rec.media[:i]),
             )
         return self.by_path[m.path].id

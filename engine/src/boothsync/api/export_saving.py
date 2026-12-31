@@ -22,6 +22,7 @@ from typing import Any
 
 from boothsync.api.services import ApiError
 from boothsync.defaults import load_defaults
+from boothsync.media.sphere import all_files
 from boothsync.project.models import Project
 
 log = logging.getLogger(__name__)
@@ -130,7 +131,7 @@ def exists_of(body: Any) -> str:
 def is_original(project: Project, path: Path) -> bool:
     """Whether `path` is one of the project's own recordings or its music."""
     files = [m.path for cam in [*project.cameras, *project.room_sounds] for r in cam.recordings for m in r.media]
-    files += [f for cam in [*project.cameras, *project.room_sounds] for r in cam.recordings for f in r.files]
+    files += [f for cam in [*project.cameras, *project.room_sounds] for r in cam.recordings for f in all_files(r)]
     files += [f for room in project.room_sounds for r in room.recordings for t in r.tracks for f in t.files]
     if project.master_audio is not None:
         files.append(project.master_audio.path)

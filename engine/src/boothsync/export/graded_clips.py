@@ -27,7 +27,7 @@ from boothsync.export.timeline import ClipItem, ExportSequence, Media, Turn
 from boothsync.grade import Look, key, look_filters
 from boothsync.jobs.failure import JobError, classify
 from boothsync.media.as_filmed import SAY_709, as_whole, read_as
-from boothsync.media.sphere import view_filter
+from boothsync.media.sphere import files_of, view_filter
 from boothsync.project.models import View
 from boothsync.aim import turns_name
 from boothsync.export.render import feeding, turning_input
@@ -65,7 +65,7 @@ class GradedClip:
     @property
     def away(self) -> bool:
         """It can't be made now: its camera's file isn't there."""
-        return not self.made and not is_still(self.media) and not Path(self.media.path).is_file()
+        return not self.made and not is_still(self.media) and not all(f.is_file() for f in files_of(self.media.path, self.media.lenses))
 
 
 def _colour(look: Look | None) -> Look | None:
@@ -94,6 +94,8 @@ def _key(m: Media, look: Look, known: dict[str, list[int]], *more) -> str:
         except OSError:  # its drive is away: as it was when last seen
             pass
         file = (m.path, *known.get(m.path, ()))
+        if m.lenses is not None:
+            file = (*file, m.lenses.model_dump_json())
     what = (VERSION, *file, m.matrix, m.stored_size, m.interlaced, key(look), *more)
     return hashlib.sha256(repr(what).encode()).hexdigest()[:10]
 
@@ -169,7 +171,7 @@ def _command(c: GradedClip, seq: ExportSequence, luts: Path, enc: list[str], out
     if not still:
         pre += [f"fps={rate_str(seq)}:start_time=0", f"tpad=stop_mode=clone:stop={c.frames}", f"trim=end_frame={c.frames}", "setpts=PTS-STARTPTS"]
     source = None
-    if c.turns:
+    if c.turns or c.media.lenses:
         source, says = turning_input(feeds, item, c.media, seq, c.frames)
         pre = [*([says] if says else []), *([read_as(c.media.matrix)] if c.media.matrix is not None else []), "setpts=PTS-STARTPTS"]
     elif c.media.sphere:
@@ -229,8 +231,8 @@ def make(clips: Sequence[GradedClip], seq: ExportSequence, luts: Path, cancel: C
                 soft = True
                 with feeding() as feeds:
                     run(_command(c, seq, luts, encoder_args(_spec(c, fps), fps, True)[1], part, feeds), stop, tick)
-            if not Path(c.media.path).is_file():  # to ffmpeg that is no error: it holds the last picture it had
-                raise JobError("said", f"Can't find {Path(c.media.path).name}. Connect its drive, then try again.")
+            if gone := next((f for f in files_of(c.media.path, c.media.lenses) if not f.is_file()), None):  # to ffmpeg that is no error: it holds the last picture it had
+                raise JobError("said", f"Can't find {gone.name}. Connect its drive, then try again.")
             os.replace(part, c.path)
             made.append(c.path)
             tick(c.frames)

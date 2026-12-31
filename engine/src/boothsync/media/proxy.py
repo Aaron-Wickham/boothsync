@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import threading
 import uuid
@@ -11,8 +12,10 @@ from boothsync.jobs.queue import ProgressFn
 from boothsync.camera_colour import marked, profile_of, rec_lut
 from boothsync.media import as_filmed, sphere
 from boothsync.media.concat import CHAPTER_TIMELINE_AF, write_concat_list as _write_list
-from boothsync.media.ffmpeg import FFmpegError, chip_reads_av1, run_ffmpeg
-from boothsync.project.models import Recording
+from boothsync.media.ffmpeg import FFmpegError, chip_args, chip_reads_av1, run_ffmpeg
+from boothsync.media.sphere import all_files
+from boothsync.media.turning import Feeds, TurnFailed
+from boothsync.project.models import Fps, Recording
 
 log = logging.getLogger(__name__)
 
@@ -82,6 +85,34 @@ def build_proxy_command(rec: Recording, out: Path, concat_list: Path, hw_decode:
     return cmd
 
 
+LENS_SIDE = 2160  # a lens's picture is made this small first: it sees 200 of the 360 degrees the preview is wide
+
+
+def stitch(rec: Recording, out: Path, hw_decode: bool, on_progress) -> None:
+    """The preview of a 360 camera's own file: the pictures of its two lenses put together (boothsync.media.turning)."""
+    m = rec.media[0]
+    assert m.lenses is not None and m.sphere is not None
+    fps = m.fps or Fps(num=int(_FALLBACK_FPS), den=1)
+    rate, frames = f"{fps.num}/{fps.den}", max(1, math.ceil(rec.duration_s * fps.value))
+    wide = 2 * (min(sphere.PREVIEW_WIDTH, m.sphere[0]) // 2)
+    matrix, plain = as_filmed.assumed_matrix(m), as_filmed.is_plain(m)
+    with Feeds() as feeds:
+        # on the file's own clock, so the sound beside it is where it was
+        source, says = feeds.add(m.path, chip_args(m.path) if hw_decode else [], [f"fps={rate}:start_time=0", "tpad=stop_mode=clone:stop=-1", f"trim=end_frame={frames}"],
+                                 (wide, 2 * (wide // 4)), rate, frames, lambda _: None, m.lenses, min(LENS_SIDE, m.lenses.side), small=True)
+        vf = [*([says] if says else []), *([as_filmed.read_as(matrix)] if matrix else []),
+              *([] if plain else ["scale=out_color_matrix=bt709"]), "format=yuv420p", *([] if plain else [as_filmed.SAY_709])]
+        cmd = [*source, "-i", m.path, "-map", "0:v:0", "-vf", ",".join(vf), "-c:v", "h264_videotoolbox", "-b:v", "16M", "-g", str(_key_interval_frames(rec)),
+               *([] if plain else ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]),
+               *(["-map", "1:a:0", "-af", CHAPTER_TIMELINE_AF, "-c:a", "aac", "-ar", "48000", "-ac", "2"] if m.has_audio else ["-an"]), "-f", "mp4", str(out)]
+        try:
+            run_ffmpeg(cmd, rec.duration_s, on_progress)
+            feeds.check()
+        except FFmpegError:
+            feeds.check()  # what went wrong with the picture is what went wrong
+            raise
+
+
 # 2: chapter audio kept on the video timeline. Scaling before the LUT and dropping faststart did
 # not raise it: the picture is the same to the eye, and raising it would re-encode every proxy.
 PARAMS_VERSION = 2
@@ -116,9 +147,10 @@ def _signature(rec: Recording, profile: str, lut: Path | None) -> dict:
         "color_profile_used": profile,
         "lut_path": str(lut) if lut is not None else None,
         "lut_mtime_ns": lut_mtime,
-        "sources": [[f, mtime(f)] for f in rec.files],
+        "sources": [[f, mtime(f)] for f in all_files(rec)],
         "params_version": PARAMS_VERSION,
         **({"sphere": True} if sphere.is_sphere(rec) else {}),
+        **({"lenses": rec.media[0].lenses.model_dump(mode="json")} if rec.media and rec.media[0].lenses else {}),
         **({"says": "bt709"} if marked(rec) else {}),  # left out for the others, so theirs stay good
     }
 
@@ -185,6 +217,11 @@ def make_proxy(rec: Recording, project_dir: Path, on_progress: ProgressFn) -> Pa
     concat_list = write_concat_list(rec, proxies / f"{rec.id}.concat.txt")
 
     def encode(hw_decode: bool) -> None:
+        if rec.media and rec.media[0].lenses is not None:
+            try:
+                return stitch(rec, part, hw_decode, lambda f: on_progress(f, "Making the preview"))
+            except TurnFailed as exc:
+                raise FFmpegError(str(exc)) from exc
         cmd = build_proxy_command(rec, part, concat_list, hw_decode)
         run_ffmpeg(cmd, rec.duration_s, lambda f: on_progress(f, "Making the preview"))
 

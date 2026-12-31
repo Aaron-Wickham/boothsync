@@ -111,9 +111,11 @@ def preview_is_normal(rec: Recording) -> bool:
 
 def picture_at(rec: Recording, t: float) -> tuple[Path, float, bool] | None:
     """Where the recording's picture at `t` can be read now: (file, time in it, whether that is its preview). The preview
-    when there is one, else the camera's own file: a camera the app plays straight from its files has none."""
+    when there is one, else the camera's own file: a camera the app plays straight from its files has none. None for a 360 camera's own two pictures."""
     if rec.proxy_path and Path(rec.proxy_path).is_file():
         return Path(rec.proxy_path), t, True
+    if rec.media and rec.media[0].lenses is not None:  # the pictures of two lenses, not one of the room
+        return None
     for path, m in zip(rec.files, rec.media):
         if t < m.duration_s:
             return (Path(path), t, False) if Path(path).is_file() else None

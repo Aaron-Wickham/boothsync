@@ -38,6 +38,8 @@ function refusal(l: LocateLeft): string | null {
       return `Two files there could be ${l.file}. Choose the file itself.`;
     case "in_use":
       return `That file is already ${l.by == null ? "the music" : l.by}'s.`;
+    case "beside":
+      return `Put ${l.file} in the folder of the camera's other file.`;
     default:
       return null;
   }

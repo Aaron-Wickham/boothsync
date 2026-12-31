@@ -14,8 +14,6 @@ export type LogProfileId =
 /** graded: only ever chosen by hand, a look is in the picture already */
 export type ColorProfile = "standard" | "graded" | "hdr_hlg" | "hdr_pq" | "sdr_2020" | "sdr_p3" | "unknown" | LogProfileId;
 
-/** Where an angle of a 360 camera looks, in degrees (engine View): yaw to the right, pitch up, roll clockwise; `fov`: how
- * much the longer side of the frame takes in. Drawn by lib/sphere.ts. */
 /** engine/src/boothsync/project/models.py Aim: how a cut of a 360 angle looks */
 export interface Aim {
   mode: "hold" | "follow" | "move";
@@ -24,11 +22,34 @@ export interface Aim {
   end?: SphereView;
 }
 
+/** Where an angle of a 360 camera looks, in degrees (engine View): yaw to the right, pitch up, roll clockwise; `fov`: how
+ * much the longer side of the frame takes in. Drawn by lib/sphere.ts. */
 export interface SphereView {
   yaw: number;
   pitch: number;
   roll: number;
   fov: number;
+}
+
+/** engine Lenses: where the pictures of both lenses are, and how each one bends the room. The engine puts them together. */
+export interface Lenses {
+  kind: "beside" | "tracks" | "files";
+  order: number[];
+  /** the name of the second lens's file, in the same folder */
+  other?: string;
+  side: number;
+  pair: Lens[];
+}
+
+export interface Lens {
+  xi: number | null;
+  fx: number;
+  fy: number;
+  cx: number;
+  cy: number;
+  k: number[];
+  p: number[];
+  turn: number[];
 }
 
 export interface MediaInfo {
@@ -46,6 +67,8 @@ export interface MediaInfo {
   stored_size?: [number, number];
   /** 360 footage: the size of the whole picture; `width` and `height` are then the flat one an angle is made as */
   sphere?: [number, number];
+  /** 360 footage straight from the camera, as its two lenses filmed it: only its preview can be shown */
+  lenses?: Lenses;
   /** filmed as half pictures: the one shown first; absent for whole frames */
   interlaced?: "top" | "bottom";
   color_profile: ColorProfile;
@@ -470,7 +493,7 @@ export interface LocateLeft {
   rec_id: string | null;
   /** its name */
   file: string;
-  why: "not_there" | "different" | "two_fit" | "in_use";
+  why: "not_there" | "different" | "two_fit" | "in_use" | "beside";
   /** in_use: the camera (or room sound) that has the file; null: the music */
   by?: string | null;
   /** different: how long the file there is, and how long the missing one was, seconds */

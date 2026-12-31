@@ -606,6 +606,7 @@ Every menu, popover, dialog and tour registers as a layer while open.
 
 ### 360 cameras
 - **On Import a 360 camera is one card**, with a `360` badge: the strip of everything it saw, then its angles as tiles, then **Add angle** as the last tile (gone at eight). No picture at the left, no role on the card: a role is an angle's.
+- **Insta360's own files (.insv)** are such a card too. Their pictures come with the preview, not before it, and the **360 camera** switch isn't there: they are never ordinary footage.
 - **The strip** (`components/Sphere.tsx` `SphereStrip`) is the middle 1/1.8 of the height, 3.6 times as wide as high. Each angle's frame is drawn on it in the camera's color, 1.5px; the one being aimed 3px with a faint fill. A frame over the seam is drawn at both ends.
 - **Angles** (`/import/angles/:camId`, `screens/AnglesScreen.tsx`) is a page of Import: the picture, the transport and the strip at the left, one panel at the right. **Done** is the white button, so the Next pill there is not. The picture is dragged like a photo, scrolled for Width, moved with the arrow keys (Shift: 10°); the strip is pressed or dragged. A drag saves when it is let go, keys and the wheel when they rest: one step of Undo each.
 - Everywhere else an angle is a camera like any other: number, color, name, lane. What belongs to the camera itself (sync, sound, how it was held, how it was filmed) shows once, under the camera's own name (`lib/roomSound.ts` `soundRows`, `lib/sphere.ts` `realCameras`, `cameraName`).

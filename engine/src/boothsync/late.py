@@ -37,6 +37,16 @@ class late(made):  # noqa: N801
 
         super().__init__(load)
 
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        try:
+            return self._real(*args, **kwargs)
+        except AttributeError as exc:
+            # scipy looks whether an array is one of torch's, and falls over a torch that another thread is just loading
+            if "partially initialized module 'torch'" not in str(exc):
+                raise
+            importlib.import_module("torch")  # waits for that thread
+            return self._real(*args, **kwargs)
+
 
 def _bundled() -> None:
     """Never called. The app's builder (PyInstaller) puts in what it sees imported, and can't see a name in

@@ -29,6 +29,7 @@ describe("what Locate says", () => {
     expect(line(left({ why: "two_fit" }))!.text).toBe("Two files there could be A.MP4. Choose the file itself.");
     expect(line(left({ why: "in_use", by: "GOPRO 2" }))!.text).toBe("That file is already GOPRO 2's.");
     expect(line(left({ why: "in_use", by: null }))!.text).toBe("That file is already the music's.");
+    expect(line(left({ why: "beside", file: "VID_10_001.insv" }))!.text).toBe("Put VID_10_001.insv in the folder of the camera's other file.");
   });
 
   it("the folder is the picked one, or the one the picked file is in; a dot in its name is not an ending", () => {

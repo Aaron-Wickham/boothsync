@@ -120,12 +120,13 @@ export const anglesOf = (cameras: Camera[], leadCam: string): Camera[] => camera
 export const realCameras = <T extends Pick<Project, "cameras">>(project: T): Camera[] => (project.cameras.some((c) => c.angle_of) ? project.cameras.filter((c) => !c.angle_of) : project.cameras);
 /** What the camera itself is called; an angle's own name is its label. */
 export const cameraName = (cam: Pick<Camera, "label" | "source">): string => cam.source ?? cam.label;
-/** Whether its files have the shape of a whole sphere, twice as wide as high (engine: can_be_sphere). */
+/** Whether its files could be 360 or ordinary: twice as wide as high (engine: can_be_sphere). Never a 360 camera's own files. */
 export const canBe360 = (cam: Pick<Camera, "recordings">): boolean => {
   const m = cam.recordings[0]?.media?.[0];
-  return !!m && (!!m.sphere || (m.height > 0 && Math.abs(m.width / m.height - 2) <= 0.01));
+  return !!m && !m.lenses && (!!m.sphere || (m.height > 0 && Math.abs(m.width / m.height - 2) <= 0.01));
 };
-/** 360 footage has its pictures (not its video) before its preview is made: the engine cuts them out of the original. */
-export const seenFrom360 = (rec: Recording): boolean => !!rec.media?.[0]?.sphere && !rec.offline;
+/** A 360 video has its pictures (not its video) before its preview is made: the engine cuts them out of the original. Not out
+ * of a 360 camera's own file: that one is put together for the preview. */
+export const seenFrom360 = (rec: Recording): boolean => !!rec.media?.[0]?.sphere && !rec.media[0].lenses && !rec.offline;
 /** The most angles one camera can have (engine: angles.MOST). */
 export const MOST_ANGLES = 8;

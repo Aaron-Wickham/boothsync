@@ -7,13 +7,14 @@ from fnmatch import fnmatch
 from hashlib import sha1
 from pathlib import Path
 
+from boothsync.media.insv import other_half
 from boothsync.project.models import MediaInfo, Recording
 
 _NAME = re.compile(r"^(GX|GH|GS)(\d{2})(\d{4})\.MP4$", re.IGNORECASE)
 # Legacy HERO numbering: GOPR0024 = chapter 1, GP010024 = chapter 2, GP020024 = chapter 3.
 _LEGACY_FIRST = re.compile(r"^GOPR(\d{4})\.MP4$", re.IGNORECASE)
 _LEGACY_NEXT = re.compile(r"^GP(\d{2})(\d{4})\.MP4$", re.IGNORECASE)
-_VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mkv", ".mts", ".m2ts", ".avi", ".mxf"}
+_VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mkv", ".mts", ".m2ts", ".avi", ".mxf", ".insv"}
 _NATURAL_SPLIT = re.compile(r"([0-9]+)")
 
 
@@ -46,9 +47,20 @@ def parse_gopro_name(filename: str) -> GoProName | None:
     return None
 
 
+def _is_small_copy(p: Path) -> bool:
+    """The small copy an Insta360 writes beside each recording, under the same ending."""
+    return p.suffix.lower() == ".insv" and p.name.upper().startswith("LRV_")
+
+
+def main_file(p: Path) -> Path | None:
+    """The file a recording goes by: `p`, or for the second lens of a 360 camera the first one's. None for a small copy."""
+    half = other_half(p)
+    return None if _is_small_copy(p) else half[1] if half is not None and half[0] == 1 and half[1].is_file() else p
+
+
 def _is_media(p: Path) -> bool:
     name = p.name
-    if name.startswith("."):
+    if name.startswith(".") or _is_small_copy(p):
         return False
     return p.suffix.lower() in _VIDEO_EXTS
 
@@ -96,6 +108,7 @@ def collect_media_files(paths: list[Path]) -> list[Path]:
         p = Path(raw)
         candidates = _expand(p)
         for c in candidates:
+            c = main_file(c) or c
             if c.is_file() and _is_media(c) and c not in seen:
                 seen.add(c)
                 out.append(c)
@@ -105,7 +118,6 @@ def collect_media_files(paths: list[Path]) -> list[Path]:
 # What to do with a camera's own file that BoothSync can't read: the words after its name.
 _ELSEWHERE = {
     ".360": "is 360 footage. Export it as MP4 from GoPro's app, then add that",
-    ".insv": "is 360 footage. Export it as MP4 from Insta360's app, then add that",
     ".insp": "is a 360 photo, not a video",
     ".braw": "is Blackmagic RAW. Export it as ProRes from DaVinci Resolve, then add that",
     ".r3d": "is RED RAW. Export it as ProRes from REDCINE-X or DaVinci Resolve, then add that",

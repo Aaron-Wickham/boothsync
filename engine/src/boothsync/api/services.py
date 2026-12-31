@@ -70,7 +70,7 @@ from boothsync.media.cut_off import can_decode, picture_ends_early, picture_unti
 from boothsync.media.gopro import collect_media_files, group_recordings, left_out
 from boothsync.media.probe import CantUse, probe_file
 from boothsync.media.proxy import make_proxy
-from boothsync.media.sphere import as_flat, as_sphere, can_be_sphere, is_sphere, view_of
+from boothsync.media.sphere import as_flat, as_sphere, can_be_sphere, files_of, is_sphere, view_of
 from boothsync.media import waveform
 from boothsync.project.models import Camera, ColorProfile, Framing, MediaInfo, PreAccept, Project, Recording, SyncResult, View
 from boothsync.api.removed import Removed, put_back, take_out
@@ -629,6 +629,8 @@ class Services:
             cam = angles.family(p, find_camera(p, cam_id))[0]
             if not on and any(c.angle_of == cam.id for c in p.cameras):
                 raise ApiError(409, {"error": "has_angles", "detail": "Remove its other angles first."})
+            if not on and any(m.lenses for r in cam.recordings for m in r.media):
+                raise ApiError(409, {"error": "always_360", "detail": "These files are a 360 camera's own: they are never ordinary pictures."})
             changed = []
             for r in cam.recordings:
                 if r.media and all(can_be_sphere(m) for m in r.media) and is_sphere(r) != on:
@@ -1658,13 +1660,15 @@ class Services:
                 log.warning("import: %s can't be read: %s", f, exc)
                 failures.append(f"{f.name} can't be read. Copy it from the card again.")
                 continue
-            until = picture_until(f) if info.width else None
+            both = files_of(str(f), info.lenses)
+            stops = [x for x in map(picture_until, both) if x is not None]
+            until = min(stops, default=None)
             if until == 0:
                 failures.append(f"{f.name} has no picture that can be read. Copy it from the card again.")
                 continue
             if until is not None:
                 cut[str(f)] = f"{f.name} is cut short: its picture stops at about {_clock(until)}. Copy it from the card again."
-            elif (ends := picture_ends_early(f)) is not None:
+            elif (ends := min((x for x in map(picture_ends_early, both) if x is not None), default=None)) is not None:
                 cut[str(f)] = f"{f.name}'s picture stops at about {_clock(ends)} and its sound goes on: cuts to it after that are black."
             infos[f] = info
         if not infos:
