@@ -21,6 +21,8 @@ import { Section } from "../../ui/Section";
 import { Segmented } from "../../ui/Segmented";
 import { Tile, TileGrid } from "../../ui/Tile";
 import { Note } from "../Note";
+import type { CutAiming } from "../../lib/useCutAim";
+import { AimSection } from "./AimSection";
 import { ReasonButton, Refused, rowsKey, useLadderScope } from "./controls";
 import { ShuffleButton } from "./Shuffle";
 import type { LevelCtx } from "./levels";
@@ -42,6 +44,8 @@ export interface CutProps {
   now: () => number;
   /** Effects in preview is off */
   fxOff?: boolean;
+  /** where a 360 angle looks in this cut */
+  aiming?: CutAiming;
 }
 
 const sentence = (t: string) => t[0].toUpperCase() + t.slice(1);
@@ -59,7 +63,7 @@ function noFootageWords(s: Shot, c: LevelCtx, blocks: CutProps["blocks"]): strin
   return `No camera has footage from ${clockWords(from)} to ${clockWords(to)}. The picture is blank there.`;
 }
 
-export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: CutProps) {
+export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff, aiming }: CutProps) {
   const { actions: a, blockedId, project } = c;
   const shots = c.shots;
   const i = shots.indexOf(s);
@@ -73,6 +77,7 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
   // a length the engine refused is said where it was asked for, so its row stays open
   const refusedLength = fail && (fail.op === "set_length" || fail.op === "move_edge") ? fail.reason : null;
   const scope = useLadderScope();
+  const aim = aiming?.of(s, false);
   // changed by hand (length, split, merge, a moved edge, a camera), not just locked: an edge it placed, or one done this session
   const byHand = a.handCuts.some((t) => Math.abs(t - s.start) < 1e-6) || s.cut === "hand" || shots[i + 1]?.cut === "hand";
   const why = whyText(s, c.data);
@@ -118,6 +123,7 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
           <span className="sr-only">Choosing a camera locks the cut.</span>
           {recLine && <span className="sr-only">{recLine}</span>}
         </Section>
+        {aiming && aim && <AimSection aiming={aiming} a={aim} project={project} disabled={!!blockedId} describedBy={blockedId} refused={fail?.op === "set_aim" ? fail.reason : null} />}
         {beats !== null && (
           <Section title="Length" value={plural(beats, "beat")} hold={refusedLength != null} tip="Changing the length locks the cut. You can also drag its edges on the timeline; they snap to the beat.">
             <div className="seg-unit">

@@ -2,6 +2,7 @@ import { useContext, useState } from "react";
 import { api } from "../api/client";
 import type { Project, Recording, Shot } from "../api/types";
 import { shotAt } from "../lib/edit";
+import { AimContext } from "../lib/useFollows";
 import { colourAt, colourName, LiveColourContext } from "../lib/liveColour";
 import { stillKey } from "../lib/sphere";
 import { shotLabel } from "../lib/shotLabel";
@@ -74,7 +75,8 @@ function HeldFrame({ src }: { src: string }) {
 export function ProgramOverlay({ state, effectsOff = false, projectId, still: held }: { state: ProgramState; effectsOff?: boolean; projectId?: string; /** the recording of the held frame */ still?: Recording | null }) {
   const c = state.caption;
   const colours = useContext(LiveColourContext);
-  const still = state.still && projectId ? api.stillUrl(projectId, state.still.recId, state.still.t, stillKey(held, colourName(colourAt(colours[state.still.recId], state.shot ? (state.shot.start + state.shot.end) / 2 : 0)?.preview))) : null;
+  const aspect = useContext(AimContext)?.aspect;
+  const still = state.still && projectId ? api.stillUrl(projectId, state.still.recId, state.still.t, stillKey(held, colourName(colourAt(colours[state.still.recId], state.shot ? (state.shot.start + state.shot.end) / 2 : 0)?.preview)), held?.media[0]?.sphere ? aspect : undefined) : null;
   return (
     <div className="program-overlay">
       {still && <HeldFrame src={still} />}

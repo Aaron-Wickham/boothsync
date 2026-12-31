@@ -19,7 +19,7 @@ import os
 import re
 import secrets
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from boothsync.areas import in_all
@@ -31,13 +31,13 @@ from boothsync.edit.people import PeopleAnalysis
 from boothsync.grade import Look, look_filters
 from boothsync.media.ffmpeg import AS_JPEG, run_ffmpeg
 from boothsync.media.probe import probe_file
-from boothsync.media.sphere import view_filter, view_name, view_of
-from boothsync.project.models import Clip, Project, Recording, View, framing_for
+from boothsync.media.sphere import view_filter, view_name
+from boothsync.project.models import Clip, Project, Recording, View, framing_for, Framing
 from boothsync.sync.service import to_recording
+from boothsync.aim import view_then
 
 People = Callable[[str], PeopleAnalysis | None]
 
-THUMB_FROM = (1280, 720)  # the picture an angle of a 360 camera is cut out at first
 THUMB_W, THUMB_H = 360, 640  # sharp on a card at 2x; in the key, so a smaller one made before is replaced
 OFFSET_S = 0.5  # the frame is taken this far into the cut (not past its end)
 QUALITY = 4  # ffmpeg -q:v for the JPEG
@@ -113,7 +113,10 @@ def thumb_source(project: Project, project_dir: Path, clip: Clip, shot: Shot | N
     master_t = min(a + OFFSET_S, max(a, b - 1e-3))
     rec_t = to_recording(sync, master_t)
     rec_t = min(max(rec_t, 0.0), max(0.0, rec.duration_s - 0.05)) if rec.duration_s > 0 else max(rec_t, 0.0)
+    view = view_then(project, rec, rec_t, shot, (shot.start, shot.end))
     framing = shot.framing or framing_for(project, shot.camera_id)
+    if view is not None:  # made in the clip's own shape
+        framing = Framing()
     x = framing.x
     seen = people(rec.id) if people is not None and framing.mode == "follow" else None
     if seen is not None:
@@ -130,9 +133,8 @@ def thumb_source(project: Project, project_dir: Path, clip: Clip, shot: Shot | N
     lut = rec_lut(rec)
     if lut is not None:
         raw += f"|{lut_tag(lut)}"
-    view = view_of(rec)
     if view is not None:
-        raw += f"|{view_name(view)}"
+        raw += f"|{view_name(view)}|own"
     key = hashlib.sha256(f"{raw}|{colour}|601".encode()).hexdigest()[:12]
     return ThumbSource(rec_id=rec.id, proxy=proxy, proxy_t=proxy_t, cx=cx, key=key, view=view)
 
@@ -173,9 +175,11 @@ def render_thumb(project_dir: Path, clip_id: str, src: ThumbSource, look: Look |
     crop = (f"crop=w='min(iw,ih*9/16)':h='min(ih,iw*16/9)'"
             f":x='max(0,min(iw-ow,iw*{src.cx:.4f}-ow/2))':y='(ih-oh)/2'")
     fit = f"{crop},scale={THUMB_W}:{THUMB_H}"
+    if src.view is not None and look is not None:
+        look = replace(look, round=True).framed(THUMB_W / THUMB_H)
     size = probe_file(src.proxy) if look is not None and look.areas else None
-    flat = [view_filter(src.view, *THUMB_FROM, smooth=False)] if src.view is not None else []
-    colour = look_filters(look.at(src.proxy_t) if look is not None else None, looks_dir(project_dir), THUMB_W, THUMB_H, grain=False, picture=(size.width, size.height) if size and size.width and size.height else None, place=lambda *_: f"{fit},{in_all()}")
+    flat = [view_filter(src.view, 2 * THUMB_W, 2 * THUMB_H, smooth=False)] if src.view is not None else []
+    colour = look_filters(look.at(src.proxy_t) if look is not None else None, looks_dir(project_dir), THUMB_W, THUMB_H, grain=False, picture=(THUMB_W, THUMB_H) if src.view is not None else (size.width, size.height) if size and size.width and size.height else None, place=lambda *_: f"{fit},{in_all()}")
     try:
         run_ffmpeg(["-ss", f"{src.proxy_t:.3f}", "-i", str(src.proxy), "-an", "-frames:v", "1",
                     "-vf", ",".join([*flat, fit, *colour, AS_JPEG]), "-q:v", str(QUALITY), "-f", "image2", str(tmp)])

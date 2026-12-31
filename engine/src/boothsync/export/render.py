@@ -32,7 +32,7 @@ import tempfile
 import threading
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -44,12 +44,12 @@ import numpy as np
 from boothsync.areas import in_all
 from boothsync.export import color_chip
 from boothsync.export.bitrate import over_target, read_settled
-from boothsync.export.encode import EncoderFailed, OneEncoder, RecordingLost, RenderCancelled, RenderFailed, ThroughFailed
+from boothsync.export.encode import EncoderFailed, OneEncoder, RecordingLost, RenderCancelled, RenderFailed, ThroughFailed, LOST
 from boothsync.export.lufs import PEAK_CEILING_DB
 from boothsync.export.mixdown import CELL_S, MixCancelled, db, file_peaks, held_down, seq_fps, write_dipped, write_mix
 from boothsync.export.recipe import Spec, auto_mbps, encoder_args, sound_args
 from boothsync.export.watermark import MarkDraw, mark_graph, scaled
-from boothsync.export.timeline import ClipItem, ExportSequence, Light, Media, Param
+from boothsync.export.timeline import ClipItem, ExportSequence, Light, Media, Param, view_at
 from boothsync.grade import Look, camera_look, file_of, look_filters
 from boothsync.jobs.failure import JobError, classify
 from boothsync.jobs.queue import JobCancelled
@@ -61,7 +61,9 @@ from boothsync.media.ffmpeg import AS_JPEG, TEXT, FFmpegError, chip_args, lut_fi
 from boothsync.media.sphere import view_filter
 from boothsync.media.working import white_of
 from boothsync.paths import app_dir
-from boothsync.project.models import View
+from boothsync.aim import item_way
+from boothsync.export.rate import export_fps
+from boothsync.media.turning import Feeds, TurnFailed
 
 log = logging.getLogger(__name__)
 
@@ -181,8 +183,13 @@ def is_still(media: Media) -> bool:
 
 
 def drawn_on(look: Look | None, media: Media) -> Look | None:
-    """The look as this file has it: on a held frame an area that follows the DJ stands still with them."""
-    return look.at(media.starts) if look is not None and is_still(media) else look
+    """The look as this file has it: on a held frame an area that follows the DJ stands still with them, and on a 360 view
+    made in the frame's shape every area is where it is on the 16:9 one the screens show."""
+    if look is None:
+        return None
+    if look.round and media.width and media.height:
+        look = look.framed(media.width / media.height)
+    return look.at(media.starts) if is_still(media) else look
 
 
 def scaled_size(seq: ExportSequence, k: float = 1.0) -> tuple[int, int]:
@@ -201,12 +208,42 @@ def item_input(item: ClipItem, media: Media, seq: ExportSequence, frames: int, o
     return [*chip_args(media.path), "-ss", f"{start:.6f}", "-t", f"{frames / fps + 1.0:.6f}", "-i", media.path]
 
 
+def turning_input(feeds: Feeds, item: ClipItem, media: Media, seq: ExportSequence, frames: int, size: tuple[int, int] | None = None) -> tuple[list[str], str]:
+    """The same for a 360 item whose view turns, as `size` (the media's) pictures of it: (the arguments, what to say of them first)."""
+    rate = rate_str(seq)
+    filters = [*as_whole(media), f"fps={rate}:start_time=0", f"tpad=stop_mode=clone:stop={frames}", f"trim=end_frame={frames}", "setpts=PTS-STARTPTS"]
+    return feeds.add(media.path, item_input(item, media, seq, frames)[:-2], filters, size or (media.width or 1920, media.height or 1080), rate, frames,
+                     lambda n: view_at(item, item.src_in + n))
+
+
+@contextlib.contextmanager
+def feeding() -> Iterator[Feeds]:
+    """The pipes for one run of ffmpeg. What went wrong with a view is what is said, not what ffmpeg made of its end."""
+    with Feeds() as feeds:
+        try:
+            yield feeds
+        except (EncoderFailed, RenderCancelled):
+            raise
+        except RenderFailed:
+            _of_feeds(feeds)
+            raise
+        _of_feeds(feeds)
+
+
+def _of_feeds(feeds: Feeds) -> None:
+    try:
+        feeds.check()
+    except TurnFailed as exc:
+        raise (RecordingLost if any(x in str(exc).lower() for x in LOST) else RenderFailed)(str(exc)) from exc
+
+
 def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | None, frames: int, folder: Path,
                src: str, out: str, off: int = 0, k: float = 1.0, lights: list[Light] = (), pix: str = "yuv420p",
-               frame: tuple[int, int] | None = None, within: tuple[int, int] | None = None, hdr: bool = False) -> str:
+               frame: tuple[int, int] | None = None, within: tuple[int, int] | None = None, hdr: bool = False, turned: str | None = None) -> str:
     """Filtergraph lines from the item's decoded input `[src]` to `[out]`: `frames` frames of finished
     picture (from the item's frame `off` on), `k` times the sequence's frame size (geometry), in `pix`. `frame`: another size to
     lay that picture in the middle of (another shape: its sides cut off, or black beside it).
+    `turned`: `[src]` is `turning_input`'s, whose view is made already; what it said to put first.
     `within`: a bigger frame still, black around that. `hdr`: with the light over white given back (media/hdr.py)."""
     look = drawn_on(look, media)
     fps = seq_fps(seq.rate)
@@ -218,8 +255,10 @@ def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | N
     if media.matrix is not None:
         pre.insert(0, read_as(media.matrix))
     pre = as_whole(media) + pre
-    if media.sphere:
-        pre.append(view_filter(item.view or View(), media.width or 1920, media.height or 1080))
+    if turned is not None:
+        pre = [*([turned] if turned else []), *([read_as(media.matrix)] if media.matrix is not None else []), "setpts=PTS-STARTPTS"]
+    elif media.sphere:
+        pre.append(view_filter(view_at(item, item.src_in + off), media.width or 1920, media.height or 1080))
     w, h = frame or scaled_size(seq, k)
     sc, ov = geometry(item, media, w, h, off, k, rate_str(seq))
     laid = ov
@@ -432,7 +471,7 @@ Looks = Callable[[ClipItem], Look | None]
 
 def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: dict[str, Media], folder: Path,
                script: Path, size: float = 1.0, pix: str = "yuv420p", frame: tuple[int, int] | None = None, mark: MarkDraw | None = None, box: tuple[int, int] | None = None,
-               hdr: bool = False) -> list[str]:
+               hdr: bool = False, feeds: Feeds | None = None) -> list[str]:
     """ffmpeg's arguments to draw `chunk`, up to its output; the filtergraph goes in `script`. `box`: the part of `frame` the
     picture has (box_for)."""
     w, h = frame or scaled_size(seq, size)
@@ -448,9 +487,14 @@ def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: di
                          f"setpts=PTS-STARTPTS,format={pix},{hlg.SAY if hdr else SAY_709},setsar=1[p{j}]")
         else:
             m = media[p.item.media_id]
-            inputs += item_input(p.item, m, seq, n)
+            turned = None
+            if feeds is not None and m.sphere and p.item.turns:
+                more, turned = turning_input(feeds, p.item, m, seq, n)
+                inputs += more
+            else:
+                inputs += item_input(p.item, m, seq, n)
             bare = f"[p{j}]" if mark is None else f"[b{j}]"
-            graph.append(item_graph(p.item, m, seq, looks(p.item), n, folder, f"[{k}:v]", bare, k=size, pix=pix, frame=box, within=(w, h), hdr=hdr,
+            graph.append(item_graph(p.item, m, seq, looks(p.item), n, folder, f"[{k}:v]", bare, k=size, pix=pix, frame=box, within=(w, h), hdr=hdr, turned=turned,
                                     lights=[x.model_copy(update={"frame": x.frame - p.start}) for x in seq.lights
                                             if x.frame < p.end and x.frame + x.frames > p.start]))
             k += 1
@@ -719,17 +763,17 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
         on_chip = color_chip.usable() and not software and not spec.hdr
         mark: Path | None = None  # the watermark as the chip lays it over
 
-        def drawing(i: int, chunk: list[_Piece]) -> tuple:
+        def drawing(i: int, chunk: list[_Piece], feeds: Feeds) -> tuple:
             """What draws a chunk (OneEncoder.feed)."""
             nonlocal mark
             script = work / f"part-{i:04d}.filter"
             runs = color_chip.tables(chunk, looks, seq, folder, spec.mark is not None) if on_chip else None
             if runs is None:
-                return (_chunk_cmd(seq, chunk, looks, media, folder, script, size, pix, frame, spec.mark, box, spec.hdr),)
+                return (_chunk_cmd(seq, chunk, looks, media, folder, script, size, pix, frame, spec.mark, box, spec.hdr, feeds),)
             if mark is None and spec.mark is not None:
                 mark = color_chip.draw_mark(spec.mark, *frame, pix, work)
             raw = color_chip.DRAWN_IN[pix]
-            return (_chunk_cmd(seq, chunk, lambda _: None, media, folder, script, size, raw, frame, None, box),
+            return (_chunk_cmd(seq, chunk, lambda _: None, media, folder, script, size, raw, frame, None, box, feeds=feeds),
                     color_chip.command(runs, *frame, pix, box, mark), raw)
 
         def sound() -> Path:
@@ -779,7 +823,8 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, spec: Spec | None 
                              drew, spec.hdr)
             try:
                 for i, chunk in enumerate(chunks):
-                    feed(one, *drawing(i, chunk))
+                    with feeding() as feeds:
+                        feed(one, *drawing(i, chunk, feeds))
                 one.finish()
             finally:
                 one.stop()
@@ -997,6 +1042,10 @@ def project_looks(project, project_dir: Path) -> Looks:
             made[k] = (camera_look(project, project_dir, *recs[item.rec_id], more=item.colour) if item.rec_id in recs
                        else Look(mood=project.colour_look, file=file_of(project, project_dir, project.colour_look)))
         got = made[k]
+        if got.way is not None and item.view is not None:  # in the cut's own view of a 360 camera
+            way = item_way(got.way, recs[item.rec_id][1], item, export_fps(project).value)
+            got = replace(got, way=way, end=got.end and replace(got.end, way=way))
+        got = replace(got, round=item.view is not None)
         got = replace(got, lumetri=item.lumetri, end=got.end and replace(got.end, lumetri=item.lumetri))
         return None if got.plain else got
 

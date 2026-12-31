@@ -29,7 +29,7 @@ def flat_size(sphere: tuple[int, int]) -> tuple[int, int]:
     return w, 2 * round(w * 9 / 16 / 2)
 
 
-def fields(view: View, w: int, h: int) -> tuple[float, float]:
+def fields(view: View, w: float, h: float) -> tuple[float, float]:
     """(across, up) in degrees for a frame of this shape."""
     half = math.tan(math.radians(view.fov) / 2)
     long = max(w, h)
@@ -41,6 +41,12 @@ def view_filter(view: View, w: int, h: int, smooth: bool = True) -> str:
     across, up = fields(view, w, h)
     return (f"v360=input=e:output=flat:w={w}:h={h}:h_fov={across:.4f}:v_fov={up:.4f}:yaw={view.yaw:.4f}:pitch={view.pitch:.4f}"
             f":roll={view.roll:.4f}:rorder=ypr:interp={'cubic' if smooth else 'linear'},setsar=1")
+
+
+def wide_of(view: View, aspect: float) -> View:
+    """A view in a frame of another shape (`aspect`: across / up), as the 16:9 picture it is the middle of (ui/src/lib/aim.ts wideOf)."""
+    across, up = (math.tan(math.radians(x) / 2) for x in fields(view, 1000 * aspect, 1000))
+    return view if abs(aspect - 16 / 9) < 0.01 else view.model_copy(update={"fov": min(math.degrees(2 * math.atan(max(up * 16 / 9, across))), 175.0)})
 
 
 def view_name(view: View) -> str:
@@ -58,6 +64,28 @@ def look_at(view: View, w: int, h: int, x: float, y: float) -> tuple[float, floa
     py, pz = py * math.cos(p) + pz * math.sin(p), pz * math.cos(p) - py * math.sin(p)
     lon = math.degrees(math.atan2(px, pz)) + view.yaw
     return (lon + 180) % 360 - 180, math.degrees(math.asin(py / math.sqrt(px * px + py * py + pz * pz)))
+
+
+def where(view: View, w: int, h: int, lon: float, lat: float) -> tuple[float, float] | None:
+    """x, y (0..1 inside the frame) of a direction in the view: `look_at` the other way. None for one behind it."""
+    a, b = math.radians(lon - view.yaw), math.radians(lat)
+    px, py, pz = math.cos(b) * math.sin(a), math.sin(b), math.cos(b) * math.cos(a)
+    r, p = math.radians(view.roll), math.radians(view.pitch)
+    py, pz = py * math.cos(p) - pz * math.sin(p), pz * math.cos(p) + py * math.sin(p)
+    if pz <= 1e-6:
+        return None
+    px, py = (px * math.cos(r) - py * math.sin(r)) / pz, (py * math.cos(r) + px * math.sin(r)) / pz
+    half, long = math.tan(math.radians(view.fov) / 2), max(w, h)
+    return (px * long / (half * w) + 1) / 2, (1 - py * long / (half * h)) / 2
+
+
+def shaped(m: MediaInfo, frame: tuple[int, int]) -> MediaInfo:
+    """A 360 file as a frame of this shape shows it: its view is made in that shape, so nothing is cut off its sides."""
+    if m.sphere is None:
+        return m
+    long, (w, h) = flat_size(m.sphere)[0], frame
+    size = (long, 2 * round(long * h / w / 2)) if w >= h else (2 * round(long * w / h / 2), long)
+    return m if size == (m.width, m.height) else m.model_copy(update={"width": size[0], "height": size[1]})
 
 
 def is_sphere(rec: Recording) -> bool:

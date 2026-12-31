@@ -63,6 +63,7 @@ class Look:
     over: tuple[int, int] | None = None
     was: str | None = None  # how a picture that has its normal colour already was filmed: how bright its white was
     way: Way | None = None  # where the DJ is, for the areas that follow them
+    round: bool = False  # it is for a view of a 360 picture (`framed`)
     only: OneColour | None = None  # everything but this colour in grey, while it is being picked
 
     @property
@@ -90,6 +91,27 @@ class Look:
             return self
         grades = tuple(g.model_copy(update={"areas": [areas.placed(a, self.way, t) for a in g.areas]}) if g.areas else g for g in self.grades)
         return replace(self, grades=grades, way=None, end=self.end and self.end.at(t))
+
+    def framed(self, aspect: float) -> Look:
+        """The look for a 360 view `aspect` times as wide as high. Areas are put on the 16:9 picture the screens draw, which
+        such a view is the middle of (sphere.wide_of); the DJ's way is in the same view at 16:9."""
+        wide = 16 / 9
+        if abs(aspect - wide) < 0.01:
+            return replace(self, round=False)
+        kx, ky = max(1.0, wide / aspect), max(1.0, aspect / wide)
+        # the way's 16:9 has the view's `fov` across, as it is; this one has it along its longer side
+        wx, wy = 1 / min(1.0, aspect), max(1.0, aspect) / wide
+
+        def put(p: tuple[float, float], x: float, y: float) -> tuple[float, float]:
+            return round(0.5 + (p[0] - 0.5) * x, 5), round(0.5 + (p[1] - 0.5) * y, 5)
+
+        def there(a: Area) -> Area:
+            x, y = put((a.x, a.y), kx, ky)
+            return a.model_copy(update={"x": x, "y": y, "w": a.w * kx, "h": a.h * ky, "follow": put(a.follow, kx, ky) if a.follow is not None else None})
+
+        grades = tuple(g.model_copy(update={"areas": [there(a) for a in g.areas]}) if g.areas else g for g in self.grades)
+        way = replace(self.way, points=tuple(put(p, wx, wy) for p in self.way.points)) if self.way is not None and self.follows else self.way
+        return replace(self, round=False, grades=grades, way=way, end=self.end and self.end.framed(aspect))
 
     def inside(self, a: Area) -> Look:
         """The look where the area is."""

@@ -16,7 +16,8 @@ from boothsync.media.ffmpeg import AS_JPEG, FFmpegError
 from boothsync.media.audio_clip import CLIP_SR, MAX_CLIP_S, clip_samples, to_wav
 from boothsync.media.envelope import MAX_ENV_S, window_envelope
 from boothsync.media.probe import probe_file
-from boothsync.media.sphere import view_filter, view_name, view_of
+from boothsync.aim import look_in, view_then
+from boothsync.media.sphere import view_filter, view_name, wide_of
 from boothsync.media.waveform import peaks, peaks_with_bands
 
 router = APIRouter(prefix="/api/projects/{project_id}")
@@ -62,10 +63,12 @@ def stream_original(project_id: str, rec_id: str, n: int, svc: Services = Depend
 
 @router.get("/proxies/{rec_id}/still")
 def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=86400.0), v: str | None = None,
+                aspect: float = Query(16 / 9, ge=0.3, le=4.0),
                 svc: Services = Depends(get_services), es: EditService = Depends(get_edit_service)) -> FileResponse:
     """The JPEG of recording time `t` (s) from the proxy, in the colour the export gives it: a held frame, where no
     camera has picture (boothsync.edit.picture). Written once under analysis/stills; made again when the proxy is.
-    `v`: the name of that colour (a camera's `live`), so nothing has to be worked out for it."""
+    `v`: the name of that colour (a camera's `live`), so nothing has to be worked out for it.
+    `aspect`: the shape of the frame a 360 camera's view is made for; the picture is 16:9, with that in its middle."""
     project = svc.load(project_id)
     rec = find_recording(project, rec_id)
     pdir = svc.store.project_dir(project_id)
@@ -78,7 +81,8 @@ def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=8
     if look is None and v != "as-is":  # as the preview is (ui/src/lib/liveColour.ts AS_IS)
         now = looks_now(es, project_id, project).get(rec.id)
         look = shown_look(rec, now) if now is not None else None
-    view = view_of(rec)
+    view = view_then(project, rec, t)
+    view = view and wide_of(view, aspect)
     out = pdir / "analysis" / "stills" / f"{rec.id}-{int(round(t * 1000))}{f'-{key(look)}' if look else ''}{f'-{view_name(view)}' if view else ''}-601.jpg"
     # a preview made again (its camera's colour changed) has other frames
     if not out.is_file() or out.stat().st_mtime < src.stat().st_mtime:
@@ -86,7 +90,7 @@ def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=8
         tmp = out.with_suffix(".part.jpg")
         try:
             with tempfile.TemporaryDirectory(prefix="boothsync-still-") as made:
-                look = look and look.at(t)
+                look = look and look_in(look, rec, view).at(t)
                 size = probe_file(src) if look and (any(look.detail.drawn) or look.areas) else None
                 colour = look_filters(look, Path(made), size.width or 1920, size.height or 1080, grain=False) if size else look_filters(look, Path(made), 1920, 1080)
                 subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{t:.3f}", "-i", str(src),

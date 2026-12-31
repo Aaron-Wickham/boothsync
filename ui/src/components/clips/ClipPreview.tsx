@@ -12,6 +12,8 @@ import { ColourClockContext, LiveColourContext, placeColours } from "../../lib/l
 import { PlayheadStore } from "../../lib/playhead";
 import { cropAt, onAir, previewRecordings, previewShots, proxyTime } from "../../lib/clipPreview";
 import { viewOf360 } from "../../lib/sphere";
+import { followsIn, looksOf } from "../../lib/aim";
+import { useFollows } from "../../lib/useFollows";
 import { ColourCanvas } from "../ColourCanvas";
 
 export interface PreviewCuts {
@@ -146,14 +148,23 @@ export function ClipPreview({ project, clip, cuts, onShown, onFail, whole, clock
   }, [project, shots, start, end, cuts, full, motion, footage, playhead]);
 
   const cameraOf = (r: string) => project.cameras.find((c) => c.recordings.some((x) => x.id === r))?.id;
-  const viewOf = (r: string) => viewOf360(project.cameras.flatMap((c) => c.recordings).find((x) => x.id === r));
+  const { paths } = useFollows(project.id, useMemo(() => followsIn(project.cameras.filter((c) => shots.some((s) => s.camera_id === c.id)), shots), [project.cameras, shots]));
+  const views = useMemo(
+    () =>
+      Object.fromEntries(
+        project.cameras.flatMap((c) =>
+          c.recordings.filter((r) => recs.includes(r.id)).map((r) => [r.id, looksOf({ sync: project.sync, shots: cuts.shots, paths, aspect: full ? 16 / 9 : 9 / 16, clock: playhead.get }, c, r)]),
+        ),
+      ),
+    [project.cameras, project.sync, recs, cuts.shots, paths, full, playhead],
+  );
   return (
     <ColourClockContext.Provider value={playhead}>
     <span ref={box} className={full ? "clip-preview whole" : "clip-preview"} data-testid="clip-preview" aria-hidden="true">
       {recs.map((r) => (
         <Fragment key={r}>
-          <video data-rec={r} data-camera={cameraOf(r)} src={footage?.[r]?.src ?? api.proxyUrl(project.id, r)} muted playsInline preload="auto" tabIndex={-1} onError={() => live.current.onFail()} />
-          <ColourCanvas cube={colours[r]?.preview ?? null} spans={colours[r]?.spans} camera={cameraOf(r)} view={viewOf(r)} />
+          <video data-rec={r} data-from={footage?.[r]?.start} data-camera={cameraOf(r)} src={footage?.[r]?.src ?? api.proxyUrl(project.id, r)} muted playsInline preload="auto" tabIndex={-1} onError={() => live.current.onFail()} />
+          <ColourCanvas cube={colours[r]?.preview ?? null} spans={colours[r]?.spans} camera={cameraOf(r)} view={views[r]} still={viewOf360(project.cameras.flatMap((c) => c.recordings).find((x) => x.id === r))} />
         </Fragment>
       ))}
     </span>

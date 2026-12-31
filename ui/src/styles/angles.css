@@ -47,3 +47,18 @@
 .angle-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .angle-row .angle-picture, .angle-row .cam-tile-pic { width: 84px; height: auto; aspect-ratio: 16 / 9; border-radius: var(--r-sm); overflow: hidden; background: var(--bg); }
 .angle-row-name { overflow-wrap: anywhere; }
+
+/* ---- aiming one cut: on the picture (AimOver) and in the panel (AimSection) ---- */
+.aim-over { grid-area: 1 / 1; position: relative; aspect-ratio: 16 / 9; min-width: 0; overflow: hidden; border-radius: var(--r-sm); pointer-events: none; }
+.aim-hand { position: absolute; top: 0; bottom: 0; pointer-events: auto; cursor: grab; touch-action: none; user-select: none; }
+.aim-hand.grabbing { cursor: grabbing; }
+.aim-hand.off { cursor: default; }
+.aim-hand.picking, .angles-view.picking { cursor: pointer; }
+.aim-hand:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
+.aim-hint { max-width: calc(100% - 2 * var(--sp-3)); }
+.tl-screen[data-page="clip"] .aim-hint { white-space: normal; width: max-content; text-align: center; }
+.aim-field { container-type: inline-size; display: flex; flex-direction: column; gap: var(--sp-1); }
+@container (max-width: 230px) { .edit-panel .aim-field > .segmented:has(> :nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr; } } /* Width: four don't fit in a row in the narrowest panel */
+.follow-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.follow-note > p, .aim-who { margin: 0; }
+.aim-who { overflow-wrap: anywhere; }

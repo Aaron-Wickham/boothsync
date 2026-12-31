@@ -293,6 +293,10 @@ def test_an_ai_sees_aims_and_adds_angles(client, three60):
     ai("undo_last_change", project_id=pid)
     assert new["id"] not in of()
     assert "Say where" in ai.no("aim_angle", project_id=pid, camera_id=first)
+    assert ai("aim_angle", project_id=pid, camera_id=first, follow=True)["looks"]["follows_the_dj"]
+    ai("undo_last_change", project_id=pid)
+    assert "follows_the_dj" not in of()[first]
+    assert "aim_angle" in ai.no("set_framing", project_id=pid, camera_id=first, across=0.2)
     plain = new_camera(client, pid, label="Flat")
     assert "not a 360" in ai.no("aim_angle", project_id=pid, camera_id=plain, right=5)
     wait_idle(client, pid)
@@ -371,3 +375,42 @@ def test_a_preview_made_again_keeps_nothing_of_a_view_changed_meanwhile(client, 
     svc.submit_proxy(pid, a, same_picture=True)
     wait_idle(client, pid)
     assert video_path(folder, a).is_file() and not video_path(folder, b).is_file()
+
+
+def test_aiming_an_angle_leaves_the_cuts_alone(client, three60):
+    pid, first, second = three60
+    url = f"/api/projects/{pid}/edit"
+    # aimed before there are cuts: what is found in the new picture is what they are made with
+    client.put(path_of(client, pid, second, "/view"), json={"yaw": 100})
+    assert "picture_was" not in project(client, pid)["cameras"][1]["recordings"][0]
+    wait_idle(client, pid)
+    before = gen(client, pid)["edit"]
+    clip = client.patch(f"/api/projects/{pid}/clips", json={"ops": [{"op": "add_span", "start": 20.0, "end": 40.0}]}).json()["added"]
+    wait_idle(client, pid)
+    r = client.post(f"/api/projects/{pid}/clips/{clip}/edit/generate", json={"copy": True})
+    assert r.status_code == 200, r.text
+    for yaw in (130, 160):
+        client.put(path_of(client, pid, second, "/view"), json={"yaw": yaw})
+        for _ in range(2):  # while it is looked through again, and after
+            now = client.get(url).json()
+            assert now["status"] == "ready" and now["edit"]["shots"] == before["shots"]
+            assert client.get(f"/api/projects/{pid}/clips/{clip}/edit").json()["status"] == "ready"
+            assert not any(c["stale"] for c in client.get(f"/api/projects/{pid}/clips").json()["clips"])
+            wait_idle(client, pid)
+
+
+def test_people_found_only_after_an_angle_was_aimed_again_leave_the_cuts_alone(client, three60):
+    from boothsync.edit.people import Box, PeopleAnalysis, people_path, save_people
+
+    pid, _first, second = three60
+    rec = project(client, pid)["cameras"][1]["recordings"][0]
+    folder = client.app.state.store.project_dir(pid)
+    wait_idle(client, pid)
+    people_path(folder, rec["id"]).unlink(missing_ok=True)
+    gen(client, pid)
+    for yaw in (130, 160):
+        client.put(path_of(client, pid, second, "/view"), json={"yaw": yaw})
+        wait_idle(client, pid)
+        seen = [[Box(x=0.5, y=0.5, w=0.2, h=0.6, conf=0.9)]] * 4
+        save_people(folder, PeopleAnalysis(rec_id=rec["id"], proxy_mtime_ns=Path(rec["proxy_path"]).stat().st_mtime_ns, rate=2.0, samples=seen))
+        assert client.get(f"/api/projects/{pid}/edit").json()["status"] == "ready"

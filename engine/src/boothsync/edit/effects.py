@@ -599,7 +599,7 @@ class _Placer:
         length, per = t1 - t0, self.period((t0 + t1) / 2)
         near_drop = i in snapped or (i + 1) in snapped or i in self.inner
         pan = r.pan_pct / 100 * cam if self.roles.get(shot.camera_id or "") == "wide" and not near_drop else 0.0
-        anchor = self.dj.get(shot.recording_id) if pan <= 0 and r.aim == "dj" else None
+        anchor = self.dj.get(shot.recording_id) if shot.aim is None and pan <= 0 and r.aim == "dj" else None
         drop_hit = i in snapped and abs(t0 - shot.start) < _EPS
         times = {t0, t1}
 
@@ -709,7 +709,7 @@ class _Placer:
         if (self.fx.pan_wides and self.roles.get(shot.camera_id or "") == "wide" and not near_drop
                 and i not in self.inner):  # a pan's zoom is one level: a drop inside would make it jump
             return "pan"
-        if self.fx.aim_at_dj and shot.recording_id in self.dj:
+        if self.fx.aim_at_dj and shot.aim is None and shot.recording_id in self.dj:
             return "aim"
         return None
 
@@ -745,7 +745,7 @@ class _Placer:
         if style is None and not env:
             self.add(i, "motion", t0, t1, ms, amount=z, scale_from=a0, scale_to=a1)
             return
-        anchor = self.dj.get(shot.recording_id) if style == "aim" else None
+        anchor = self.dj.get(shot.recording_id) if shot.aim is None and style == "aim" else None
         if style == "aim" and a0 == a1 and not env:
             times.add((t0 + t1) / 2)
         elif style == "aim":
@@ -846,7 +846,7 @@ def place_effects(shots: list[Shot], a: EffectiveAnalysis, bars: list[BarFeature
                   cams: Mapping[str, float] | None = None, *, dj: Mapping[str, tuple[float, float]] | None = None,
                   roles: Mapping[str, str] | None = None, caps: Mapping[str, float] | None = None) -> list[Shot]:
     """`cams`: each camera's zoom multiplier (project.models.camera_zoom); a camera not in it takes 1.
-    `dj`: recording id -> where the DJ stands (`anchors_of`), for the aim; `roles`: camera id -> role, for the pans.
+    `dj`: recording id -> where the DJ stands (`anchors_of`), for the aim (not in a cut of a 360 angle that looks its own way); `roles`: camera id -> role, for the pans.
     `caps`: each camera's largest scale (boothsync.edit.guard.zoom_caps: never past its own pixels); every
     Motion event of its cuts is held under it (the window kept inside the picture), and one left with no
     zoom at all is dropped. A camera not in it has no cap."""
@@ -941,7 +941,7 @@ def effects_hash(a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettin
                  roles: Mapping[str, str] | None = None, caps: Mapping[str, float] | None = None) -> str:
     """sha256 over everything placement reads (each camera's zoom cap too): drops, parts, song bounds and grid, each bar's kick and loudness,
     settings, each camera's zoom and role, where the DJ stands per recording and, per shot, its edges, camera
-    and recording, its own Motion (none, or on and strength), its lock and kept direction, whether it is a held
+    and recording, its own Motion (none, or on and strength), whether a 360 one looks its own way, its lock and kept direction, whether it is a held
     frame, whether it is a later piece of a split cut and whether it carries on the shot before ("continue"). Taken over the shots as placed (the
     kept direction is set by placement)."""
     h = hashlib.sha256()
@@ -974,6 +974,7 @@ def effects_hash(a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettin
     h.update(b"".join(f"{k}:{v[0]!r},{v[1]!r};".encode() for k, v in sorted((dj or {}).items())))
     h.update(b"".join(f"{i}:{s.motion.model_dump_json()};".encode() for i, s in enumerate(shots)
                       if s.motion is not None and (s.motion.params is not None or s.motion.inherit_zoom)))
+    h.update(b"".join(f"aim{i};".encode() for i, s in enumerate(shots) if s.aim is not None))  # none of these push in at the DJ
     if caps:
         h.update(b"caps|" + b"".join(f"{k}:{v!r};".encode() for k, v in sorted(caps.items())))
     return h.hexdigest()

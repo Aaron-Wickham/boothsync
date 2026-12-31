@@ -37,7 +37,7 @@ class JobCancelled(Exception):
     """Raised from a job's ProgressFn once the job has been cancelled."""
 
 
-JobKind = Literal["probe", "proxy", "sync", "import", "place", "analyze", "video", "people", "tracks", "render",
+JobKind = Literal["probe", "proxy", "sync", "import", "place", "analyze", "video", "people", "follow", "tracks", "render",
                   "library", "history", "lookup"]
 
 

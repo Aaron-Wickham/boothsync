@@ -3,7 +3,7 @@
 GET /api/projects/{project_id}/export/framing -> {width, height, cameras: [{id, label, framing, people, moments: [{t, song,
 rec_id, src_w, src_h, x, half, own}]}]}: `t` seconds into the video, `x` the window's middle across the camera's picture
 and `half` half its width (shares of the picture), as the video is drawn; `own`: the cut has a framing of its own. No
-cameras while the set's shape cuts nothing off. The picture itself: GET /export/video/frame?whole=true. Changing a
+cameras while the set's shape cuts nothing off, and never a 360 one: its picture is made in the video's shape. The picture itself: GET /export/video/frame?whole=true. Changing a
 camera's framing: PATCH /framing (api/framing.py), which the clips share.
 """
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 import numpy as np
 from fastapi import APIRouter, Depends
 
+from boothsync.angles import is_360
 from boothsync.api import export as ex
 from boothsync.api.edit_service import EditService
 from boothsync.api.services import Services, get_services
@@ -59,7 +60,7 @@ def get_framing(project_id: str, es: EditService = Depends(ex.get_edit_service),
     songs = [(s.start, s.end, song_title(s, n)) for n, s in enumerate(sorted(c.a.songs, key=lambda s: s.start), start=1)]
     own = [x for x in es.current(project_id)[0].shots if x.framing is not None]
     best: dict[tuple[str, int], tuple[int, int, ClipItem]] = {}  # (camera, song): the longest stretch of it
-    cams = {r.id: cam.id for cam in c.project.cameras for r in cam.recordings}
+    cams = {r.id: cam.id for cam in c.project.cameras if not is_360(cam) for r in cam.recordings}
     for item in seq.video[0]:
         cam = cams.get(item.rec_id or "")
         if cam is None or not media[item.media_id].width:

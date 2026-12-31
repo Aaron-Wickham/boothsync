@@ -43,6 +43,10 @@ import type { Check } from "../lib/checks";
 import { couldnt, SettingStepsContext, useSettingHistory } from "../lib/settingSteps";
 import { FramingSection } from "../components/clips/FramingSection";
 import { useVerticalMonitor } from "../lib/useVerticalMonitor";
+import { AimOver } from "../components/AimOver";
+import { AimSection } from "../components/cuts/AimSection";
+import { useCutAim } from "../lib/useCutAim";
+import { AimContext } from "../lib/useFollows";
 import { cameraZoomMap } from "../lib/cameraZoom";
 import { StepTour } from "../components/StepTour";
 import { useSaveDefaults } from "../lib/useSaveDefaults";
@@ -485,6 +489,16 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     framing,
     applyOps: clipEdit.applyOps,
   });
+  // ---- aiming the cuts of 360 cameras: on the picture, and in the panel ----
+  const clipAspect = clipOpen ? framing.frame[0] / framing.frame[1] : 16 / 9;
+  /** in a clip, with no cut picked: every cut of the angle */
+  const aimAll = clipOpen && cuts.level.kind !== "cut";
+  const pickAimed = useCallback((s: Shot) => !aimAll && selectShots(shotSelection(s, shots)), [aimAll, selectShots, shots]);
+  const aiming = useCutAim({ projectId: project.id, project, shots, edit: (clipOpen && openClipId) || "", program: onColour || videoView === "program", aspect: clipAspect, playhead, frame, actions, seekTo, pause, onPick: pickAimed, save: saveSetting });
+  const { looks } = aiming;
+  const aims = useMemo(() => ({ looks, aspect: clipAspect }), [looks, clipAspect]);
+  const airAim = cutsHere && programLive ? aiming.of(airShot, aimAll) : null;
+  const clipAim = clipOpen ? aiming.of(vertical.targetShot, true) : null;
   const asker = useAsk(JSON.stringify(cuts.level));
   // a question belongs to the step it was asked on too: another step drops it
   const { cancel: cancelAsk } = asker;
@@ -560,10 +574,11 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
               fxOff={fxOffNow}
               clip={clipUi}
               blockedId={blockedId}
+              aiming={aiming}
             />
           )
         : undefined,
-    [step, editView, project, readOnly, mapData, cuts.level, cuts.setLevel, actions, coverage, blocksByCamera, asker, playheadIn, now, fxOffNow, clipUi, defaults],
+    [aiming, step, editView, project, readOnly, mapData, cuts.level, cuts.setLevel, actions, coverage, blocksByCamera, asker, playheadIn, now, fxOffNow, clipUi, defaults],
   );
   const showPanel = master !== "unset" && lanes.length > 0;
   // the panel beside the video follows the step: Cuts the generator controls, Motion the Motion ladder, an open clip its own panel (the Clips page has none)
@@ -748,7 +763,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       level={cuts.level}
       data={mapData ?? null}
       framing={
-        vertical.target && !vertical.whole && (
+        clipAim ? (
+          <AimSection aiming={aiming} a={clipAim} project={project} aspect={clipAspect} disabled={!!clipActions.blocked} refused={aimAll && clipActions.opFail?.op === "set_aim" ? clipActions.opFail.reason : null} />
+        ) : vertical.target && !vertical.whole && (
           <FramingSection
             target={vertical.target}
             chip={chips?.[vertical.target.cameraId] ?? null}
@@ -989,6 +1006,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         <StageOver playhead={playhead} airAt={stageAir} cameras={stageCameras} showing={colourStage.showing} picking={colourStage.picking} onPickEnd={() => colourStage.setPicking(null)} shaping={colourStage.shaping} />
       ) : onDrops && mapData && playing && !masterBuffering ? ( // the transport's "Loading the music…" stands in this spot
         <DropCountdown playhead={playhead} data={mapData} />
+      ) : clipOpen && airAim ? (
+        <AimOver aiming={aiming} a={airAim} aspect={clipAspect} clip phone={phoneGuide} playing={playing} blocked={clipActions.blocked} />
       ) : clipOpen ? (
         <ClipWindow
           playhead={playhead}
@@ -1005,9 +1024,12 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           onPickEnd={() => setPicking(false)}
         />
       ) : lookStage ? (
-        <LookPreview project={project} shots={shots} drops={foundDrops} playhead={playhead} end={masterDuration} playing={playing} onPause={pause} music={master === "ok"} motion={fxPreview.on} />
+        <>
+          {airAim && <AimOver aiming={aiming} a={airAim} aspect={16 / 9} playing={playing} blocked={actions.blocked} />}
+          <LookPreview project={project} shots={shots} drops={foundDrops} playhead={playhead} end={masterDuration} playing={playing} onPause={pause} music={master === "ok"} motion={fxPreview.on} />
+        </>
       ) : null,
-    [onColour, stageAir, stageCameras, colourStage, onDrops, mapData, playing, masterBuffering, playhead, clipOpen, vMonitorAt, fxPreview.on, airShot, phoneGuide, vTarget, vertical.xAfterDrag, vertical.preview, vertical.setX, vertical.picking, pickDj, setPicking, clipActions.blocked, vertical.whole, lookStage, project, shots, foundDrops, masterDuration, pause, master],
+    [onColour, stageAir, stageCameras, colourStage, onDrops, mapData, playing, masterBuffering, playhead, clipOpen, vMonitorAt, fxPreview.on, airShot, airAim, aiming, clipAspect, actions.blocked, phoneGuide, vTarget, vertical.xAfterDrag, vertical.preview, vertical.setX, vertical.picking, pickDj, setPicking, clipActions.blocked, vertical.whole, lookStage, project, shots, foundDrops, masterDuration, pause, master],
   );
   const peaks = useMasterPeaks(project.id, master === "ok", view, masterDuration, widthPx, project.master_audio ? `${project.master_audio.path} ${project.master_audio.duration_s}` : "");
   const roomRow = useRoomRow(project, room, view, widthPx, !isFolded(laneSizes.sizes, "room"));
@@ -1123,7 +1145,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       : checksShown
         ? { name: "To check", el: <ChecksPanel checks={checks} acts={checkActs} off={readOnly ? ENGINE_DOWN : null} onClose={() => showChecks(false)} /> }
       : shotSide && editSel && editView
-        ? { name: "Cut", el: (<ShotInspector shots={shots} selection={editSel} project={project} blocks={blocksByCamera} beatPeriod={beatS} actions={actions} onPlayFrom={map.playFrom} fxOff={!fxPreview.on} clip={clipUi} onClose={closeCut} />) }
+        ? { name: "Cut", el: (<ShotInspector shots={shots} selection={editSel} project={project} blocks={blocksByCamera} beatPeriod={beatS} actions={actions} onPlayFrom={map.playFrom} fxOff={!fxPreview.on} clip={clipUi} aiming={clipOpen ? aiming : undefined} aspect={clipAspect} onClose={closeCut} />) }
         : !shotSide && onDrops && !showSongMapSide
           ? { name: "Drops", el: (<DropsPanelHere
           playhead={playhead}
@@ -1265,6 +1287,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   return (
     <LiveColourContext.Provider value={liveColour}>
     <ColourClockContext.Provider value={playhead}>
+    <AimContext.Provider value={aims}>
     <SettingStepsContext.Provider value={settingSteps}>
     <EdgeDragContext.Provider value={onEdgeDrag}>
     <div ref={screenRef} className="tl-screen" data-page={galleryOn ? "clips" : clipOpen ? "clip" : exportPage ? "export" : undefined} data-span={clipOpen ? "" : undefined} style={screenStyle} data-side={L.side} data-panels={L.sideCollapsed ? "folded" : "open"} data-video={L.videoCollapsed ? "folded" : "open"}>
@@ -1337,6 +1360,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     </div>
     </EdgeDragContext.Provider>
     </SettingStepsContext.Provider>
+    </AimContext.Provider>
     </ColourClockContext.Provider>
     </LiveColourContext.Provider>
   );

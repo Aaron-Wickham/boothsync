@@ -122,11 +122,12 @@ def one_camera_shots(shots: Sequence[Shot]) -> list[Shot]:
         zoom_dir = head.zoom_dir or s.zoom_dir
         grade, grade_to = (head.grade, head.grade_to) if head.grade or head.grade_to else (s.grade, s.grade_to)
         look = head.look or s.look
+        aim = head.aim or s.aim
         framing = head.framing if head.framing is not None else s.framing
-        if (locked, motion, zoom_dir, grade, grade_to, look, framing) != (
-                head.locked, head.motion, head.zoom_dir, head.grade, head.grade_to, head.look, head.framing):
+        if (locked, motion, zoom_dir, grade, grade_to, look, aim, framing) != (
+                head.locked, head.motion, head.zoom_dir, head.grade, head.grade_to, head.look, head.aim, head.framing):
             for j in range(k, len(out)):
-                out[j] = out[j].model_copy(update={"locked": locked, "motion": motion, "zoom_dir": zoom_dir, "grade": grade, "grade_to": grade_to, "look": look,
+                out[j] = out[j].model_copy(update={"locked": locked, "motion": motion, "zoom_dir": zoom_dir, "grade": grade, "grade_to": grade_to, "look": look, "aim": aim,
                                                    "framing": framing})
             q = out[-1]
         if s.recording_id == q.recording_id:
@@ -138,7 +139,7 @@ def one_camera_shots(shots: Sequence[Shot]) -> list[Shot]:
         else:
             out.append(s.model_copy(update={
                 "cut": "continue", "rate": None, "level": None, "locked": locked, "motion": motion,
-                "zoom_dir": zoom_dir, "grade": grade, "grade_to": grade_to, "look": look, "framing": framing}))
+                "zoom_dir": zoom_dir, "grade": grade, "grade_to": grade_to, "look": look, "aim": aim, "framing": framing}))
     return out
 
 
@@ -150,6 +151,19 @@ def whole_shots(shots: Sequence[Shot]) -> list[tuple[float, float]]:
             out[-1] = (out[-1][0], s.end)
         else:
             out.append((s.start, s.end))
+    return out
+
+
+def run_spans(shots: Sequence[Shot]) -> dict[int, tuple[float, float]]:
+    """{id(record): (start, end) of the whole shot it is part of}."""
+    out: dict[int, tuple[float, float]] = {}
+    run: list[Shot] = []
+    for s in [*shots, None]:
+        if run and (s is None or s.cut != "continue"):
+            out.update({id(x): (run[0].start, run[-1].end) for x in run})
+            run = []
+        if s is not None:
+            run.append(s)
     return out
 
 
@@ -191,7 +205,7 @@ def _fill(s: Shot, nxt: Shot | None, done: list[Shot], live: Mapping[str, tuple[
             pieces.append(s.model_copy(update={
                 "start": x, "end": end, "camera_id": owner[rid], "recording_id": rid, "hold": None,
                 "cut": s.cut if first else "handover", "locked": s.locked, "flags": [], "effects": [],
-                "motion": None, "zoom_dir": None, "grade": None, "grade_to": None, "look": None, "framing": None,
+                "motion": None, "zoom_dir": None, "grade": None, "grade_to": None, "look": None, "aim": None, "framing": None,
                 "alive": 0.0, "stand_in": True,
             }))
         else:
@@ -205,7 +219,7 @@ def _fill(s: Shot, nxt: Shot | None, done: list[Shot], live: Mapping[str, tuple[
                 pieces.append(s.model_copy(update={
                     "start": x, "end": end, "camera_id": owner[rid], "recording_id": rid, "hold": round(t, 3),
                     "cut": s.cut if first else "hold", "locked": s.locked, "flags": ["held_frame"], "effects": [],
-                    "motion": None, "zoom_dir": None, "grade": None, "grade_to": None, "look": None, "framing": None,
+                    "motion": None, "zoom_dir": None, "grade": None, "grade_to": None, "look": None, "aim": None, "framing": None,
                     "alive": 0.0, "stand_in": False,
                 }))
         x = pieces[-1].end
@@ -251,7 +265,7 @@ def _held(x: float, end: float, before: list[Shot], live: Mapping[str, tuple[flo
 
 def _filler(s: Shot) -> bool:
     """A handed-over stretch (not a cut of the edit's own): no Motion, colour, framing or effects of its own."""
-    return s.hold is None and s.motion is None and not s.coloured and s.framing is None and not s.effects and s.stand_in
+    return s.hold is None and s.motion is None and not s.coloured and s.framing is None and s.aim is None and not s.effects and s.stand_in
 
 
 def _join(shots: list[Shot]) -> list[Shot]:
@@ -349,7 +363,7 @@ def _other(s: Shot, rid: str, owner: Mapping[str, str], t0: float, t1: float, *,
     return s.model_copy(update={
         "start": t0, "end": t1, "camera_id": owner[rid], "recording_id": rid, "hold": None,
         "cut": s.cut if first else "handover", "flags": [], "effects": [], "motion": None, "zoom_dir": None,
-        "grade": None, "grade_to": None, "look": None, "framing": None, "alive": 0.0, "stand_in": True,
+        "grade": None, "grade_to": None, "look": None, "aim": None, "framing": None, "alive": 0.0, "stand_in": True,
     })
 
 

@@ -1,8 +1,9 @@
 /** The picture of the <video> just before it, in its colour (lib/liveColour). Nothing when the video has that already. */
 import { useContext, useLayoutEffect, useRef } from "react";
-import { AS_IS, ColourClockContext, colourVideo, showView, uncover, type ColourSpan, type Looks } from "../lib/liveColour";
+import type { SphereView } from "../api/types";
+import { AS_IS, ColourClockContext, colourVideo, redrawView, showView, uncover, type ColourSpan, type Looks } from "../lib/liveColour";
 
-export function ColourCanvas({ cube: own, spans, of = "preview", before, draft, hidden, camera, view = null }: {
+export function ColourCanvas({ cube: own, spans, of = "preview", before, draft, hidden, camera, view = null, still }: {
   cube: string | null;
   /** where a section or a cut has another colour, and which of its tables is this picture's */
   spans?: ColourSpan[];
@@ -14,6 +15,8 @@ export function ColourCanvas({ cube: own, spans, of = "preview", before, draft, 
   camera?: string;
   /** 360 footage: where it looks. Its picture is always drawn: the video holds the whole sphere */
   view?: Looks | null;
+  /** its angle's own view, where that turns */
+  still?: SphereView | null;
 }) {
   const cube = own ?? (view ? AS_IS : null);
   const ref = useRef<HTMLCanvasElement>(null);
@@ -24,9 +27,22 @@ export function ColourCanvas({ cube: own, spans, of = "preview", before, draft, 
   useLayoutEffect(() => {
     const video = ref.current?.previousElementSibling;
     if (!(video instanceof HTMLVideoElement)) return;
-    showView(video, view);
+    showView(video, view, still);
     if (view && ref.current?.style.visibility === "hidden") uncover(video);
-  }, [view, on]);
+  }, [view, still, on]);
+  // a cut that is aimed its own way starts on its first frame, not on the camera's next one
+  useLayoutEffect(() => {
+    const video = ref.current?.previousElementSibling;
+    if (!clock || typeof view !== "function" || !view.cut || !(video instanceof HTMLVideoElement)) return;
+    const { cut } = view;
+    let was = cut();
+    return clock.subscribe(() => {
+      const now = cut();
+      if (now === was) return;
+      was = now;
+      redrawView(video);
+    });
+  }, [clock, view, on]);
   // `cube` alone changing keeps the old colour up until the new one is drawn
   useLayoutEffect(() => {
     const video = ref.current?.previousElementSibling;

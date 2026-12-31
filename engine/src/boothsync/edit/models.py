@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from boothsync.project.models import EFFECT_KINDS, EditSettings, EffectKind, EffectSetting, ColourLook, Framing
+from boothsync.project.models import EFFECT_KINDS, EditSettings, EffectKind, EffectSetting, ColourLook, Framing, Aim
 from boothsync.project.grading import Grade
 
 # hand: an edge the user placed; song: a song's start; handover: the camera on screen ran out of picture
@@ -82,6 +82,7 @@ class Shot(BaseModel):
     grade: Grade | None = Field(default=None, exclude_if=lambda v: v is None)
     grade_to: Grade | None = Field(default=None, exclude_if=lambda v: v is None)  # what `grade` has become at its end; None = the same all through
     look: ColourLook | None = Field(default=None, exclude_if=lambda v: v is None)
+    aim: Aim | None = Field(default=None, exclude_if=lambda v: v is None)  # where this cut of a 360 angle looks; None = as its angle does
     framing: Framing | None = None  # this shot's own vertical crop; None = the camera's (vertical edits only)
     # a held frame (flag held_frame): where no camera has picture, the recording's frame at this many seconds
     # in holds still for the whole shot; None for every shot with picture

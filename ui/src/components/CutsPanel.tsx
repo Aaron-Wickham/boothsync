@@ -11,6 +11,7 @@ import { crumbs, inScope, type LadderScope, type Level } from "../lib/ladder";
 import type { CoverageBlock } from "../lib/timeline";
 import type { ClipUi } from "../lib/useClipBank";
 import { rangeSpec } from "../lib/clipBank";
+import type { CutAiming } from "../lib/useCutAim";
 import type { EditActions } from "../lib/useEditActions";
 import { Ladder } from "../ui/Ladder";
 import { ClipAction } from "./ClipAction";
@@ -47,9 +48,11 @@ export interface CutsPanelProps {
   blockedId?: string;
   /** whose ladder: the full set's (default) or a clip's ("Whole clip", no song or section type level) */
   scope?: LadderScope;
+  /** where 360 angles look in single cuts; an open clip has that in its own row */
+  aiming?: CutAiming;
 }
 
-function CutsPanelImpl({ project, view, data, level: want, onLevel, actions, coverage, blocks, grid, asker, playheadIn, now, fxOff, clip, blockedId, scope = "set" }: CutsPanelProps) {
+function CutsPanelImpl({ project, view, data, level: want, onLevel, actions, coverage, blocks, grid, asker, playheadIn, now, fxOff, clip, blockedId, scope = "set", aiming }: CutsPanelProps) {
   const level = inScope(want, scope);
   const uid = useId();
   const levelKey = JSON.stringify(level);
@@ -82,7 +85,7 @@ function CutsPanelImpl({ project, view, data, level: want, onLevel, actions, cov
       body = <RangeLevel c={ctx} range={{ start: Math.min(level.start, level.end), end: Math.max(level.start, level.end) }} extra={clip && <ClipAction spec={rangeSpec(level.start, level.end)} ui={clip} />} />;
       break;
     case "cut":
-      body = cut ? <CutLevel c={ctx} shot={cut} blocks={blocks} grid={grid} playheadIn={playheadIn} now={now} fxOff={fxOff} /> : null;
+      body = cut ? <CutLevel c={ctx} shot={cut} blocks={blocks} grid={grid} playheadIn={playheadIn} now={now} fxOff={fxOff} aiming={aiming} /> : null;
       break;
   }
   return (

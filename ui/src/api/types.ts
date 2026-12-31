@@ -16,6 +16,14 @@ export type ColorProfile = "standard" | "graded" | "hdr_hlg" | "hdr_pq" | "sdr_2
 
 /** Where an angle of a 360 camera looks, in degrees (engine View): yaw to the right, pitch up, roll clockwise; `fov`: how
  * much the longer side of the frame takes in. Drawn by lib/sphere.ts. */
+/** engine/src/boothsync/project/models.py Aim: how a cut of a 360 angle looks */
+export interface Aim {
+  mode: "hold" | "follow" | "move";
+  view: SphereView;
+  /** where a move ends */
+  end?: SphereView;
+}
+
 export interface SphereView {
   yaw: number;
   pitch: number;
@@ -82,6 +90,9 @@ export interface Recording {
   view?: SphereView | null;
   /** another angle's: the first one's recording, whose files, preview and place on the music it has */
   angle_of?: string;
+  /** what its picture was to the cuts before the angle was aimed again: the engine's own */
+  picture_was?: number;
+  people_was?: string;
   /** room sound: the first of the two channels it uses (0 when absent), and how much its sound was turned up */
   audio_pair?: number;
   audio_gain_db?: number;
@@ -152,9 +163,11 @@ export interface Camera {
   mic_distance_m?: number;
   /** in the full set's automatic edit: null/absent = by its shape (portrait or odd-shaped left out) */
   full_set?: boolean | null;
-  /** another angle of this 360 camera: a camera of its own, cut out of the same files */
   /** where this angle of a 360 camera looks; its recordings each have it too */
   view?: SphereView;
+  /** it turns with the DJ */
+  follow?: boolean;
+  /** another angle of this 360 camera: a camera of its own, cut out of the same files */
   angle_of?: string;
   /** what the 360 camera itself is called, once its first angle has a name of its own */
   source?: string;
@@ -367,7 +380,7 @@ export interface Tracklist {
   complete: boolean;
 }
 
-export type JobKind = "probe" | "proxy" | "sync" | "import" | "place" | "analyze" | "video" | "people" | "tracks" | "render" | "history" | "library" | "lookup";
+export type JobKind = "probe" | "proxy" | "sync" | "import" | "place" | "analyze" | "video" | "people" | "follow" | "tracks" | "render" | "history" | "library" | "lookup";
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
 /** Why a job failed, when that is known. "restarted" is this window's own (lib/useProject): the engine came back without the job. */
@@ -950,6 +963,8 @@ export interface Shot {
   look?: ColourLook;
   /** this cut's own vertical framing (set_framing, a clip's edit); null = the camera's. Absent on older edits. */
   framing?: Framing | null;
+  /** a 360 camera's cut that is aimed its own way (set_aim); absent = as its angle does */
+  aim?: Aim | null;
   /** the zoom direction a locked cut (or one with its own Motion) keeps across re-cuts; null otherwise */
   zoom_dir?: "in" | "out" | null;
   /** held_frame: seconds into recording_id of the still frame shown (no camera has picture here); null otherwise */
@@ -1096,6 +1111,8 @@ export type ShotOp =
   | { op: "set_span"; start: number; end: number }
   /** a clip's edit: the shot at t gets its own vertical framing (null: the camera's); it is locked */
   | { op: "set_framing"; t: number; framing: Framing | null }
+  /** the 360 cut at t is aimed its own way (null: as its angle does); it is locked. `all`: so is every cut of that angle in the edit */
+  | { op: "set_aim"; t: number; aim: Aim | null; all?: boolean }
   /** undo / redo: put this edit's shots, settings and seed back */
   | { op: "restore"; edit: Edit };
 

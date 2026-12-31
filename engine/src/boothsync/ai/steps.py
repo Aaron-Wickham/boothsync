@@ -211,7 +211,7 @@ def _plain(key: str, value: Any) -> Any:
     if value is None:
         return None
     if key.startswith("e:"):
-        return [[s.get(k) for k in ("start", "end", "camera_id", "locked", "motion", "grade", "grade_to", "look", "framing")]
+        return [[s.get(k) for k in ("start", "end", "camera_id", "locked", "motion", "grade", "grade_to", "look", "aim", "framing")]
                 for s in json.loads(value)["shots"]]
     if key == "p:clips":
         return [{k: v for k, v in c.items() if k != "last_export"} for c in value]

@@ -43,6 +43,8 @@ export interface PersonSpot {
 }
 
 interface Source {
+  /** a 360 picture: made in the clip's own shape, so its window is always the middle */
+  round: boolean;
   recId: string;
   srcW: number;
   srcH: number;
@@ -65,7 +67,7 @@ function sourceOf(project: Pick<Project, "cameras" | "sync">, shot: Shot | null,
   if (!rec) return null;
   const sync = project.sync[rec.id];
   const m = fileAt(rec.media, sync ? toRecording(sync, at) : 0);
-  return m && m.width > 0 && m.height > 0 ? { recId: rec.id, srcW: m.width, srcH: m.height } : null;
+  return m && m.width > 0 && m.height > 0 ? { round: !!m.sphere, recId: rec.id, srcW: m.width, srcH: m.height } : null;
 }
 
 export interface MonitorView {
@@ -139,6 +141,8 @@ export interface VerticalMonitor {
   /** what a drag on the picture changes (null while nothing with a picture is on air) */
   dragNote: string | null;
   target: FramingTarget | null;
+  /** the cut that is framed: the one picked, else the one on air, else the one at the playhead */
+  targetShot: Shot | null;
   /** a drag in progress (drawn at once, sent on release), or null to drop it */
   preview: (x: number | null) => void;
   setX: (x: number) => Promise<boolean>;
@@ -254,6 +258,7 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
 
   const xAt = useCallback(
     (s: Shot, at: number, src: Source, own: number | null): { x: number; follow: PeopleSamples | null; recT: number } => {
+      if (src.round) return { x: 0.5, follow: null, recT: 0 };
       const f = framingOf(s, cams);
       const x = own ?? f.x;
       const sync = project.sync[src.recId];
@@ -298,12 +303,12 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
   const srcKey = usePlayheadSelect(playhead, (t) => {
     if (!on) return "";
     const s = sourceOf(project, targetShot, targetShot ? Math.min(Math.max(t, targetShot.start), targetShot.end - EPS) : t);
-    return s ? `${s.srcW}|${s.srcH}|${s.recId}` : "";
+    return s ? `${s.srcW}|${s.srcH}|${s.round ? 1 : 0}|${s.recId}` : "";
   });
   const targetSrc = useMemo<Source | null>(() => {
     if (!srcKey) return null;
-    const [w, h, ...rec] = srcKey.split("|");
-    return { recId: rec.join("|"), srcW: Number(w), srcH: Number(h) };
+    const [w, h, round, ...rec] = srcKey.split("|");
+    return { round: round === "1", recId: rec.join("|"), srcW: Number(w), srcH: Number(h) };
   }, [srcKey]);
 
   let target: FramingTarget | null = null;
@@ -482,5 +487,5 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
     return dragX(fromX + dx / pic.width, s.srcW, s.srcH, live2.current.framing.frame);
   }, []);
 
-  return { frame, whole, problem, monitorAt, dragNote, target, preview, setX, setMode, step, back, picking, setPicking, pickDj, unpickDj, findPeople, xAfterDrag };
+  return { frame, whole, problem, monitorAt, dragNote, target, targetShot, preview, setX, setMode, step, back, picking, setPicking, pickDj, unpickDj, findPeople, xAfterDrag };
 }

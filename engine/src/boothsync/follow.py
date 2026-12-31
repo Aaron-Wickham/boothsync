@@ -62,7 +62,10 @@ _guard = Lock()
 
 def way_of(project: Project, project_dir: Path, rec: Recording) -> Way | None:
     """The DJ's way through a recording; None while nobody has been looked for in it, or nobody was found."""
-    from boothsync.clips_framing import dj_of, framing_for
+    from boothsync.aim import pins_in
+    from boothsync.angles import lead_recording
+    from boothsync.clips_framing import framing_for
+    from boothsync.media.sphere import view_of
     from boothsync.edit.people import load_people, people_path
 
     if not rec.proxy_path:
@@ -74,13 +77,15 @@ def way_of(project: Project, project_dir: Path, rec: Recording) -> Way | None:
     except OSError:
         return None
     pins = tuple((p.t, p.x, p.y) for p in framing_for(project, cam.id).dj if p.rec_id == rec.id) if cam is not None else ()
+    if (view := view_of(rec)) is not None:
+        pins += pins_in(project, lead_recording(project, rec.id), view)
     k = (str(path), files, cam.role if cam is not None else "", pins)
     with _guard:
         if k in _ways:
             _ways.move_to_end(k)
             return _ways[k]
     found = load_people(project_dir, rec.id, proxy)
-    way = way_through(dj_of(project, rec.id, found), found.rate) if found is not None else None
+    way = way_through(found.track(cam.role if cam is not None else "", pins), found.rate) if found is not None else None
     with _guard:
         _ways[k] = way
         while len(_ways) > 32:

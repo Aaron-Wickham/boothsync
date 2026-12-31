@@ -18,8 +18,9 @@ from boothsync.edit.models import Shot
 from boothsync.edit.people import PeopleAnalysis
 from boothsync.export.common import Builder, Motion, Piece, merge_keys, motion_frames, zoom_at
 from boothsync.export.timeline import ClipItem, Keyframe, Param
-from boothsync.project.models import Framing, MediaInfo, Project, Recording, framing_for
+from boothsync.project.models import Framing, MediaInfo, Project, Recording, framing_for, Camera
 from boothsync.sync.service import to_master, to_recording
+from boothsync.angles import is_360
 
 People = Callable[[str], PeopleAnalysis | None]
 Path = list[tuple[float, float]]
@@ -33,7 +34,14 @@ class Framed:
     people: People
 
 
+def framing_as(project: Project, cam: Camera) -> Framing:
+    """The camera's framing. A 360 angle has none: its view is made in the frame's own shape, and aimed (boothsync.aim)."""
+    return Framing() if is_360(cam) else framing_for(project, cam.id)
+
+
 def framing_of(project: Project, shot: Shot) -> Framing:
+    if any(c.id == shot.camera_id and is_360(c) for c in project.cameras):
+        return Framing()
     return shot.framing or framing_for(project, shot.camera_id or "")
 
 

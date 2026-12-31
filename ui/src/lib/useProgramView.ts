@@ -7,6 +7,7 @@ import { AFTER_SLATE, OUTSIDE_CLIP_SLATE, OUTSIDE_SLATE, programState, type Prog
 import type { VideoView } from "../components/Transport";
 import { useColourStage } from "./useColourStage";
 import type { StageCamera } from "../components/colour/Stage";
+import { is360 } from "./sphere";
 import { cameraColor, cameraNumber, cameraReuses, shotAt } from "./edit";
 import { useFxPreview } from "./useProgramEffects";
 import { activeBlock, type LaneInfo } from "./timeline";
@@ -71,13 +72,15 @@ export function useProgramView({ project, step, lanes, shots, hasEdit, videoView
     [lanes, project.cameras, colour.view],
   );
   // with a clip open the vertical monitor frames the shot on air: the screen re-renders at a cut, never per frame
+  // so does the aiming of a 360 cut on Cuts
+  const round = useMemo(() => project.cameras.some(is360), [project.cameras]);
   const airSelect = useCallback(
     (x: number) => {
-      if (!clipOpen || !programLive) return null;
+      if (!programLive || (!clipOpen && !(step === "cuts" && round))) return null;
       const p = programAt(x);
       return p.cameraId ? p.shot : null;
     },
-    [clipOpen, programLive, programAt],
+    [clipOpen, step, round, programLive, programAt],
   );
   const airShot = usePlayheadSelect(playhead, airSelect);
   const fxPreview = useFxPreview();

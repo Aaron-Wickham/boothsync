@@ -214,7 +214,7 @@ def inputs_doc(a: EffectiveAnalysis, project: Project, videos: dict[str, VideoAn
                 continue
             va = videos.get(rec.id)
             placed.append([cam.id, rec.id, rec.duration_s, sync.offset_s, sync.drift_ppm, sync.nudge_s,
-                           va.picture if va is not None else None])
+                           (rec.picture_was or None) if rec.picture_was is not None else va.picture if va is not None else None])
             # left out of the automatic edit (boothsync.edit.guard): only then, so other edits keep their hash
             if not confirmed(project, rec):
                 placed[-1].append("waits")
@@ -250,7 +250,8 @@ def inputs_doc(a: EffectiveAnalysis, project: Project, videos: dict[str, VideoAn
         "settings": _settings_doc(settings),
     }
     if people is not None:  # who is in frame tells the cuts which camera is the DJ's: a check that comes in later moves them
-        doc["people"] = {p[1]: people[p[1]] for p in placed if p[1] in people}
+        was = {r.id: r.people_was for c in project.cameras for r in c.recordings if r.people_was is not None}
+        doc["people"] = {p[1]: made for p in placed if (made := was.get(p[1], people.get(p[1])))}
     return doc
 
 

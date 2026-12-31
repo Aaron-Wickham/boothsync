@@ -13,6 +13,7 @@ from fastapi import APIRouter, Body, Depends, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
+from boothsync.aim import look_in
 from boothsync.analysis.effective import EffectiveAnalysis
 from boothsync.analysis.store import is_current
 from boothsync.api.edit import get_edit_service
@@ -144,7 +145,7 @@ def get_clip_thumb(project_id: str, clip_id: str, k: str | None = Query(None),
                               for s in shots if s.start == a and s.camera_id == shot.camera_id and s.coloured), (shot.start, shot.end, None))
             more = cut_colour(project, _parts(es, project_id), a, b, cut and cut.grade, cut and cut.look, shot.camera_id)
             look = camera_look(project, pdir, shot.camera_id, rec, look.lumetri, more)
-        path = render_thumb(pdir, clip.id, src, shown_look(rec, look) if look is not None else None)
+        path = render_thumb(pdir, clip.id, src, shown_look(rec, look_in(look, rec, src.view)) if look is not None else None)
     except FFmpegError as exc:
         raise ApiError(422, {"error": "thumb_failed", "detail": exc.stderr_tail}) from None
     except OSError as exc:  # e.g. no ffmpeg binary

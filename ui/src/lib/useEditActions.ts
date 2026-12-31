@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client";
-import type { AnalysisData, EditRange, EditSettings, EditSettingsPatch, EditView, EffectSetting, EffectSettings, EffectSettingsPatch, MotionPreset, PartKind, PartRate, Project, Shot, ShotOp, ShotPlan } from "../api/types";
+import type { Aim, AnalysisData, EditRange, EditSettings, EditSettingsPatch, EditView, EffectSetting, EffectSettings, EffectSettingsPatch, MotionPreset, PartKind, PartRate, Project, Shot, ShotOp, ShotPlan } from "../api/types";
 import { energyPatch, kindPatch, rangePatch, setMixPatch, songPatch, type KindChange, type SectionChange, type SongChange } from "./cutsEdit";
 import { settingsLabel } from "./edit";
 import { plainDetail } from "./errors";
@@ -19,7 +19,7 @@ const EPS = 1e-6;
 export const shotsIn = (shots: Shot[], r: EditRange): Shot[] => shots.filter((s) => s.end > r.start + EPS && s.start < r.end - EPS);
 
 /** A shot op the engine can refuse with a plain reason; the control that sent it shows the reason. */
-export type CutOp = "set_length" | "move_edge" | "split" | "merge_next" | "set_motion";
+export type CutOp = "set_length" | "move_edge" | "split" | "merge_next" | "set_motion" | "set_aim";
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
 /** what a Motion change is made from */
 type MotionNow = { fx: EffectSettings; d: Data; e: EditView["edit"] };
@@ -84,6 +84,8 @@ export interface EditActions {
   moveEdge: (t: number, to: number) => void;
   split: (shot: Shot, t: number) => void;
   mergeNext: (shot: Shot) => void;
+  /** where a 360 angle looks in this cut (null: as the angle does); `all`: in every cut of it in this edit */
+  setAim: (shot: Shot, aim: Aim | null, all?: boolean) => void;
   /** the last shot op the engine refused and its reason (cleared by the next action) */
   opFail: { op: CutOp; reason: string } | null;
   /** counts the shot ops the engine took (length, move, split, merge): the selection follows the cut after one */
@@ -468,6 +470,15 @@ export function useEditActions({ edit, clipId = null, project, shots, engineLost
     (t, to) => opRun("move_edge", [{ op: "move_edge", t, to }], () => "Cut moved, locked.", (v) => startsIn(v, Math.min(t, to) - EPS * 10, Math.max(t, to) + EPS * 10)),
     [opRun],
   );
+  const setAim = useCallback<EditActions["setAim"]>(
+    (shot, aim, all = false) => {
+      const cam = live.current.project.cameras.find((c) => c.id === shot.camera_id)?.label ?? "This angle";
+      const n = all ? `Every cut of ${cam}` : cutLabel(shot, { shots: live.current.shots });
+      const how = aim ? { hold: "holds still", follow: "follows the DJ", move: "moves" }[aim.mode] : "is aimed as its angle";
+      opRun("set_aim", [{ op: "set_aim", t: mid(shot), aim, ...(all && { all }) }], () => `${n} ${how}${aim ? ", locked" : ""}.`, () => (aim && !all ? [shot.start] : []));
+    },
+    [opRun],
+  );
   const split = useCallback<EditActions["split"]>(
     (shot, t) => {
       const n = cutLabel(shot, { shots: live.current.shots });
@@ -639,8 +650,8 @@ export function useEditActions({ edit, clipId = null, project, shots, engineLost
     () => ({
       blocked, busy, generating, changed, genFail, saveFail, motionPartial, generate, updateEdit, rerollAll, rerollRange, retryGenerate,
       toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setPlan, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, motionPreset, motionClear, say, setCutFeature, setMotionStyle, keepShuffle,
-      setKind: setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, opFail, opTick, opOut, handCuts,
+      setKind: setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, setAim, opFail, opTick, opOut, handCuts,
     }),
-    [blocked, busy, generating, changed, genFail, saveFail, motionPartial, generate, updateEdit, rerollAll, rerollRange, retryGenerate, toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setPlan, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, motionPreset, motionClear, say, setCutFeature, setMotionStyle, keepShuffle, setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, opFail, opTick, opOut, handCuts],
+    [blocked, busy, generating, changed, genFail, saveFail, motionPartial, generate, updateEdit, rerollAll, rerollRange, retryGenerate, toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setPlan, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, motionPreset, motionClear, say, setCutFeature, setMotionStyle, keepShuffle, setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, setAim, opFail, opTick, opOut, handCuts],
   );
 }

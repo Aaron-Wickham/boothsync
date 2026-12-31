@@ -3,6 +3,7 @@
  * ./useEdit). Shot geometry reuses the coverage block geometry.
  */
 import type { AnalysisData, Camera, Edit, EditSettings, EditSettingsPatch, EditView, PartKind, Shot, ShotOp } from "../api/types";
+import { runOf } from "./editSelection";
 import { cutCount, cutNumber, kindName, sectionName } from "./ladder";
 import { songName } from "./songMap";
 import { blockGeometry, type View } from "./timeline";
@@ -89,6 +90,10 @@ export function opsLabel(ops: ShotOp[], shots: Shot[]): string {
   if (first.op === "set_framing") {
     const at = shotAt(shots, first.t);
     return at ? `Change Cut ${cutNumber(shots, shots.indexOf(at))}'s framing` : "Change a cut's framing";
+  }
+  if (first.op === "set_aim") {
+    const at = shotAt(shots, first.t);
+    return at && !first.all ? `Aim Cut ${cutNumber(shots, shots.indexOf(at))}` : "Aim the cuts";
   }
   if (first.op === "set_length" || first.op === "split" || first.op === "merge_next") {
     const at = shotAt(shots, first.t);
@@ -177,6 +182,12 @@ export function applyOpsOptimistic(view: EditView, ops: ShotOp[]): EditView {
       next = { ...next, shots: next.shots.map((s) => (s.start <= op.t + EPS && op.t < s.end - EPS ? { ...s, motion: op.motion, locked: op.motion == null ? s.locked : true } : s)) };
     } else if (op.op === "set_framing") {
       next = { ...next, shots: next.shots.map((s) => (s.start <= op.t + EPS && op.t < s.end - EPS ? { ...s, framing: op.framing, locked: op.framing == null ? s.locked : true } : s)) };
+    } else if (op.op === "set_aim") {
+      const at = next.shots.findIndex((s) => s.start <= op.t + EPS && op.t < s.end - EPS);
+      if (at < 0) continue;
+      const cam = next.shots[at].camera_id;
+      const [a, b] = runOf(next.shots, at);
+      next = { ...next, shots: next.shots.map((s, i) => ((op.all ? s.camera_id === cam && s.hold == null : a <= i && i <= b) ? { ...s, aim: op.aim, locked: op.aim ? true : s.locked } : s)) };
     } else if (op.op === "restore") {
       next = { ...next, shots: op.edit.shots, settings: op.edit.settings, seed: op.edit.seed };
     }

@@ -128,7 +128,7 @@ def test_a_graded_file_starts_where_its_file_does_in_the_recording(tmp_path, mon
     seq = ExportSequence(id="s", name="s", duration=60, rate=Rate(timebase=30, ntsc=False), width=480, height=270, video=[], audio=[], media=[], markers=[])
     media = Media(id="m", path="x2.mov", duration=60, width=480, height=270, starts=100.0)
     clip = graded_clips.GradedClip(tmp_path / "a.mov", media, _look(SPOT), 15, 30, 480, 270)
-    graded_clips._command(clip, seq, tmp_path, [], tmp_path / "o.mov")
+    graded_clips._command(clip, seq, tmp_path, [], tmp_path / "o.mov", None)
     assert asked["since"] == pytest.approx(100.5)
 
 

@@ -71,6 +71,15 @@ class View(BaseModel):
     fov: float = Field(default=95.0, ge=30, le=130, allow_inf_nan=False)
 
 
+class Aim(BaseModel):
+    """How a cut of a 360 angle looks (boothsync.aim): `hold` still at `view`; `follow` the DJ, who mostly is where `view` has
+    them; `move` from `view` to `end` over the cut."""
+
+    mode: Literal["hold", "follow", "move"] = "hold"
+    view: View = Field(default_factory=View)
+    end: View | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
 class MediaInfo(BaseModel):
     path: str
     duration_s: float
@@ -139,6 +148,10 @@ class Recording(BaseModel):
     view: View | None = Field(default=None, exclude_if=lambda v: v is None)
     # Another angle of this recording: its files, preview and place on the music are that one's (boothsync.angles).
     angle_of: FileId | None = Field(default=None, exclude_if=lambda v: v is None)
+    # What its picture was to the cuts before this angle was aimed again (VideoAnalysis.picture, people_print): aiming it is
+    # no new footage, so an edit that is there stays as it is (edit.store.inputs_doc).
+    picture_was: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    people_was: str | None = Field(default=None, exclude_if=lambda v: v is None)
     warnings: list[str] = Field(default_factory=list)
     # Room sound only (RoomSound): the first channel (0-based) of the pair that is used, and the gain that
     # brings its loudest moment to just under full scale (a 32-bit float file can be far quieter, or over).
@@ -196,6 +209,7 @@ class Camera(BaseModel):
     angle_of: FileId | None = Field(default=None, exclude_if=lambda v: v is None)
     # where this angle of a 360 camera looks, in all its recordings (each has it as its own `view`); None: straight ahead
     view: View | None = Field(default=None, exclude_if=lambda v: v is None)
+    follow: bool = Field(default=False, exclude_if=lambda v: not v)  # ... and turns with the DJ
     # what the 360 camera itself is called, once its first angle has a name of its own (every angle carries it)
     source: str | None = Field(default=None, exclude_if=lambda v: v is None)
 
@@ -627,6 +641,9 @@ class LastExport(BaseModel):
     path: str
     at: datetime
     fingerprint: str
+
+
+PICKED = "@360"  # a pick made in a 360 picture has its recording's id and this, and its place in the whole picture
 
 
 class DjPick(BaseModel):

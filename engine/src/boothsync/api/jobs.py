@@ -16,6 +16,7 @@ TITLES = {
     "analyze": "Music analysis",
     "video": "Checking footage",
     "people": "Finding people",
+    "follow": "Finding the DJ",
     "tracks": "Finding tracks",
     "render": "Saving the video",
     "library": "Indexing your music folder",
@@ -68,7 +69,7 @@ def active_jobs(request: Request, svc: Services = Depends(get_services)) -> list
 @router.post("/{job_id}/cancel")
 def cancel_job(job_id: str, svc: Services = Depends(get_services)) -> Job:
     svc.job(job_id)  # NotFound -> 404
-    svc.jobs.cancel(job_id)
+    svc.stop_job(job_id)
     return svc.jobs.get(job_id)
 
 

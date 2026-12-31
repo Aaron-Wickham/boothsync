@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cam, media, project, rec } from "../test/fixtures";
-import { AHEAD, anglesOf, cameraName, canBe360, dragged, is360, lookAt, nudged, outline, realCameras, stillKey, viewKey, widthOf, withWidth, zoomed } from "./sphere";
+import { AHEAD, anglesOf, cameraName, canBe360, dragged, is360, lookAt, nudged, outline, placeOn, realCameras, stillKey, viewKey, widthOf, withWidth, zoomed } from "./sphere";
 
 // worked out by the engine (media/sphere.py look_at, a 1920 × 1080 frame): both must look the same way
 const ENGINE: [[number, number, number, number], number, number, [number, number]][] = [
@@ -74,4 +74,14 @@ describe("which cameras are angles", () => {
     expect(stillKey(flat.recordings[0], "warm")).toBe("warm");
     expect(stillKey(flat.recordings[0], null)).toBeNull();
   });
+});
+
+it("placeOn is lookAt the other way", () => {
+  const view = { yaw: 170, pitch: -20, roll: 12, fov: 95 };
+  for (const [x, y] of [[0.5, 0.5], [0.1, 0.9], [0.95, 0.2]]) {
+    const at = placeOn(view, 16 / 9, ...lookAt(view, 16 / 9, x, y))!;
+    expect(at[0]).toBeCloseTo(x, 6);
+    expect(at[1]).toBeCloseTo(y, 6);
+  }
+  expect(placeOn(view, 16 / 9, -10, 20)).toBeNull();
 });

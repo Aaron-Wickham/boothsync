@@ -27,14 +27,16 @@ from boothsync.export.common import (
     still_problems, video_item,
 )
 from boothsync.export.crowd_ride import Ride
-from boothsync.export.framed import Framed, Framer, framing_of
+from boothsync.export.framed import Framed, Framer, framing_of, framing_as
 from boothsync.export.crowd_stem import Stem, bed_stretches, edge_gain
 from boothsync.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Lumetri, Marker, Param, rate_of
 from boothsync.export.rate import export_fps
 from boothsync.export.room_file import original_items
 from boothsync.jobs.failure import SaidError
-from boothsync.project.models import ExportSettings, MediaInfo, Project, framing_for
+from boothsync.project.models import ExportSettings, MediaInfo, Project
 from boothsync.room import find_room, only_music, room_ids, row_name, sound_view
+from boothsync.aim import aim_item, held_still
+from boothsync.edit.picture import run_spans
 
 _EPS = 1e-9
 # the music must leave this much between the end of the first crossfade and the start of the second:
@@ -259,9 +261,9 @@ def full_set_sequence(
     rate = rate_of(fps_obj)
     # frame 0 on a frame of the master: its in-point is then that very moment
     s, e = snap(eff.start, fps_obj), eff.end
-    b = Builder(project, fps_obj, s, stills)
-    duration = b.frame(e)
     width, height = framed.size if framed is not None else (project.settings.width, project.settings.height)
+    b = Builder(project, fps_obj, s, stills, (width, height))
+    duration = b.frame(e)
     plan = fade_plan(settings, a.music_span, eff.lead_s, eff.tail_s)
     media = MediaTable(b.fps, channels)
     media_id = media.recording
@@ -289,7 +291,7 @@ def full_set_sequence(
     if colour is not None:
         apply_colour(project, video, colour)
     if problems is not None:
-        problems += still_problems(b)
+        problems += still_problems(b) + held_still(project, shots)
     lights = lights_of(shots, b.frame, duration)
     white = flash_items(lights, media, stills, width, height)
 
@@ -310,6 +312,7 @@ def _video_items(
         return []
     edges = [0] + [b.frame(x.start) for x in live[1:]] + [b.frame(e)]
     items: list[ClipItem] = []
+    runs = run_spans(shots)
     for n, shot in enumerate(live):
         fa, fb = edges[n], edges[n + 1]
         ta, tb = (s if n == 0 else shot.start), (e if n == len(live) - 1 else shot.end)
@@ -342,6 +345,7 @@ def _video_items(
             item = video_item(p, media_id(p.rec, p.file), fit, motion)
             if framer is not None:
                 framer.lay(item, p, framing_of(b.project, shot), motion, ra, rb)
+            aim_item(b, item, p, shot, runs[id(shot)])
             items.append(item)
         if n == len(live) - 1:
             items += _tail_out(b, shot.camera_id, last, fb, media_id, width, height, framer)
@@ -374,10 +378,11 @@ def _fill(b: Builder, camera_id: str | None, f0: int, f1: int, media_id, width, 
         if not pieces:
             break
         for p in pieces:
-            item = video_item(p, media_id(rec, p.file), _fit(rec.media[p.file], width, height), None)
+            item = video_item(p, media_id(p.rec, p.file), _fit(p.rec.media[p.file], width, height), None)
             if framer is not None:
-                cam = next(c.id for c in b.project.cameras if any(r is rec for r in c.recordings))
-                framer.lay(item, p, framing_for(b.project, cam), None, p.start, p.end)
+                cam = next(c for c in b.project.cameras if any(r is rec for r in c.recordings))
+                framer.lay(item, p, framing_as(b.project, cam), None, p.start, p.end)
+            aim_item(b, item, p)
             out.append(item)
         cursor = pieces[-1].end
     return out

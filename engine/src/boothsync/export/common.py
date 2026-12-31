@@ -29,9 +29,10 @@ from boothsync.media.as_filmed import as_whole, assumed_matrix, read_as, unsquee
 from boothsync.media.ffmpeg import read_args
 from boothsync.media.log_curves import LOG_PROFILES
 from boothsync.media.probe import picture_seconds
-from boothsync.media.sphere import view_filter, view_name, view_of
-from boothsync.project.models import Fps, MediaInfo, Project, Recording
+from boothsync.media.sphere import view_filter, view_name, view_of, flat_size, is_sphere, shaped
+from boothsync.project.models import Fps, MediaInfo, Project, Recording, View
 from boothsync.sync.service import to_master, to_recording
+from boothsync.aim import view_then
 
 log = logging.getLogger(__name__)
 
@@ -81,7 +82,7 @@ class Piece:
 
 
 class Builder:
-    def __init__(self, project: Project, fps: Fps, start: float, stills: Path | None = None):
+    def __init__(self, project: Project, fps: Fps, start: float, stills: Path | None = None, shape: tuple[int, int] | None = None):
         self.project = project
         self.fps = fps.value
         self.s = start
@@ -95,7 +96,18 @@ class Builder:
         self.delay = {r.id: c.mic_distance_m / SPEED_OF_SOUND for c in project.cameras for r in c.recordings
                       if c.mic_distance_m > 0}
 
-    def still(self, rec: Recording, t: float) -> tuple[str, MediaInfo] | None:
+        self.shape = shape  # the frame's size: a 360 camera's view is made in its shape
+        self._shaped: dict[str, Recording] = {}
+
+    def shaped(self, rec: Recording) -> Recording:
+        """The recording as this frame shows it (another one only for a 360 camera in a frame of another shape than 16:9)."""
+        if self.shape is None or not is_sphere(rec):
+            return rec
+        if rec.id not in self._shaped:
+            self._shaped[rec.id] = rec.model_copy(update={"media": [shaped(m, self.shape) for m in rec.media]})
+        return self._shaped[rec.id]
+
+    def still(self, rec: Recording, t: float, view: View | None = None) -> tuple[str, MediaInfo] | None:
         """The still image of recording time `t` (a held frame): its path, and the file it comes from (for its
         size). Written once, beside the exports; None when the recording has no file, or the still
         could not be written (noted in `failed_stills`: the XML must not name a file that isn't there)."""
@@ -111,8 +123,9 @@ class Builder:
         late = self.delay.get(rec.id, 0.0)
         name = f"{rec.id}-{int(round(t * 1000))}" + (f"-{int(round(late * 1000))}" if late else "")
         matrix = assumed_matrix(m)  # read as the moving picture is, or the colour jumps as the frame holds
-        view = view_of(rec)
-        name += (f"-{matrix}" if matrix else "") + (f"-{view_name(view)}" if view else "") + ".png"
+        view = view or view_of(rec)
+        shape = f"-{m.width}x{m.height}" if m.sphere is not None and (m.width, m.height) != flat_size(m.sphere) else ""
+        name += (f"-{matrix}" if matrix else "") + (f"-{view_name(view)}" if view else "") + shape + ".png"
         path = (self.stills / name) if self.stills is not None else Path("stills") / name
         if self.stills is not None and not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -150,6 +163,7 @@ class Builder:
         `picture`: the in-points are the picture's, `delay` s before the sound's (the mic's distance)."""
         if rec.id not in self.spans or not rec.media:
             return []
+        rec = self.shaped(rec)
         lo, hi = self.spans[rec.id]
         if ta < lo:
             ta, fa = lo, max(fa, self.frame(lo))
@@ -272,7 +286,7 @@ def shot_recording(b: Builder, shot: Shot) -> Recording | None:
     if "no_footage" in shot.flags or shot.hold is not None or shot.camera_id is None or shot.recording_id is None:
         return None
     cam = next((c for c in b.project.cameras if c.id == shot.camera_id), None)
-    return next((r for r in (cam.recordings if cam else []) if r.id == shot.recording_id), None)
+    return next((b.shaped(r) for r in (cam.recordings if cam else []) if r.id == shot.recording_id), None)
 
 
 # -- items and their keys -----------------------------------------------------
@@ -623,7 +637,7 @@ def held_recording(b: Builder, shot: Shot) -> Recording | None:
     """The recording a held frame comes from (a shot with `hold`), else None."""
     if shot.hold is None or shot.recording_id is None:
         return None
-    return next((r for c in b.project.cameras for r in c.recordings if r.id == shot.recording_id), None)
+    return next((b.shaped(r) for c in b.project.cameras for r in c.recordings if r.id == shot.recording_id), None)
 
 
 def still_item(b: Builder, media: "MediaTable", shot: Shot, fa: int, fb: int, scale: float) -> ClipItem | None:
@@ -632,12 +646,13 @@ def still_item(b: Builder, media: "MediaTable", shot: Shot, fa: int, fb: int, sc
     rec = held_recording(b, shot)
     if rec is None or fb <= fa:
         return None
-    got = b.still(rec, shot.hold or 0.0)
+    view = view_then(b.project, rec, max(0.0, (shot.hold or 0.0) - b.delay.get(rec.id, 0.0)), shot)
+    got = b.still(rec, shot.hold or 0.0, view)
     if got is None:
         return None
     path, m = got
     return ClipItem(name=PurePath(path).name, media_id=media.still(path, m.width, m.height, max(0.0, (shot.hold or 0.0) - b.delay.get(rec.id, 0.0))), start=fa, end=fb,
-                    src_in=0, src_out=fb - fa, params=[Param(name="scale", value=scale)], rec_id=rec.id)
+                    src_in=0, src_out=fb - fa, params=[Param(name="scale", value=scale)], rec_id=rec.id, view=view)
 
 
 def held_markers(b: Builder, shots: list[Shot], duration: int) -> list[Marker]:
