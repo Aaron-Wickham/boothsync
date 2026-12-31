@@ -1398,6 +1398,14 @@ describe("Timeline: the same rows on every step", () => {
     expect(within(head).getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
+  it.each(["cuts", "motion"])("on %s, cuts that don't load are said once, in the panel", async (step) => {
+    a.getEdit.mockRejectedValue(new ApiError(500, "boom"));
+    await openScreen(`/p/p1/${step}`);
+    expect(await screen.findAllByText(/Couldn't load your cuts/)).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+    expect(screen.getByTestId("edit-head")).not.toHaveTextContent("Couldn't load");
+  });
+
   it("cuts without Motion say so in the Motion row", async () => {
     const shot: Shot = { start: 100, end: 200, camera_id: "c1", recording_id: "r1", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [] };
     const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
