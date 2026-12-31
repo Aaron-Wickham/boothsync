@@ -3,7 +3,7 @@
 Updated 2026-12-30. Read this first in any new session; update it when something below changes.
 
 ## Now
-- Next, **v1.0.86**: cuts that don't load are said once. The open panel (Cuts, Motion or a clip's) says it with Try again; the Cuts row does only when no open panel can. `failInPanel` in `TimelineScreen.tsx` decides. Seen on a copy of #014 at both sizes. Side panels were measured there with long names: every label fits, and what scrolls is the open preset tiles, so nothing was changed.
+- Going out as **v1.0.88** (2026-12-30, by hand; #170, #171 and the frame count): a save counts the finished video's frames from its index (`frames_missing` in `export/render.py`) and says so beside the video when they differ from the edit's. The website's privacy page and terms. And cuts that don't load are said once. The open panel (Cuts, Motion or a clip's) says it with Try again; the Cuts row does only when no open panel can. `failInPanel` in `TimelineScreen.tsx` decides. Seen on a copy of #014 at both sizes. Side panels were measured there with long names: every label fits, and what scrolls is the open preset tiles, so nothing was changed.
 - **v1.0.85** is out (2026-12-30, by hand; both release repos, the installer, the website and this Mac checked): a failed "Re-cut this clip" is said once. The clip panel says it; the Cuts row does only while that panel is collapsed, and its Try again re-cuts (before, it only read the edit again). `ClipStep.failError` tells that failure from a later one, which still reads "Not saved". Seen on a copy of #014 at both sizes.
   - The website, asked for by Aaron from an iPhone: no version line under the download buttons (What you need and the release notes say it), no REC line over the app, the wordmark in "Download booth/sync", and on a phone the app's pictures whole and inside the margins (no longer their left part, edge to edge).
 - Before it: **v1.0.84** (2026-12-30, by hand with `--force`, #163 to #167): Auto grade and Match color find a white wall a camera shows as cream (Match color as version 3: a project already matched keeps its match), the website's design pass on desktop and phone, and a failed Re-cut all said while To check is open. Checked after: both releases, the update feed under both names, the installer's checksum, the live website at 1440 and 390, and this Mac's copy (1.0.84, installed; not opened yet). No engine download.
@@ -214,6 +214,7 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - Tool trials (the report in `.scratch` is gone): demucs-mlx later, Mediabunny later, SAM 3 no, Premiere plugin later.
 
 ## Waiting on Aaron
+- [ ] **Look up online** (AcoustID) can't work as it is: their FAQ says short snippets can't be identified, and that is all it sends. From 2027-01-01 a lookup also needs a user key, which BoothSync doesn't ask for. Take it out, or leave it (it is off without a key).
 - [ ] Private names in old git history. Not in today's files; they sit in 10 old commits. Taking them out means rewriting all of main and force-pushing (the ruleset and Claude's rules both refuse it), and GitHub Support has to purge the copies every pull request keeps. Aaron asked for it on 2026-12-29; it was not done.
 - [ ] The stem model's weights. Their author says they are "provided only for scientific purposes" (Demucs issue 327). The licenses pages now quote that. The clean fix is a stem model with a clear license: analysis answers would change, so it needs its own scoring on #013 and #014.
 - [ ] PyTorch 2.16 (Dependabot will offer it again): it moves the beat tracker's raw output by up to 0.0002. Compare on the real stem weights and re-check the unused-module list in `engine/packaging/boothsync-engine.spec` before taking it.
@@ -237,6 +238,9 @@ The screen rules are in `DESIGN.md`. What was measured is in [verification.md](v
 - A color file can be undone until the app restarts, as every other undo.
 - From the audit, tried and left: cameras split evenly (the best trial took time from the DJ camera for almost no gain); sound-only M4A and MP3 encoded up to 4 times (each try is a different file); `TimelineScreen.tsx` stops at about 1,200 lines; the big test files and DESIGN.md are not split.
 - Faster stem separation (cost a drop on #013).
+- A "Report a Problem" button: reports go to public GitHub issues, and a log with one name missed would be public. Help > Show Logs is there.
+- Dropping librosa (about 175 MB of the engine): it feeds the music analysis, so drops would need scoring again, and everyone would download the engine again, for a download made once.
+- A switch for the update check: the app can't update itself, so people would stay on old versions without knowing.
 - Mixed-tempo sets (no test set yet).
 
 ## Where to look

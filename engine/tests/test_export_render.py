@@ -339,6 +339,21 @@ def test_a_gap_at_the_end_keeps_the_length(src):
     assert _frame(res.path, 70).max() < 20
 
 
+def test_a_saved_video_with_other_than_the_edits_frames_says_so(src, monkeypatch, tmp_path):
+    d, path, _ = src
+    item = ClipItem(name="a", media_id="file-1", start=0, end=60, src_in=0, src_out=60, params=[])
+    res = render_mp4(_clip(path, [item], 60), d / "counted.mp4", lambda i: None)
+    assert res.notes == []  # every frame is there: nothing to say
+    assert rendering.frames_missing(res.path, 60) == []
+    assert rendering.frames_missing(res.path, 61) == ["The video is 1 frame shorter than your edit. Watch it through before you use it, or save it again."]
+    assert "2 frames longer than your edit" in rendering.frames_missing(res.path, 58)[0]
+    assert rendering.frames_missing(tmp_path / "gone.mp4", 60) == []  # can't be counted: no false alarm
+    # and a save hands the line on with the finished video, which is kept
+    monkeypatch.setattr(rendering, "run_ffprobe", lambda p: {"streams": [{"codec_type": "video", "nb_frames": "57"}]})
+    res = render_mp4(_clip(path, [item], 60), d / "short.mp4", lambda i: None)
+    assert res.path.is_file() and "3 frames shorter" in res.notes[0]
+
+
 def test_a_file_that_came_out_too_big_says_so(src, monkeypatch):
     d, path, _ = src
     seq = _clip(path, [ClipItem(name="a", media_id="file-1", start=0, end=10, src_in=0, src_out=10)], 10)
