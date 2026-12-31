@@ -219,3 +219,29 @@ test("on a phone the page offers to send itself to the Mac: the app can't run th
   assert.equal(deviceNote("mac"), "");
   assert.match(fs.readFileSync(path.join(SITE, "site.js"), "utf8"), /device === "other" && typeof navigator\.share === "function"/);
 });
+
+test("privacy and terms are in the footer, and every link on them to our own pages goes somewhere", () => {
+  const footer = fs.readFileSync(path.join(SITE, "index.html"), "utf8").split('<footer class="foot">')[1];
+  for (const page of ["privacy.html", "terms.html"]) {
+    assert.ok(footer.includes(`href="${page}"`), page);
+    const html = fs.readFileSync(path.join(SITE, page), "utf8");
+    assert.match(html, /Last updated \w+ \d+, \d{4}\./);
+    for (const [, href] of html.matchAll(/href="(?!https:|mailto:)([^"]+)"/g)) assert.ok(fs.existsSync(path.join(SITE, href)), `${page}: ${href}`);
+  }
+});
+
+test("the privacy page names every service the app's code has an address for", () => {
+  const NAMES = {
+    "github.com": "GitHub", "huggingface.co": "Hugging Face", "api.acoustid.org": "AcoustID",
+    "secure.soundcloud.com": "SoundCloud", "api.soundcloud.com": "SoundCloud", "developers.soundcloud.com": "SoundCloud",
+  };
+  const root = path.join(__dirname, "..", "..");
+  const privacy = fs.readFileSync(path.join(SITE, "privacy.html"), "utf8");
+  const found = new Set();
+  for (const dir of ["engine/src/boothsync", "desktop/src"])
+    for (const f of fs.readdirSync(path.join(root, dir), { recursive: true }))
+      if (/\.(py|js)$/.test(f))
+        for (const [, host] of fs.readFileSync(path.join(root, dir, f), "utf8").matchAll(/["'`]https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)/g)) found.add(host);
+  assert.ok(found.has("api.acoustid.org") && found.has("huggingface.co"), [...found].join(", "));
+  for (const host of found) assert.ok(NAMES[host] && privacy.includes(NAMES[host]), `${host} is not on the privacy page`);
+});
