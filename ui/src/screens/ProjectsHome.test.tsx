@@ -20,7 +20,8 @@ vi.mock("../lib/engine", async (orig) => {
 import { api, openProjectFolder, removeProject } from "../api/client";
 import { ToastProvider } from "../ui/Toast";
 import { lengthWords } from "../lib/lengthWords";
-import ProjectsHome, { ago } from "./ProjectsHome";
+import { ago } from "../lib/projectFacts";
+import ProjectsHome from "./ProjectsHome";
 
 const listProjects = vi.mocked(api.listProjects);
 const createProject = vi.mocked(api.createProject);
@@ -99,7 +100,7 @@ describe("ago and lengthWords", () => {
 });
 
 describe("ProjectsHome", () => {
-  it("puts the newest-edited project in Continue, once, as the one white button; New project is plain", async () => {
+  it("puts the newest-edited project in Continue, once, as the one white button; New set is plain", async () => {
     listProjects.mockResolvedValue([
       summary({ id: "old", name: "Basement", created_at: "2026-11-18T09:00:00", home: home({ modified_at: "2026-11-01T09:00:00Z" }) }),
       summary({ id: "new", name: "Warehouse set", created_at: "2026-10-01T09:00:00", camera_count: 2, home: home() }),
@@ -111,7 +112,7 @@ describe("ProjectsHome", () => {
     const go = within(cont).getByRole("link", { name: "Continue to Export" });
     expect(go).toHaveAttribute("href", "/p/new/export");
     expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
-    expect(screen.getByRole("button", { name: /New project/ })).not.toHaveClass("primary");
+    expect(screen.getByRole("button", { name: /New set/ })).not.toHaveClass("primary");
     expect(go).toHaveClass("primary");
     // the whole card opens it, through that one link: no second click target inside
     expect(within(cont).getAllByRole("link")).toEqual([go]);
@@ -125,12 +126,12 @@ describe("ProjectsHome", () => {
     expect(cont.querySelector("img")).toHaveAttribute("src", "/api/projects/new/thumb?k=k1");
   });
 
-  it("with no project that can be opened, New project is the white button", async () => {
+  it("with no project that can be opened, New set is the white button", async () => {
     listProjects.mockResolvedValue([summary({ id: "off", name: "Basement", offline: true, home: null })]);
     renderHome();
     await screen.findAllByText("Basement");
     expect(screen.queryByRole("link", { name: /^Continue to/ })).toBeNull();
-    expect(screen.getByRole("button", { name: /New project/ })).toHaveClass("primary");
+    expect(screen.getByRole("button", { name: /New set/ })).toHaveClass("primary");
     expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
   });
 
@@ -219,19 +220,39 @@ describe("ProjectsHome", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Loading projects");
   });
 
-  it("a first launch (no projects): the welcome, with Choose set folder as the one accent", async () => {
+  it("a first launch (no projects): one question, its two answers side by side, each with its own folder", async () => {
     listProjects.mockResolvedValue([]);
     renderHome();
-    expect(await screen.findByRole("heading", { name: "Make your first edit" })).toBeInTheDocument();
-    const choose = screen.getByRole("button", { name: "Choose set folder…" });
-    expect(document.querySelectorAll(".btn.primary")).toEqual(expect.objectContaining({ length: 1 }));
-    expect(document.querySelector(".btn.primary")).toBe(choose);
-    expect(within(screen.getByRole("list", { name: "What's in a set folder" })).getAllByRole("listitem").map((li) => li.querySelector(".welcome-part-name")?.textContent)).toEqual([
-      "Music", "Cameras", "Tracks (optional)",
-    ]);
+    expect(await screen.findByRole("heading", { name: "What did you film?" })).toBeInTheDocument();
+    for (const [name, folder, fact] of [
+      ["One set", "Choose set folder…", "You get one project to edit"],
+      ["A whole event", "Choose event folder…", "You mark the sets and get a project for each"],
+    ]) {
+      const way = within(screen.getByRole("region", { name }));
+      expect(way.getByRole("button", { name: folder })).toHaveClass("primary");
+      expect(way.getByText(fact)).toBeInTheDocument();
+      expect(way.getByText("or drop it here")).toBeInTheDocument();
+    }
+    expect(document.querySelectorAll(".btn.primary")).toHaveLength(2);
     expect(screen.queryByRole("navigation", { name: "Projects home" })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Start an empty project instead" }));
-    expect(screen.getByRole("dialog", { name: "New project" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Start an empty project" }));
+    expect(screen.getByRole("dialog", { name: "What did you film?" })).toBeInTheDocument();
+  });
+
+  it("an event folder, picked or dropped, makes an event; a failure is said in its own panel", async () => {
+    vi.stubGlobal("boothsync", { isApp: true, pathForFile: (f: File) => `/nights/${f.name}` });
+    listProjects.mockResolvedValue([]);
+    createProject.mockRejectedValueOnce(new ApiError(409, "project_exists", "")).mockResolvedValue({ id: "n1" } as Project);
+    renderHome();
+    const way = await screen.findByRole("region", { name: "A whole event" });
+    fireEvent.drop(way, dropFolders("NYE"));
+    expect(await within(way).findByRole("alert")).toHaveTextContent("There's already a project with that name.");
+    expect(createProject).toHaveBeenLastCalledWith("NYE", undefined, true);
+    pick.mockResolvedValue({ paths: ["/Volumes/T7/New Year"] });
+    await userEvent.click(within(way).getByRole("button", { name: "Choose event folder…" }));
+    expect(createProject).toHaveBeenLastCalledWith("New Year", undefined, true);
+    expect(await screen.findByText(/import screen/)).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 
   const dropFolders = (...names: string[]) => ({
@@ -242,9 +263,9 @@ describe("ProjectsHome", () => {
     vi.stubGlobal("boothsync", { isApp: true, pathForFile: (f: File) => `/sets/${f.name}` });
     listProjects.mockResolvedValue([]);
     createProject.mockResolvedValue({ id: "n1" } as Project);
-    const { container } = renderHome();
-    await screen.findByRole("heading", { name: "Make your first edit" });
-    const zone = container.querySelector(".welcome-drop")!;
+    renderHome();
+    await screen.findByRole("heading", { name: "What did you film?" });
+    const zone = screen.getByRole("region", { name: "One set" });
     const again = () => act(async () => void window.dispatchEvent(new Event("focus")));
     fireEvent.drop(zone, dropFolders("012", "013"));
     expect(screen.getByRole("alert")).toHaveTextContent("Drop one folder at a time.");
@@ -257,7 +278,7 @@ describe("ProjectsHome", () => {
     engineLost.mockReturnValue(false);
     await again();
     fireEvent.drop(zone, dropFolders("012"));
-    await waitFor(() => expect(createProject).toHaveBeenCalledWith("012"));
+    await waitFor(() => expect(createProject).toHaveBeenCalledWith("012", undefined, false));
     vi.unstubAllGlobals();
   });
 
@@ -277,7 +298,7 @@ describe("ProjectsHome", () => {
     vi.mocked(api.createProject).mockResolvedValue({ id: "p9" } as never);
     renderHome();
     await userEvent.click(await screen.findByRole("button", { name: "Choose set folder…" }));
-    await waitFor(() => expect(api.createProject).toHaveBeenCalledWith("#014 Rooftop"));
+    await waitFor(() => expect(api.createProject).toHaveBeenCalledWith("#014 Rooftop", undefined, false));
     expect(await screen.findByText(/import screen/)).toBeInTheDocument();
   });
 
@@ -310,11 +331,11 @@ describe("ProjectsHome", () => {
     expect(await screen.findByRole("region", { name: "Warehouse set" })).toBeInTheDocument();
   });
 
-  it("disables New project with the engine's state as its reason when the engine is lost", async () => {
+  it("disables New set and New event with the engine's state as its reason when the engine is lost", async () => {
     engineLost.mockReturnValue(true);
     listProjects.mockResolvedValue([summary({ home: home() })]);
     renderHome();
-    const btn = await screen.findByRole("button", { name: /New project/ });
+    const btn = await screen.findByRole("button", { name: /New set/ });
     expect(btn).toBeDisabled();
     expect(document.getElementById(btn.getAttribute("aria-describedby")!)).toHaveTextContent("BoothSync isn't responding");
     await userEvent.keyboard("n");
@@ -364,11 +385,11 @@ describe("ProjectsHome keyboard", () => {
   });
 });
 
-describe("New project dialog", () => {
+describe("The new project dialog", () => {
   async function openDialog() {
-    await screen.findByRole("heading", { name: "Make your first edit" });
-    await userEvent.click(screen.getByRole("button", { name: "Start an empty project instead" }));
-    return screen.getByRole("dialog", { name: "New project" });
+    await screen.findByRole("heading", { name: "What did you film?" });
+    await userEvent.click(screen.getByRole("button", { name: "Start an empty project" }));
+    return screen.getByRole("dialog", { name: "What did you film?" });
   }
 
   it("shows where it's saved (short, full path on hover), then closes on Esc returning focus", async () => {
@@ -380,7 +401,7 @@ describe("New project dialog", () => {
     expect(within(dialog).queryByText("Put it on the drive with your footage.")).toBeNull();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByRole("button", { name: "Start an empty project instead" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Start an empty project" })).toHaveFocus();
   });
 
   it("the name has an example placeholder; Create is off until there's a name, with the reason on hover, no extra line", async () => {
@@ -390,7 +411,7 @@ describe("New project dialog", () => {
     const name = within(dialog).getByLabelText("Name");
     expect(name).toHaveAttribute("placeholder", "Friday at Panorama Bar");
     expect(within(dialog).queryByText(/For example/)).toBeNull();
-    const create = within(dialog).getByRole("button", { name: "Create" });
+    const create = within(dialog).getByRole("button", { name: "Create set" });
     expect(create).toBeDisabled();
     expect(create).toHaveAttribute("title", "Give the project a name to create it.");
     expect(within(dialog).queryByText("Give the project a name to create it.")).toBeNull();
@@ -421,8 +442,8 @@ describe("New project dialog", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Choose…" }));
     expect(await within(dialog).findByText("/Volumes/T7/SET 014")).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Name")).toHaveValue("SET 014");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Create" }));
-    await waitFor(() => expect(createProject).toHaveBeenCalledWith("SET 014", undefined));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create set" }));
+    await waitFor(() => expect(createProject).toHaveBeenCalledWith("SET 014", undefined, false));
     expect(await screen.findByText(/import screen/)).toBeInTheDocument();
   });
 
@@ -454,12 +475,46 @@ describe("New project dialog", () => {
     expect(within(dialog).queryByRole("button", { name: "Default" })).toBeNull();
   });
 
-  it("returns focus to the rail's New project button after N and Esc", async () => {
+  it("N starts with One set picked, E with A whole event; switching keeps the folder and the name", async () => {
+    listProjects.mockResolvedValue([summary({ home: home() })]);
+    pick.mockResolvedValue({ paths: ["/Volumes/T7/NYE"] });
+    createProject.mockResolvedValue({ id: "new1" } as Project);
+    renderHome();
+    await screen.findByRole("region", { name: "Warehouse set" });
+    await userEvent.keyboard("n");
+    expect(screen.getByRole("radio", { name: "One set" })).toBeChecked();
+    await userEvent.keyboard("{Escape}e");
+    const dialog = screen.getByRole("dialog", { name: "What did you film?" });
+    expect(within(dialog).getByRole("radio", { name: "A whole event" })).toBeChecked();
+    expect(within(dialog).getByText("Drop the event folder here, or")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Choose…" }));
+    await within(dialog).findByText("/Volumes/T7/NYE");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "One set" }));
+    expect(within(dialog).getByText("/Volumes/T7/NYE")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Name")).toHaveValue("NYE");
+    expect(within(dialog).getByRole("button", { name: "Create set" })).toBeEnabled();
+    await userEvent.click(within(dialog).getByRole("radio", { name: "A whole event" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create event" }));
+    await waitFor(() => expect(createProject).toHaveBeenCalledWith("NYE", undefined, true));
+  });
+
+  it("New event in the rail opens the dialog on A whole event, and has the focus back after Esc", async () => {
+    listProjects.mockResolvedValue([summary({ home: home() })]);
+    renderHome();
+    await screen.findByRole("region", { name: "Warehouse set" });
+    await userEvent.keyboard("e{Escape}");
+    const button = screen.getByRole("button", { name: /New event/ });
+    expect(button).toHaveFocus();
+    await userEvent.click(button);
+    expect(screen.getByRole("radio", { name: "A whole event" })).toBeChecked();
+  });
+
+  it("returns focus to the rail's New set button after N and Esc", async () => {
     listProjects.mockResolvedValue([summary({ home: home() })]);
     renderHome();
     await screen.findByRole("region", { name: "Warehouse set" });
     await userEvent.keyboard("n{Escape}");
-    expect(screen.getByRole("button", { name: /New project/ })).toHaveFocus();
+    expect(screen.getByRole("button", { name: /New set/ })).toHaveFocus();
   });
 
   it("shows a picker-busy state while Finder is open", async () => {
@@ -495,9 +550,9 @@ describe("New project dialog", () => {
     const dialog = await openDialog();
     await userEvent.type(within(dialog).getByLabelText("Name"), "Friday");
     await userEvent.keyboard("{Escape}");
-    expect(screen.getByRole("dialog", { name: "New project" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "What did you film?" })).toBeInTheDocument();
     await userEvent.click(dialog.parentElement!); // the scrim
-    expect(screen.getByRole("dialog", { name: "New project" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "What did you film?" })).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -552,8 +607,8 @@ describe("New project dialog", () => {
     await userEvent.type(within(dialog).getByLabelText("Name"), "Friday set");
     await userEvent.click(within(dialog).getByRole("button", { name: "Change" }));
     expect(await within(dialog).findByText("/Volumes/set")).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Create" }));
-    await waitFor(() => expect(createProject).toHaveBeenCalledWith("Friday set", "/Volumes/set"));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create set" }));
+    await waitFor(() => expect(createProject).toHaveBeenCalledWith("Friday set", "/Volumes/set", false));
     expect(await screen.findByText(/import screen/)).toBeInTheDocument();
   });
 
@@ -563,14 +618,14 @@ describe("New project dialog", () => {
     createProject.mockReturnValue(new Promise((_, r) => (reject = r)));
     renderHome();
     const dialog = await openDialog();
-    const create = within(dialog).getByRole("button", { name: "Create" });
+    const create = within(dialog).getByRole("button", { name: "Create set" });
     expect(create).toBeDisabled();
     await userEvent.type(within(dialog).getByLabelText("Name"), "X{Enter}");
     expect(within(dialog).getByRole("button", { name: "Creating…" })).toBeDisabled();
     await act(async () => reject(new ApiError(500, "boom", "The disk is full.")));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("The disk is full.");
-    expect(createProject).toHaveBeenCalledWith("X", undefined);
-    expect(within(dialog).getByRole("button", { name: "Create" })).toBeEnabled();
+    expect(createProject).toHaveBeenCalledWith("X", undefined, false);
+    expect(within(dialog).getByRole("button", { name: "Create set" })).toBeEnabled();
   });
 });
 
@@ -712,5 +767,97 @@ describe("remove, locate and open a project folder", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Open a project folder…" }));
     await userEvent.type(screen.getByLabelText("Project folder"), "/Sets/009{Enter}");
     expect(await screen.findByText("the project, at its next step")).toBeInTheDocument();
+  });
+});
+
+describe("An event on the Projects home", () => {
+  const at = (key: string, label: string, step: string, tone: "ok" | "review" | "muted" = "muted", modified_at = "2026-11-10T09:00:00Z") => home({ stage: { key, label, step, tone }, modified_at });
+  const mark = (n: number, name: string, project_id: string | null) => ({ id: `m${n}`, name, start: n * 3600, end: n * 3600 + 3000, cameras: {}, project_id, folder: null });
+  /** the night's own order is not the list's, nor the order its marks were saved in */
+  const night = () => [
+    summary({ id: "s3", name: "Closer", home: at("drops", "3 drops to check", "drops", "review") }),
+    summary({ id: "ev", name: "New Year", home: at("sets", "4 sets made", "sets"), event: { sets: [mark(3, "Closer", "s3"), mark(0, "Opener", "s0"), mark(1, "Marisol", "s1"), mark(2, "Browny", "s2")] } }),
+    summary({ id: "s0", name: "Opener", home: at("exported", "Exported", "export") }),
+    summary({ id: "s1", name: "Marisol", home: at("drops", "2 drops to check", "drops", "review") }),
+    summary({ id: "s2", name: "Browny", home: at("cut", "Ready to cut", "cuts", "ok") }),
+  ];
+  const other = summary({ id: "b", name: "Basement", home: home({ modified_at: "2026-11-01T09:00:00Z" }) });
+  afterEach(() => localStorage.clear());
+
+  it("is one card: its name, how many are exported, and a tile for each set in the order of the night with its stage", async () => {
+    listProjects.mockResolvedValue([...night(), other]);
+    renderHome();
+    const card = within(await screen.findByRole("region", { name: "New Year" }));
+    expect(card.getByText("4 sets · 1 exported")).toBeInTheDocument();
+    expect(card.getByRole("link", { name: "Open event" })).toHaveAttribute("href", "/p/ev/sets");
+    const tiles = ["Opener", "Marisol", "Browny", "Closer"].map((name) => card.getByRole("link", { name }));
+    expect(tiles.map((t) => t.getAttribute("href"))).toEqual(["/p/s0/export", "/p/s1/drops", "/p/s2/cuts", "/p/s3/drops"]);
+    expect(tiles.reduce((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? b : document.body))).toBe(tiles[3]);
+    expect(tiles[3]).toHaveAccessibleDescription("3 drops to check");
+    // its sets are nowhere else, and there is one white button
+    expect(within(screen.getByRole("region", { name: "Other projects" })).getAllByRole("link").map((l) => l.getAttribute("aria-label"))).toEqual(["Basement"]);
+    expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
+  });
+
+  it("Continue opens the set that was open last, else the next one not exported", async () => {
+    listProjects.mockResolvedValue(night());
+    const first = renderHome();
+    expect(await screen.findByRole("link", { name: "Continue Marisol, Drops" })).toHaveAttribute("href", "/p/s1/drops");
+    first.unmount();
+    localStorage.setItem("boothsync:night:ev", JSON.stringify("s2"));
+    const second = renderHome();
+    expect(await screen.findByRole("link", { name: "Continue Browny, Cuts" })).toBeInTheDocument();
+    second.unmount();
+    localStorage.setItem("boothsync:night:ev", JSON.stringify("s0")); // exported: on to the next
+    renderHome();
+    expect(await screen.findByRole("link", { name: "Continue Marisol, Drops" })).toBeInTheDocument();
+  });
+
+  it("a long set name leaves the button and stays on the tile", async () => {
+    const name = "Marisol b2b Browny, the sunrise closing set on the roof";
+    listProjects.mockResolvedValue(night().map((p) => (p.id === "s1" ? { ...p, name } : p)));
+    renderHome();
+    expect(await screen.findByText("Continue to Drops")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name })).toBeInTheDocument();
+  });
+
+  it("a set with no project, or off the list, is still on the card and leads to the Sets step", async () => {
+    const list = night().filter((p) => p.id !== "s2");
+    list.find((p) => p.id === "ev")!.event!.sets[0].project_id = null;
+    listProjects.mockResolvedValue(list);
+    renderHome();
+    expect(await screen.findByRole("link", { name: "Browny" })).toHaveAccessibleDescription("Off the list");
+    const closer = screen.getAllByRole("link", { name: "Closer" }).find((l) => l.getAttribute("href") === "/p/ev/sets")!;
+    expect(closer).toHaveAccessibleDescription("No project yet");
+  });
+
+  it("once the event is off the list, its sets are ordinary projects", async () => {
+    listProjects.mockResolvedValue(night().filter((p) => p.id !== "ev"));
+    renderHome();
+    await screen.findByRole("region", { name: "Other projects" });
+    expect(screen.queryByRole("link", { name: "Open event" })).toBeNull();
+    expect(screen.getAllByRole("link")).toHaveLength(4 + 1); // and Settings
+  });
+
+  it("an event with no sets marked yet is a card like any other, with its own three steps", async () => {
+    listProjects.mockResolvedValue([summary({ id: "ev", name: "New Year", home: at("footage", "Add footage", "import"), event: { sets: [] } })]);
+    renderHome();
+    const cont = within(await screen.findByRole("region", { name: "New Year" }));
+    expect(within(cont.getByRole("list", { name: "Steps" })).getAllByRole("listitem")).toHaveLength(3);
+  });
+
+  it("Find looks at the sets' names too, and the arrows walk every card", async () => {
+    listProjects.mockResolvedValue([...night(), other, ...["u", "v", "w", "x"].map((id) => summary({ id, name: `Shop ${id}`, home: home({ modified_at: "2026-10-01T09:00:00Z" }) }))]);
+    renderHome();
+    await screen.findByRole("region", { name: "New Year" });
+    const links = [...document.querySelectorAll<HTMLElement>("a.project-link")];
+    expect(links).toHaveLength(2 + 4 + 5);
+    for (const l of links) {
+      await userEvent.keyboard("{ArrowRight}");
+      expect(l).toHaveFocus();
+    }
+    await userEvent.type(screen.getByRole("searchbox"), "brow");
+    expect(screen.getByRole("region", { name: "New Year" })).toBeInTheDocument();
+    expect(screen.queryByText("Basement")).toBeNull();
   });
 });

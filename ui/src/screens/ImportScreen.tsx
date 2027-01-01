@@ -7,6 +7,7 @@ import type { Camera, Job } from "../api/types";
 import { useColour } from "../lib/colour";
 import CameraCard from "../components/CameraCard";
 import { roleUnset } from "../components/CameraRole";
+import MoreThanOneSet, { mayHoldSets } from "../components/MoreThanOneSet";
 import MasterPanel from "../components/MasterPanel";
 import RoomCard from "../components/RoomCard";
 import { LiveJobs, LiveText, RowJobs, SetJobs } from "../components/LiveJobs";
@@ -250,6 +251,10 @@ export default function ImportScreen() {
     </button>
   );
   const next = importNext(project, jobs);
+  // one long recording started as one set: the question comes before the way on
+  const asksSets = !planShown && mayHoldSets(project);
+  // a whole night has no tracklist of its own: each of its sets does
+  const songs = !!project.master_audio && !project.event;
   const goNext = () => navigate(`/p/${project.id}/${next.path}`);
 
   function stripAction(s: NextStep) {
@@ -306,7 +311,7 @@ export default function ImportScreen() {
         {said}
       </p>
       {/* white once it can be pressed; while the set-folder list is open its Start import is */}
-      <NextStepButton name={next.name} primary={!planShown} disabled={!next.ready} reason={next.reason} onClick={goNext} />
+      <NextStepButton name={next.name} primary={!planShown && !asksSets} disabled={!next.ready} reason={next.reason} onClick={goNext} />
       <PageHeader
         className="import-header"
         status={planShown ? "Check the list, then Start import" : next.ready ? readyText : <LiveText of={(s) => nextStep(project, jobs, s.importMin).title} />}
@@ -337,9 +342,11 @@ export default function ImportScreen() {
         </Notice>
       )}
 
+      {asksSets && <MoreThanOneSet project={project} primary={!stripAction(step)} disabled={readOnly} onChanged={refetch} />}
+
       {(fresh || planOpen) && <SetFolderDrop project={project} readOnly={readOnly} onChanged={refetch} initialFolder={setFolder} onPlanShown={setPlanShown} onOpen={setPlanOpen} onSounds={(paths) => void addSounds(paths)} />}
       {!(planShown && fresh) && (
-      <div className={`import-layout${project.master_audio ? " with-side" : ""}`}>
+      <div className={`import-layout${songs ? " with-side" : ""}`}>
         <div
           className={`stack-lg import-main${over ? " over" : ""}`}
           onDragOver={(e) => {
@@ -409,7 +416,7 @@ export default function ImportScreen() {
             </p>
           )}
         </div>
-        {project.master_audio && (
+        {songs && (
           <aside className="import-side">
             <SetJobs>{(own) => <TracklistPanel project={project} readOnly={readOnly} onChanged={refetch} jobs={own} />}</SetJobs>
           </aside>

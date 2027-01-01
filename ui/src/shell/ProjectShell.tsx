@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, Navigate, Outlet, useLocation, useParams } from "react-router-dom";
 import ImportSkeleton from "../components/ImportSkeleton";
 import SyncSkeleton from "../components/SyncSkeleton";
@@ -7,6 +7,7 @@ import { useSetClock } from "../lib/useSetClock";
 import { useEngineLost } from "../lib/engine";
 import { TimelineStatusProvider } from "../lib/timelineStatus";
 import { LeftAtContext } from "../lib/leftAt";
+import { rememberSet } from "../lib/homeList";
 import { stepLabel } from "../lib/steps";
 import { stepOfPath } from "../lib/timelineStep";
 import { ImportHistoryContext, useKeptImportHistory } from "../lib/useImportHistory";
@@ -39,6 +40,11 @@ export default function ProjectShell() {
   const onTimeline = stepOfPath(pathname) !== null;
   const { project, jobs, jobStatuses, loading, notFound, offline, offlineFolder, error, refetch, upsertJob } = state;
   useSetClock(project?.from_event?.zero_s ?? 0);
+  // the set of its event that was open last: what the event's Continue on the Projects home goes back to
+  const night = project?.from_event?.event_id;
+  useEffect(() => {
+    if (night && id) rememberSet(night, id);
+  }, [night, id]);
 
   // built from the fields, not from `state`: `state` is a new object on every progress tick
   const core = useMemo<ProjectCoreValue | null>(

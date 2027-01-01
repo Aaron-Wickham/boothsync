@@ -21,7 +21,7 @@ from boothsync.paths import app_dir
 
 from boothsync.media.sphere import all_files
 
-from .models import EditSettings, Project, ProjectSummary, SyncSummary
+from .models import EditSettings, Event, Project, ProjectSummary, SyncSummary
 from .sync_state import current_result
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -333,8 +333,9 @@ class ProjectStore:
             raise NotFound(f"the list doesn't say where this project's folder is: {project_id}")
         return Path(folder)
 
-    def create(self, name: str, folder: Path | None = None) -> Project:
-        """Create the project in `<folder>/<name>` (folder defaults to the store root).
+    def create(self, name: str, folder: Path | None = None, *, event: bool = False) -> Project:
+        """Create the project in `<folder>/<name>` (folder defaults to the store root); `event`: as a
+        whole event, its sets to be marked.
 
         Falls back to `<name>-<id>` when `<name>` exists but is not a project. Raises
         ProjectExistsError rather than ever overwriting a project.json: when `folder` itself
@@ -342,9 +343,9 @@ class ProjectStore:
         saved; when that fails (OSError), nothing of it is left behind. One at a time: of two asked for at once
         under one name, the second finds the first."""
         with _create_lock:
-            return self._create(name, folder)
+            return self._create(name, folder, event)
 
-    def _create(self, name: str, folder: Path | None) -> Project:
+    def _create(self, name: str, folder: Path | None, event: bool) -> Project:
         project_id = uuid.uuid4().hex[:12]
         parent = Path(folder) if folder is not None else self.root
         if (parent / "project.json").exists():
@@ -356,6 +357,7 @@ class ProjectStore:
         if folder.exists():
             folder = parent / f"{base}-{project_id}"
         project = _blank(project_id, name)
+        project.event = Event() if event else None
         folder.mkdir(parents=True, exist_ok=False)
         try:
             for sub in SUBDIRS:
@@ -505,6 +507,6 @@ class ProjectStore:
                 id=p.id, name=p.name, folder=folder, created_at=_aware(p.created_at),
                 camera_count=sum(1 for c in p.cameras if c.recordings and c.angle_of is None),  # cameras with footage (a failed import adds none)
                 offline=gone is not None, offline_folder=gone,
-                sync_summary=_sync_summary(p),
+                sync_summary=_sync_summary(p), event=p.event,
             ))
         return sorted(out, key=lambda s: s.created_at, reverse=True)

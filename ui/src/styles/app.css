@@ -1022,6 +1022,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
    everything on the page on another ---- */
 .screen.home { max-width: none; margin: 0; padding: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: calc(100dvh - var(--appbar-h) - var(--notice-h)); }
 .home-rail { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-5) var(--sp-4); background: var(--surface); position: sticky; top: calc(var(--appbar-h) + var(--notice-h)); height: calc(100dvh - var(--appbar-h) - var(--notice-h)); }
+.rail-news { display: flex; flex-direction: column; gap: var(--sp-2); }
 .rail-new { justify-content: flex-start; width: 100%; padding: 0 var(--sp-3); }
 .rail-new kbd { margin-left: auto; }
 /* a keycap on an accent button reads in the button's own ink (the default dark cap vanished on accent) */
@@ -1067,7 +1068,16 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .steps-done > .done, .steps-done > .at { color: var(--text); }
 .steps-done > .at { font-weight: 600; }
 .continue-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; margin-top: auto; }
-.continue + section { margin-top: var(--sp-6); }
+.continue + section, .event-card + section, .home-nights + section { margin-top: var(--sp-6); }
+/* an event and its sets: a tile each, on the card */
+.event-card { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-4); border-radius: var(--r-lg); background: var(--surface); }
+.event-card + .event-card { margin-top: var(--sp-3); }
+.event-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-4); }
+.event-card-name { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.event-card-name p { margin: 0; }
+.event-card-go { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.event-card .card-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.set-stage { margin-top: auto; }
 
 /* a project's picture; none yet is a plain dark frame with a film icon */
 .ui-tile-picture.none { display: grid; place-items: center; background: var(--surface-2); color: var(--text-muted); }
@@ -1086,6 +1096,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 @media (max-width: 900px) {
   .screen.home { grid-template-columns: minmax(0, 1fr); }
   .home-rail { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: var(--sp-3) var(--sp-4); }
+  .rail-news { flex-direction: row; }
   .rail-new { width: auto; }
   .rail-links { flex-direction: row; }
   .rail-lost { margin: 0 0 0 auto; }
@@ -1139,6 +1150,7 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 /* ---- Import: one header line, then the recordings (the master, a row per camera) with the tracklist beside them,
    both columns starting on one line ---- */
 .import-header { position: sticky; top: calc(var(--appbar-h) + var(--notice-h)); z-index: var(--z-readiness); margin-bottom: var(--sp-3); background: var(--bg); }
+.import-sets { margin-bottom: var(--sp-4); }
 .import-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
 .import-layout.with-side { grid-template-columns: minmax(0, 1fr) 320px; }
 .import-side { position: sticky; top: calc(var(--appbar-h) + var(--notice-h) + var(--head-h) + var(--sp-3)); }
@@ -1293,6 +1305,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .pm-row-when { flex: none; font: var(--type-caption); }
 
 /* New project */
+.dialog:has(.new-project) { width: min(620px, calc(100vw - 2 * var(--sp-4))); }
 .new-project { gap: var(--sp-3); }
 .new-project-drop { border: 1px dashed var(--border-strong); border-radius: var(--r-md); padding: var(--sp-3); text-align: center; }
 .new-project-drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
@@ -1415,14 +1428,27 @@ body.ws-moving { cursor: grabbing; user-select: none; }
 .welcome { min-height: calc(100dvh - var(--appbar-h) - var(--notice-h)); box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-6); padding: var(--sp-6) var(--sp-5); }
 .welcome-head { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); text-align: center; }
 .welcome-head p { margin: 0; }
-.welcome-drop { width: min(720px, 100%); box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); padding: var(--sp-6) var(--sp-5); border: 1px dashed var(--border-strong); border-radius: var(--r-lg); background: var(--surface); color: var(--text-muted); transition: border-color var(--t-fast), background var(--t-fast); }
-.welcome-drop.over { border-color: var(--text-muted); background: var(--surface-2); }
-.welcome-drop .field-error { margin: 0; }
-.welcome-parts { list-style: none; margin: 0; padding: 0; width: min(720px, 100%); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); }
-.welcome-parts li { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-4); background: var(--surface-2); border-radius: var(--r-md); font: var(--type-label); }
-.welcome-parts .icon { margin-bottom: var(--sp-1); color: var(--text-muted); }
-.welcome-part-name { font: var(--type-heading); }
+.welcome-ways { width: min(920px, 100%); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
+.welcome-way { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-5); border: 1px solid transparent; border-radius: var(--r-lg); background: var(--surface); transition: border-color var(--t-fast), background var(--t-fast); }
+.welcome-way.over { border-color: var(--text-muted); background: var(--surface-2); }
+.welcome-way .field-error { margin: 0; }
+.welcome-facts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); font: var(--type-body); }
+.welcome-facts li { display: flex; align-items: center; gap: var(--sp-2); }
+.welcome-facts .icon { flex: none; color: var(--text-muted); }
+.welcome-go { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin-top: auto; }
+/* what goes in, and what comes out */
+.filmed { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-4); border-radius: var(--r-md); background: var(--bg); }
+.filmed-wave { display: block; width: 100%; height: 24px; }
+.filmed-wave path { fill: none; stroke: var(--text-muted); stroke-width: 0.6; }
+.filmed-cam { height: 8px; border-radius: var(--r-sm); background: var(--surface-4); }
+.filmed-to { align-self: center; color: var(--text-muted); }
+.filmed-out { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--sp-1); }
+.filmed-out > span { padding: var(--sp-2) 0; border-radius: var(--r-sm); background: var(--surface-4); color: var(--text); font: var(--type-caption); text-align: center; }
+.filmed-tiles .ui-tile-picture { aspect-ratio: auto; }
+.filmed-tiles .filmed { padding: var(--sp-3); }
+.filmed-tiles .filmed-out > span { padding: var(--sp-1) 0; }
 .welcome-foot { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
+.welcome-foot p { margin: 0; }
 
 /* ---- Icons (ui/Icon): sit on the text's line, take the text's colour ---- */
 .icon { flex: none; vertical-align: -0.2em; }

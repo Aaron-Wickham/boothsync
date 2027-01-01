@@ -108,7 +108,8 @@ def overview(project: Project, project_dir: Path, stored: StoredAnalysis | None)
         "stage": stage(project, a, edit_mtime, export_mtime),
     }
     if project.master_audio is not None:
-        out["duration_s"] = round(project.master_audio.duration_s, 1)
+        of = project.from_event  # a set is as long as it is, not as its piece of the night with the spare minutes
+        out["duration_s"] = round(of.end_s - of.zero_s if of is not None else project.master_audio.duration_s, 1)
     if a is not None:
         lo, hi = a.music_span
         span = max(hi - lo, 1e-6)

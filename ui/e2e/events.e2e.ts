@@ -86,3 +86,37 @@ test("a whole night becomes a project for each DJ", async ({ page, studio }) => 
     expect(Number(await page.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"))).toBeCloseTo(p.from_event!.zero_s, 1);
   });
 });
+
+test("a night starts as an event, and is one card on the Projects home", async ({ page, studio }) => {
+  const made = await studio.makeEvent("New Year at the Warehouse");
+  await studio.ask(`/projects/${made}/event/sets`, "PUT", { sets: studio.night.sets.map((s, i) => ({ id: `n${i}`, name: s.name, start: s.start, end: s.end, cameras: {} })) });
+
+  await test.step("E asks what was filmed, on A whole event", async () => {
+    await page.goto(studio.url);
+    await expect(page.getByRole("button", { name: /^New event/ })).toBeVisible();
+    await page.keyboard.press("e");
+    const dialog = page.getByRole("dialog", { name: "What did you film?" });
+    await expect(dialog.getByRole("radio", { name: "A whole event" })).toBeChecked();
+    await dialog.getByLabel("Name").fill("Halloween");
+    await dialog.getByRole("button", { name: "Create event" }).click();
+    await page.waitForURL(/\/import$/);
+    await expect(page.getByRole("heading", { name: "Drop the whole event folder" })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Sets/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Drops/ })).toHaveCount(0);
+  });
+
+  await test.step("the event holds its sets, and Continue goes back to the one that was open", async () => {
+    await page.goto(studio.url);
+    const card = page.getByRole("region", { name: "New Year at the Warehouse" });
+    await expect(card.getByText("3 sets", { exact: true })).toBeVisible();
+    await expect(card.getByText("No project yet")).toHaveCount(3);
+    await card.getByRole("link", { name: "Continue to Sets" }).click();
+    await page.getByRole("button", { name: "Make 3 projects" }).click();
+    const open = page.getByRole("region", { name: "Sets" }).getByRole("link", { name: /^Open / });
+    await expect(open).toHaveCount(3, { timeout: 60_000 });
+    await open.nth(1).click();
+    await page.waitForURL(/\/(drops|import|sync)$/);
+    await page.goto(studio.url);
+    await expect(card.getByRole("link", { name: new RegExp(`^Continue ${studio.night.sets[1].name}`) })).toBeVisible();
+  });
+});

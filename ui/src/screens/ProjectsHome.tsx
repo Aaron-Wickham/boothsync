@@ -1,19 +1,20 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Icon, type IconName } from "../ui/Icon";
 import { SlowNote } from "../ui/SlowNote";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError, openProjectFolder, removeProject } from "../api/client";
 import type { Project, ProjectHome, ProjectSummary } from "../api/types";
 import ConfirmDialog from "../components/ConfirmDialog";
+import type { Filmed } from "../components/FilmedTiles";
 import { useMenuState } from "../lib/appMenu";
 import { openPath } from "../lib/openPath";
-import { droppedFolder } from "../lib/droppedFolder";
 import { desktop } from "../lib/desktop";
 import { useEngineEvents, useEngineLost } from "../lib/engine";
 import { describeError } from "../lib/errors";
-import { NAME_LIMIT, normalizePath, projectFolder, truncateMiddle } from "../lib/path";
+import { entryKey, finds, homeEntries } from "../lib/homeList";
+import { normalizePath } from "../lib/path";
+import { ago, caption, connectText, facts, folderMissing, lastTouched, plural, TONE_DOT } from "../lib/projectFacts";
 import { isTyping } from "../lib/shortcuts";
-import { lengthWords } from "../lib/lengthWords";
 import { EVENT_STEP_PATHS, STEP_LABEL, STEP_PATHS } from "../lib/steps";
 import { topLayerOpen } from "../ui/layers";
 import HomeRail from "../shell/HomeRail";
@@ -23,32 +24,19 @@ import { Dialog } from "../ui/Dialog";
 import { Field } from "../ui/Field";
 import { ContextMenu, MenuButton, type MenuItem } from "../ui/Menu";
 import { Notice } from "../ui/Notice";
-import { StatusDot, type DotKind } from "../ui/StatusDot";
+import { StatusDot } from "../ui/StatusDot";
 import { useToast } from "../ui/Toast";
+import EventCard from "./home/EventCard";
+import NewProjectDialog from "./home/NewProjectDialog";
+import Thumb from "./home/Thumb";
+import Welcome from "./home/Welcome";
 
 type Load = { state: "loading" } | { state: "error"; error: ApiError } | { state: "ready"; projects: ProjectSummary[] };
 
 const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "unknown", String(e)));
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 /** Above this many projects the grid gets a name filter. */
 const SEARCH_FROM = 9;
-const PATH_CHARS = 44;
-
-/** "just now", "12 min ago", "3 h ago", "yesterday", "5 days ago", else the date. */
-export function ago(iso: string, now = Date.now()): string {
-  const s = Math.max(0, (now - new Date(iso).getTime()) / 1000);
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  const d = Math.floor(s / 86400);
-  if (d === 1) return "yesterday";
-  if (d < 7) return `${d} days ago`;
-  return new Date(iso).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" });
-}
-
-const lastTouched = (p: ProjectSummary) => p.home?.modified_at ?? p.created_at;
-const thumbUrl = (p: ProjectSummary) => (p.home?.thumb_key ? `/api/projects/${p.id}/thumb?k=${p.home.thumb_key}` : null);
 
 /** The set at a glance: songs as alternating blocks along the music, shown drops as ticks. */
 function SetStrip({ home }: { home: ProjectHome }) {
@@ -66,8 +54,8 @@ function SetStrip({ home }: { home: ProjectHome }) {
 }
 
 /** How far the project has got: the eight steps (an event's three), a check on each done one, as the app bar marks them. */
-function StepsDone({ home }: { home: ProjectHome }) {
-  const steps = home.stage.step === "sets" ? EVENT_STEP_PATHS : STEP_PATHS;
+function StepsDone({ home, event }: { home: ProjectHome; event: boolean }) {
+  const steps = event ? EVENT_STEP_PATHS : STEP_PATHS;
   const at = steps.indexOf(home.stage.step);
   if (at < 0) return null;
   const doneTo = home.stage.key === "exported" ? at + 1 : at;
@@ -85,44 +73,10 @@ function StepsDone({ home }: { home: ProjectHome }) {
   );
 }
 
-function Thumb({ p, children }: { p: ProjectSummary; children?: ReactNode }) {
-  const url = thumbUrl(p);
-  const [broken, setBroken] = useState(false);
-  // the picture can take a few seconds the first time: a soft shimmer until it arrives
-  const [loaded, setLoaded] = useState<string | null>(null);
-  useEffect(() => setBroken(false), [url]);
-  const none = !url || broken;
-  return (
-    <span className={`ui-tile-picture${none ? " none" : loaded !== url ? " pic-loading" : ""}`}>
-      {none ? <Icon name="film" size={20} /> : <img src={url} alt="" loading="lazy" decoding="async" onLoad={() => setLoaded(url)} onError={() => setBroken(true)} />}
-      {children}
-    </span>
-  );
-}
-
-const TONE_DOT: Record<string, DotKind> = { ok: "ok", review: "review", running: "running" };
-
-/** The one line under a project's name: how long the set is, and when it was last edited. */
-const caption = (p: ProjectSummary) => [p.home?.duration_s ? lengthWords(p.home.duration_s) : null, `edited ${ago(lastTouched(p))}`].filter(Boolean).join(" · ");
-
-/** The project's own folder can't be found (moved, renamed, its drive away): Locate… can point at it again. */
-const folderMissing = (p: ProjectSummary) => p.offline && !p.sync_summary;
-
-/** The drive that holds what is missing: the footage's, not the project's own folder when that is here. */
-const connectText = (p: ProjectSummary) => `Connect the drive with ${truncateMiddle(p.offline_folder ?? p.folder, PATH_CHARS)}`;
-
-const facts = (p: ProjectSummary) => {
-  const h = p.home;
-  const out: string[] = [];
-  if (h?.songs) out.push(plural(h.songs, "song"));
-  if (h?.drops) out.push(plural(h.drops, "drop"));
-  if (p.camera_count) out.push(plural(p.camera_count, "camera"));
-  return out;
-};
-
 export default function ProjectsHome() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
-  const [creating, setCreating] = useState(false);
+  // the new project dialog, by which way in it starts on
+  const [creating, setCreating] = useState<Filmed | null>(null);
   const [query, setQuery] = useState("");
   const [menu, setMenu] = useState<{ x: number; y: number; p: ProjectSummary } | null>(null);
   const [removing, setRemoving] = useState<ProjectSummary | null>(null);
@@ -130,16 +84,17 @@ export default function ProjectsHome() {
   const [opening, setOpening] = useState<{ locate?: ProjectSummary; path?: string; error?: string } | null>(null);
   const lost = useEngineLost();
   const toast = useToast();
-  // the app bar's project menu sends "New project…" here as ?new=1
+  // the app bar's project menu sends "New project…" here as ?new=1, and Settings' rail "New event" as ?new=event
   const [search, setSearch] = useSearchParams();
   useEffect(() => {
-    if (search.get("new") !== "1") return;
+    const asked = search.get("new");
+    if (!asked) return;
     setSearch({}, { replace: true });
-    if (!lost) setCreating(true);
+    if (!lost) setCreating(asked === "event" ? "event" : "set");
   }, [search, setSearch, lost]);
   const newBtn = useRef<HTMLButtonElement>(null);
+  const eventBtn = useRef<HTMLButtonElement>(null);
   const main = useRef<HTMLDivElement>(null);
-  const grid = useRef<HTMLDivElement>(null);
   const idBase = useId();
 
   /** `silent` keeps the current list on screen (focus and reconnect refetches). */
@@ -174,34 +129,38 @@ export default function ProjectsHome() {
   useMenuState("home", { projects: load.state === "ready" ? JSON.stringify(projects.map((p) => [p.id, p.name, folderMissing(p)])) : undefined });
   const searchable = projects.length >= SEARCH_FROM;
   const q = searchable ? query.trim().toLowerCase() : "";
-  // the newest project stands on its own above the others, so it is never here twice; a search looks at them all
-  const last = projects.find((p) => !folderMissing(p) && p.home) ?? null;
-  const newest = q ? null : last;
-  const shown = useMemo(
-    () => (q ? projects.filter((p) => p.name.toLowerCase().includes(q)) : projects.filter((p) => p !== newest)),
-    [projects, q, newest],
-  );
+  const entries = useMemo(() => homeEntries(projects), [projects]);
+  // the newest project or event stands on its own above the others, so it is never here twice; a search looks at them all
+  const last = entries.find((e) => e.event || (!folderMissing(e.p) && e.p.home)) ?? null;
+  const lead = q ? null : last;
+  const found = useMemo(() => (q ? entries.filter((e) => finds(e, q)) : entries.filter((e) => e !== lead)), [entries, q, lead]);
+  const newest = lead && !lead.event ? lead.p : null;
+  const nights = found.flatMap((e) => (e.event ? [e] : []));
+  const shown = found.flatMap((e) => (e.event ? [] : [e.p]));
 
-  // After the dialog closes (opened with N, so nothing to restore focus to), land on "New project".
-  const wasCreating = useRef(false);
+  // After the dialog closes (opened with N or E, so nothing to restore focus to), land on its own button in the rail.
+  const wasCreating = useRef<Filmed | null>(null);
   useEffect(() => {
-    if (wasCreating.current && !creating && document.activeElement === document.body) newBtn.current?.focus();
+    if (wasCreating.current && !creating && document.activeElement === document.body) (wasCreating.current === "event" ? (eventBtn.current ?? newBtn.current) : newBtn.current)?.focus();
     wasCreating.current = creating;
   }, [creating]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (creating || lost || topLayerOpen() || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === "n" || e.key === "N") {
+      const key = e.key.toLowerCase();
+      if (key === "n" || key === "e") {
         e.preventDefault();
-        setCreating(true);
+        setCreating(key === "e" ? "event" : "set");
       } else if (["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(e.key)) {
         // roving focus over the open projects in reading order; Enter then follows the focused link natively
         const links = [...(main.current?.querySelectorAll<HTMLElement>("a.project-link") ?? [])];
         if (!links.length) return;
         e.preventDefault();
         const at = links.indexOf(document.activeElement as HTMLElement);
-        const cols = grid.current ? Math.max(1, getComputedStyle(grid.current).gridTemplateColumns.split(" ").length) : 1;
+        // up and down go by a row of the tiles it is in: an event's sets, or the other projects
+        const tiles = at < 0 ? null : links[at].closest(".card-grid");
+        const cols = tiles ? Math.max(1, getComputedStyle(tiles).gridTemplateColumns.split(" ").length) : 1;
         const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : e.key === "ArrowDown" ? cols : -cols;
         const to = at < 0 ? 0 : Math.min(links.length - 1, Math.max(0, at + step));
         links[to].focus();
@@ -264,6 +223,10 @@ export default function ProjectsHome() {
     setMenu({ x: e.clientX, y: e.clientY, p });
   };
 
+  const eventCard = (e: Extract<(typeof entries)[number], { event: ProjectSummary }>, first: boolean) => (
+    <EventCard key={entryKey(e)} event={e.event} sets={e.sets} first={first} lost={lost} menuItems={menuItems} onContext={onContext} onLocate={(p) => void openFolder(p)} />
+  );
+
   const reasonId = `${idBase}-lost`;
   const empty = load.state === "ready" && projects.length === 0;
   // no projects yet (a first launch): one screen that says what BoothSync needs, and starts from the set folder
@@ -273,15 +236,15 @@ export default function ProjectsHome() {
   if (empty)
     return (
       <>
-        <Welcome lost={lost} onEmpty={() => setCreating(true)} onOpen={() => void openFolder()} emptyRef={newBtn} />
-        {creating && <NewProjectDialog onClose={() => setCreating(false)} />}
+        <Welcome lost={lost} onEmpty={() => setCreating("set")} onOpen={() => void openFolder()} emptyRef={newBtn} />
+        {creating && <NewProjectDialog start={creating} onClose={() => setCreating(null)} />}
         {folderDialog}
       </>
     );
 
   return (
     <main className="screen home">
-      <HomeRail current="projects" lost={lost} lostId={reasonId} newRef={newBtn} newIsNext={load.state === "ready" && !last} onNew={() => setCreating(true)} onOpen={() => void openFolder()} />
+      <HomeRail current="projects" lost={lost} lostId={reasonId} newRef={newBtn} eventRef={eventBtn} newIsNext={load.state === "ready" && !last} onNew={setCreating} onOpen={() => void openFolder()} />
 
       <div ref={main} className="home-main">
         <div className="home-head">
@@ -318,6 +281,7 @@ export default function ProjectsHome() {
           </Notice>
         )}
 
+        {lead?.event && eventCard(lead, true)}
         {newest?.home && (
           // the whole card opens the project: the button's own link is stretched over it (app.css), so it is one link, one Tab stop
           <section className="continue" aria-labelledby={`${idBase}-cont`} onContextMenu={onContext(newest)}>
@@ -350,17 +314,26 @@ export default function ProjectsHome() {
               </div>
             </div>
             <SetStrip home={newest.home} />
-            <StepsDone home={newest.home} />
+            <StepsDone home={newest.home} event={!!newest.event} />
           </section>
         )}
 
-        {load.state === "ready" && (shown.length > 0 || q) && (
+        {nights.length > 0 && (
+          <section aria-labelledby={`${idBase}-nights`} className="home-nights">
+            <h2 id={`${idBase}-nights`} className="t-heading home-sub">
+              {q ? `${nights.length} of ${plural(entries.filter((e) => e.event).length, "event")}` : "Other events"}
+            </h2>
+            {nights.map((e) => eventCard(e, false))}
+          </section>
+        )}
+
+        {load.state === "ready" && (shown.length > 0 || (q && nights.length === 0)) && (
           <section aria-labelledby={`${idBase}-all`}>
             <h2 id={`${idBase}-all`} className="t-heading home-sub">
-              {newest ? "Other projects" : q ? `${shown.length} of ${projects.length} projects` : "All projects"}
+              {lead ? "Other projects" : q ? `${shown.length} of ${plural(entries.filter((e) => !e.event).length, "project")}` : "All projects"}
             </h2>
             {shown.length === 0 && <p className="muted">No set called “{query.trim()}”.</p>}
-            <div ref={grid} className="card-grid">
+            <div className="card-grid">
               {shown.map((p) => {
                 const descId = `${idBase}-${p.id}`;
                 const text = (
@@ -412,7 +385,7 @@ export default function ProjectsHome() {
       </div>
 
       {menu && <ContextMenu x={menu.x} y={menu.y} label={menu.p.name} items={menuItems(menu.p)} onClose={() => setMenu(null)} />}
-      {creating && <NewProjectDialog onClose={() => setCreating(false)} />}
+      {creating && <NewProjectDialog start={creating} onClose={() => setCreating(null)} />}
       {removing && <RemoveProjectDialog project={removing} onClose={() => setRemoving(null)} onRemoved={(folder) => removed(removing, folder)} />}
       {folderDialog}
     </main>
@@ -528,295 +501,3 @@ function OpenFolderDialog({ locate, path: startPath = "", error: startError, onC
     </Dialog>
   );
 }
-
-/** /Users/me/… → ~/… */
-const homeShort = (p: string) => p.replace(/^\/Users\/[^/]+(?=\/|$)/, "~");
-/** The last part of a folder path: a set folder's name becomes the project's. */
-const folderBase = (p: string) => p.replace(/\/+$/, "").split("/").pop()?.slice(0, NAME_LIMIT) ?? "";
-
-/**
- * New project: the set folder first (its name becomes the project's, and Import sorts it straight
- * away), then the name, then where the project is saved. Only the name is needed to create one.
- */
-function NewProjectDialog({ onClose }: { onClose: () => void }) {
-  const navigate = useNavigate();
-  const formId = useId();
-  const [name, setName] = useState("");
-  const [setDir, setSetDir] = useState<string | null>(null);
-  const [folder, setFolder] = useState<string | undefined>();
-  const [defaultDir, setDefaultDir] = useState<string | null>(null);
-  const [picking, setPicking] = useState<"set" | "save" | null>(null);
-  const [over, setOver] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    api.health().then(
-      (h) => live && setDefaultDir(h.default_project_dir),
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
-
-  /** a set folder: its name fills the Name unless one was typed */
-  const takeSetFolder = (path: string) => {
-    setSetDir(path);
-    setName((cur) => (cur.trim() ? cur : folderBase(path)));
-  };
-
-  async function pick(which: "set" | "save") {
-    setError(null);
-    setPicking(which);
-    try {
-      const { paths } = await api.pick("folder");
-      if (paths[0]) {
-        if (which === "set") takeSetFolder(paths[0]);
-        else setFolder(paths[0]);
-      }
-    } catch (e) {
-      setError(describeError(e, "The folder picker failed."));
-    } finally {
-      setPicking(null);
-    }
-  }
-
-  function onDrop(e: DragEvent) {
-    e.preventDefault();
-    setOver(false);
-    const got = droppedFolder(e.dataTransfer);
-    if (!got || busy) return;
-    const app = desktop();
-    if (!app) {
-      setError("A browser can't tell where a dropped folder is. Choose it instead.");
-      return;
-    }
-    if ("error" in got) return setError(got.error);
-    setError(null);
-    takeSetFolder(app.pathForFile(got.file));
-  }
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!name.trim() || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const project = await api.createProject(name.trim(), folder);
-      navigate(`/p/${project.id}/import`, setDir ? { state: { setFolder: setDir } } : undefined);
-    } catch (err) {
-      setError(describeError(err, "Couldn't create the project. Try again."));
-      setBusy(false);
-    }
-  }
-
-  const noName = !name.trim();
-  const shown = folder ?? defaultDir;
-  const target = shown ? projectFolder(shown, name) : null;
-  return (
-    // typed input is not thrown away by a stray Esc or scrim click; an empty form closes as usual
-    <Dialog
-      title="New project"
-      onClose={onClose}
-      dismissible={!busy && name === "" && !setDir}
-      actions={
-        <>
-          <Button disabled={busy} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" form={formId} variant="primary" disabled={noName} busy={busy} busyLabel="Creating…" title={noName ? "Give the project a name to create it." : undefined}>
-            Create
-          </Button>
-        </>
-      }
-    >
-      <form id={formId} className="stack new-project" onSubmit={submit}>
-        <div
-          className={`new-project-drop${over ? " over" : ""}${setDir ? " chosen" : ""}`}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setOver(true);
-          }}
-          onDragLeave={() => setOver(false)}
-          onDrop={onDrop}
-        >
-          {setDir ? (
-            <div className="row">
-              <span className="grow path-tail" title={setDir}>
-                <span dir="ltr">{homeShort(setDir)}</span>
-              </span>
-              <button type="button" className="btn ghost sm" disabled={!!picking} onClick={() => void pick("set")}>
-                Change
-              </button>
-              <button type="button" className="btn ghost sm" onClick={() => setSetDir(null)}>
-                Clear
-              </button>
-            </div>
-          ) : (
-            <>
-              <p className="row">
-                <span>Drop the set folder here, or</span>
-                <button type="button" className="btn sm" disabled={!!picking} onClick={() => void pick("set")}>
-                  {picking === "set" ? "Choosing…" : "Choose…"}
-                </button>
-              </p>
-              <p className="muted new-project-sub">Names the project after it</p>
-            </>
-          )}
-        </div>
-        <Field label="Name">
-          {({ id, describedBy }) => (
-            <input
-              id={id}
-              className="input"
-              autoFocus
-              placeholder="Friday at Panorama Bar"
-              title="The set's name, for example Friday at Panorama Bar"
-              aria-describedby={describedBy}
-              maxLength={NAME_LIMIT}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          )}
-        </Field>
-        <p className="row new-project-where muted" title={[target ? `Project folder: ${target}` : shown, "Put it on the drive with your footage."].filter(Boolean).join("\n")}>
-          <span className="new-project-saved">Saved in</span>
-          <span className="grow path-tail">
-            <span dir="ltr">{shown ? homeShort(shown) : "the default folder"}</span>
-          </span>
-          <button type="button" className="btn ghost sm" disabled={!!picking} onClick={() => void pick("save")}>
-            {picking === "save" ? "Choosing…" : "Change"}
-          </button>
-          {folder && !picking && (
-            <button type="button" className="btn ghost sm" onClick={() => setFolder(undefined)}>
-              Default
-            </button>
-          )}
-        </p>
-        {picking && <p className="sr-only" role="status">Finder picker is open. It may be behind this window.</p>}
-        {error && (
-          <p className="field-error" role="alert">
-            {error}
-          </p>
-        )}
-      </form>
-    </Dialog>
-  );
-}
-
-
-/**
- * The first launch: no projects yet. One title, the set folder as the one way in (picked or dropped: the
- * project is made from it, named after it, and Import sorts it), what a set folder holds in three tiles,
- * and an empty project for anyone whose files aren't in one folder.
- */
-function Welcome({ lost, onEmpty, onOpen, emptyRef }: { lost: boolean; onEmpty: () => void; onOpen: () => void; emptyRef: Ref<HTMLButtonElement> }) {
-  const navigate = useNavigate();
-  const [busy, setBusy] = useState<"pick" | "make" | null>(null);
-  const [over, setOver] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function start(path: string) {
-    setBusy("make");
-    setError(null);
-    try {
-      const project = await api.createProject(folderBase(path) || "My set");
-      navigate(`/p/${project.id}/import`, { state: { setFolder: path } });
-    } catch (e) {
-      setError(
-        e instanceof ApiError && e.status === 409
-          ? "There's already a project with that name. Start an empty project and name it."
-          : describeError(e, "Couldn't make the project. Try again."),
-      );
-      setBusy(null);
-    }
-  }
-  async function choose() {
-    setError(null);
-    setBusy("pick");
-    try {
-      const { paths } = await api.pick("folder");
-      if (paths[0]) return void (await start(paths[0]));
-    } catch (e) {
-      setError(describeError(e, "The folder picker failed."));
-    }
-    setBusy(null);
-  }
-  function onDrop(e: DragEvent) {
-    e.preventDefault();
-    setOver(false);
-    const got = droppedFolder(e.dataTransfer);
-    if (!got || lost || busy) return;
-    const app = desktop();
-    if (!app) return setError("A browser can't tell where a dropped folder is. Choose it instead.");
-    if ("error" in got) return setError(got.error);
-    void start(app.pathForFile(got.file));
-  }
-
-  return (
-    <main className="welcome">
-      <div className="welcome-head">
-        <h1>Make your first edit</h1>
-        <p className="muted">Point BoothSync at the folder from one set.</p>
-      </div>
-      <div
-        className={`welcome-drop${over ? " over" : ""}`}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setOver(!lost && busy === null);
-        }}
-        onDragLeave={() => setOver(false)}
-        onDrop={onDrop}
-      >
-        <Icon name="folderOpen" size={20} />
-        <button type="button" className="btn primary lg" disabled={lost || busy !== null} onClick={() => void choose()}>
-          {busy === "pick" ? "Waiting for Finder…" : busy === "make" ? "Making the project…" : "Choose set folder…"}
-        </button>
-        <span className="muted">or drop it here</span>
-        {error && (
-          <p className="field-error" role="alert">
-            {error}
-          </p>
-        )}
-      </div>
-      <ol className="welcome-parts" aria-label="What's in a set folder">
-        <li>
-          <Icon name="music" size={20} />
-          <span className="welcome-part-name">Music</span>
-          <span className="muted">The recording from your mixer</span>
-        </li>
-        <li>
-          <Icon name="camera" size={20} />
-          <span className="welcome-part-name">Cameras</span>
-          <span className="muted">One folder per camera</span>
-        </li>
-        <li>
-          <Icon name="film" size={20} />
-          <span className="welcome-part-name">
-            Tracks <span className="muted">(optional)</span>
-          </span>
-          <span className="muted">The files you played, to name each song</span>
-        </li>
-      </ol>
-      <div className="welcome-foot">
-        <button ref={emptyRef} type="button" className="btn ghost sm" disabled={lost} aria-keyshortcuts="N" onClick={onEmpty}>
-          Start an empty project instead
-        </button>
-        <button type="button" className="btn ghost sm" disabled={lost} title="A BoothSync project that's already on this Mac or a drive" onClick={onOpen}>
-          Open a project folder…
-        </button>
-        {lost ? (
-          <span className="home-status" role="status">
-            <StatusDot kind="review" />
-            BoothSync isn't responding
-          </span>
-        ) : (
-          <span className="t-caption">Everything stays on your Mac. Your footage is never changed.</span>
-        )}
-      </div>
-    </main>
-  );
-}
-

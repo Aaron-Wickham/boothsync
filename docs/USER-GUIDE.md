@@ -18,7 +18,7 @@ Your footage and your music stay on your Mac, and your recordings are never chan
 
 ## 1. Import
 
-Choose **New project** and drop in the folder that holds the set. BoothSync sorts it into music, cameras, room sound and track files. Untick anything you don't want, then press **Start import**.
+Choose **New set** and drop in the folder that holds the set. (Several sets in one long recording? Choose **New event**: [A whole event with several sets](#a-whole-event-with-several-sets).) BoothSync sorts it into music, cameras, room sound and track files. Untick anything you don't want, then press **Start import**.
 
 You can also add things one by one: **Choose music…**, **Add camera**, **Add room sound**.
 
@@ -52,15 +52,18 @@ When every camera is in time, Import's button reads **Next: Drops** and skips th
 
 When the mixer and the cameras ran all night through more than one set, bring the night in once and split it. Each set becomes a project of its own.
 
-1. Make one project with the whole night in it: the long music file and every camera. Cameras that stopped, started late or split their files are fine.
-2. Open the menu at the project's name and choose **Split into sets**. The steps are now **Import, Sync, Sets**. BoothSync lines the cameras up once for the whole night.
+1. Choose **New event** and drop in the folder with the whole night in it: the long music file and every camera. Cameras that stopped, started late or split their files are fine.
+2. The steps are **Import, Sync, Sets**. BoothSync lines the cameras up once for the whole night.
 3. On **Sets**, play to where the first set starts and press **New set here** (`S`). Do the same for the others. A set ends where the next one starts.
 4. Name each set, and drag its edges on the timeline. When two DJs mix into each other, pull one set over the other: both keep those minutes.
 5. Check each set's cameras. A camera that filmed less than a tenth of the set starts off. One that stopped for a while says how much it filmed.
 6. Press **Make projects**, then **Open** on the set you want to edit first.
 
+On **Projects** the event is one card with a tile for each set, and how far each has got. **Continue** opens the set you had open last, or the next one you haven't exported.
+
 Good to know:
 
+- Started it as one set? When the music is longer than 2 h 30 min, Import asks if there is more than one set in it. For a shorter one, open the menu at the project's name and choose **Split into sets**.
 - A set's project counts time from where the set starts. It also holds up to five minutes before and after it, so you can still move its start and end later: **Start and end** on Export.
 - Your recordings are not copied. The previews are shared with the event too; on a drive that can't do that, BoothSync tells you how much room the copies need and asks first.
 - A set can't be moved on the event once it has its project. To make it again, take the project off your Projects list, then press **Make again** on Sets.

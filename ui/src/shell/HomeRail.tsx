@@ -1,4 +1,5 @@
 import type { Ref } from "react";
+import type { Filmed } from "../components/FilmedTiles";
 import { Link, useNavigate } from "react-router-dom";
 import { desktop } from "../lib/desktop";
 import { Button } from "../ui/Button";
@@ -10,16 +11,17 @@ interface Props {
   /** The engine can't be reached: the rail says so, and nothing new can start. */
   lost: boolean;
   lostId: string;
-  /** Without it (Settings) New project goes to Projects, which opens the dialog. */
-  onNew?: () => void;
-  /** No project to go back to: New project is the way forward, so it is the white button. */
+  /** Without it (Settings) New set and New event go to Projects, which opens the dialog. */
+  onNew?: (kind: Filmed) => void;
+  /** No project to go back to: New set is the way forward, so it is the white button. */
   newIsNext?: boolean;
   onOpen?: () => void;
   newRef?: Ref<HTMLButtonElement>;
+  eventRef?: Ref<HTMLButtonElement>;
 }
 
-/** The home screens' left rail: New project, then the places. Everything in it starts on one left edge. */
-export default function HomeRail({ current, lost, lostId, onNew, newIsNext = false, onOpen, newRef }: Props) {
+/** The home screens' left rail: New set and New event, then the places. Everything in it starts on one left edge. */
+export default function HomeRail({ current, lost, lostId, onNew, newIsNext = false, onOpen, newRef, eventRef }: Props) {
   const navigate = useNavigate();
   const app = desktop();
   const place = (id: Props["current"], label: string, icon: "film" | "settings", to: string) =>
@@ -39,21 +41,28 @@ export default function HomeRail({ current, lost, lostId, onNew, newIsNext = fal
         {label}
       </Link>
     );
+  const start = (kind: Filmed, label: string, key: string, ref?: Ref<HTMLButtonElement>) => (
+    <Button
+      ref={ref}
+      variant={newIsNext && kind === "set" ? "primary" : "secondary"}
+      className="rail-new"
+      disabled={lost}
+      title={kind === "set" ? "One DJ set, one project" : "Several sets in one long recording, a project for each"}
+      aria-describedby={lost ? lostId : undefined}
+      aria-keyshortcuts={onNew ? key : undefined}
+      onClick={() => (onNew ? onNew(kind) : navigate(kind === "event" ? "/?new=event" : "/?new=1"))}
+    >
+      <Icon name="add" />
+      {label}
+      {onNew && <kbd aria-hidden="true">{key}</kbd>}
+    </Button>
+  );
   return (
     <nav className="home-rail" aria-label="Projects home">
-      <Button
-        ref={newRef}
-        variant={newIsNext ? "primary" : "secondary"}
-        className="rail-new"
-        disabled={lost}
-        aria-describedby={lost ? lostId : undefined}
-        aria-keyshortcuts={onNew ? "N" : undefined}
-        onClick={onNew ?? (() => navigate("/?new=1"))}
-      >
-        <Icon name="add" />
-        New project
-        {onNew && <kbd aria-hidden="true">N</kbd>}
-      </Button>
+      <div className="rail-news">
+        {start("set", "New set", "N", newRef)}
+        {start("event", "New event", "E", eventRef)}
+      </div>
       <div className="rail-links">
         {place("projects", "Projects", "film", "/")}
         {place("settings", "Settings", "settings", "/settings")}

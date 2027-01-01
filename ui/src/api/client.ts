@@ -296,8 +296,9 @@ export const api = {
   health: () => request<Health>("GET", "/api/health"),
 
   listProjects: () => request<ProjectSummary[]>("GET", "/api/projects"),
-  createProject: (name: string, folder?: string) =>
-    request<Project>("POST", "/api/projects", folder ? { name, folder } : { name }, LONG),
+  /** `event`: a whole night with several sets, whose last step is Sets */
+  createProject: (name: string, folder?: string, event = false) =>
+    request<Project>("POST", "/api/projects", { name, ...(folder && { folder }), ...(event && { event }) }, LONG),
   getProject: (id: string) => request<Project>("GET", base(id)),
   /** the display name only: the project's folder on disk keeps its name */
   renameProject: (id: string, name: string) => request<Project>("PATCH", base(id), { name }),
@@ -470,6 +471,8 @@ export const api = {
   getEvent: (id: string) => request<EventView>("GET", `${base(id)}/event`),
   /** Makes the project an event. 409 has_edits until `sure`: its cuts and clips don't come along to the sets. */
   makeEvent: (id: string, sure = false) => request<EventView>("PUT", `${base(id)}/event`, { sure }),
+  /** The answer to "Is there more than one set in here?", so it isn't asked again. */
+  itIsOneSet: (id: string) => request<{ ok: true }>("POST", `${base(id)}/event/one-set`),
   /** Back to one set. 409 sets_made. */
   undoEvent: (id: string) => request<{ ok: boolean }>("DELETE", `${base(id)}/event`),
   /** Every set at once; one that has a project stays as it was made. */

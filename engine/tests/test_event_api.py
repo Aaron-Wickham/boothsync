@@ -271,3 +271,23 @@ def test_a_drive_that_can_only_copy_says_how_much_first(client, night, monkeypat
     assert r.status_code == 409 and r.json() == {"error": "needs_space", "bytes": 4000}
     assert make(client, night, copy_ok=True).status_code == 200
     assert {s["state"] for s in view(client, night)} == {"made"}
+
+
+def test_a_project_starts_as_an_event(client):  # noqa: F811
+    made = client.post("/api/projects", json={"name": "NYE", "event": True}).json()
+    assert made["event"] == {"sets": []}
+    assert client.post("/api/projects", json={"name": "Friday"}).json().get("event") is None
+    listed = {p["name"]: p["event"] for p in client.get("/api/projects").json()}
+    assert listed == {"NYE": {"sets": []}, "Friday": None}
+
+
+def test_the_list_names_each_sets_project(client, night):  # noqa: F811
+    client.put(f"/api/projects/{night}/event", json={})
+    client.put(f"/api/projects/{night}/event/sets", json={"sets": SETS})
+    client.post(f"/api/projects/{night}/event/make", json={"copy_ok": True, "sure": True})
+    wait_idle(client, night)
+    listed = {p["id"]: p for p in client.get("/api/projects").json()}
+    marks = listed[night]["event"]["sets"]
+    assert [listed[m["project_id"]]["name"] for m in marks] == ["Browny", "Marisol"]
+    # as long as the set is, not as its piece of the night
+    assert [listed[m["project_id"]]["home"]["duration_s"] for m in marks] == [18.0, 22.0]

@@ -481,7 +481,8 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 
 | Screen | White | Next |
 |---|---|---|
-| Home | Continue; with no projects, the welcome's Choose set folder…; New project only when none of them can be opened | none |
+| Home | Continue (the first card's only); New set only when no project can be opened | none |
+| Home, no projects yet | Two, and only here: Choose set folder… and Choose event folder…, equal because the choice is the question | none |
 | Import, Sync, Drops, Cuts, Motion, Color, Clips | Next, unless the screen holds something more pressing (Sync all, Accept, a drop's Yes, Make cuts, Update cuts, Re-run analysis) | white or gray |
 | Export | Save, in the bar at the bottom ("Save the full video", "Save 3 clips", "Save 4 videos"); Continue while a line from last time waits; Save something else once all is saved | none |
 | Clips, one clip open | Save clip; on the page, Add a clip for every drop with none, and Save 2 clips while selecting | gray |
@@ -790,7 +791,7 @@ Clips is not a view of the main edit. It is a page of cards, and each card opens
 
 An event:
 - **"Event"** for the whole night, **"set"** for one DJ's part of it. Never "segment", "split" as a noun, or "sub-project".
-- **"New set here"**, **"Set at playhead"**, **"Delete set"**, **"Make 4 projects"**, **"This is one set"**, and in the project's menu **"Split into sets"**.
+- **"New set here"**, **"Set at playhead"**, **"Delete set"**, **"Make 4 projects"**, **"This is one set"**, and in the project's menu **"Split into sets"**. To start: **"New set"** and **"New event"**, **"One set"** and **"A whole event"**.
 
 Drops, and the Timeline's steps:
 - **Drops**: one card per drop or possible drop; the open card asks "Is this a drop?" with "Yes" (Y) and "No" (N), "Play through", "Mark drop at {time}" (D).
@@ -837,9 +838,13 @@ Each size with its reason. They are tokens unless marked as a literal.
 - **Tracklist** (`TracklistPanel`): the empty card is the text box (its label and help sr-only), "Use this tracklist" and one "Add from…" menu (track files, DJ history, my music folder, online lookup, SoundCloud). Once there is a list, the same sources are in its More menu. Track files that play nowhere in the set are named under the list ("Not found in the set") and count in its total ("10/12"). A short playlist says "Only the first {n} came" with its fix beside it (Read again, or Connect SoundCloud…).
 
 ### Projects home
-- A left rail (`shell/HomeRail.tsx`): New project (gray; white only when no project in the list can be opened), then Projects and Settings. The main area leads with **Continue**, one card the width of the page: the newest project's picture, name, one caption, "13 songs / 9 drops / 3 cameras", where it stands and the white "Continue to {step}"; under them the set's strip (songs, drops) and the eight steps with a check on each one done.
+- A left rail (`shell/HomeRail.tsx`): **New set** (`N`) and **New event** (`E`), both gray (New set white only when no project in the list can be opened), then Projects and Settings. The main area leads with **Continue**, one card the width of the page: the newest project's picture, name, one caption, "13 songs / 9 drops / 3 cameras", where it stands and the white "Continue to {step}"; under them the set's strip (songs, drops) and the eight steps with a check on each one done.
 - **The whole card is one click target.** The Continue link stretches over it (`.project-link::after`), so there is one link to tab to and nothing clickable inside it; the card lights on hover.
-- The other projects are tiles under it (picture, name, one caption with date and length); the name is the link, a right-click or More for the rest. Find shows past 8 projects. With none: the EmptyState "Start your first project".
+- The other projects are tiles under it (picture, name, one caption with date and length); the name is the link, a right-click or More for the rest. Find shows past 8 projects and looks at set names too.
+- **An event is one card** (`screens/home/EventCard.tsx`, `lib/homeList.ts`): its name, "4 sets · 1 exported", **Open event**, **Continue**, and a tile per set in the order of the night with its picture, length and stage. Continue goes to the set that was open last, or when that is exported the next one that isn't: "Continue Marisol", or "Continue to Drops" when the name is over 24 characters. A set without a project says "No project yet" or "Off the list" and leads to Sets. The newest event takes Continue's place at the top; the others stand under "Other events". An event with no sets marked yet is a card like any project, with its three steps. Take the event off the list and its sets are ordinary projects.
+- **The first launch** (`screens/home/Welcome.tsx`): "What did you film?", and two equal panels, **One set** and **A whole event**. Each shows what goes in and what comes out (`FilmedPicture`), says it in two lines, and has its own folder button and drop.
+- **The new project dialog** (`screens/home/NewProjectDialog.tsx`) asks the same with two tiles (`FilmedTiles`), the one that was asked for picked; switching keeps the folder and the name. "New project" in the project menu and the Mac menu opens it on One set.
+- **Import asks once** when a one-set project's music is over 2 h 30 min (`MoreThanOneSet`): "Is there more than one set in here?", with **Split into sets** (white; Next waits in gray) and **It's one set**.
 
 ### Settings
 - **New projects**: **Look** and **Motion**, picture tiles both. Look has the very tiles of Cuts (`LookStrip`, the user's own after the app's four), so the words and pictures mean the same in both places. A press saves all six of its settings; settings that are no Look light no tile and say "Now: Custom". There is no Energy or Shot plan here: a Look is both.

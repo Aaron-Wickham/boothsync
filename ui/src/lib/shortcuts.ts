@@ -28,7 +28,8 @@ export const PROJECT_SHORTCUTS: Shortcut[] = [
 ];
 
 export const HOME_SHORTCUTS: Shortcut[] = [
-  { keys: "N", action: "New project" },
+  { keys: "N", action: "New set" },
+  { keys: "E", action: "New event" },
   { keys: "← → ↑ ↓", action: "Move between projects" },
   { keys: "↵", action: "Open the selected project" },
 ];
