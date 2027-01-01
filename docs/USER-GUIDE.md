@@ -48,6 +48,24 @@ When every camera is in time, Import's button reads **Next: Drops** and skips th
 | The picture is early or late | Press **Looks off?**, then **Picture is early** or **Picture is late** until it matches, then **Looks right** |
 | Needs lining up | BoothSync couldn't match it. Mark the same moment on the camera and in the music, then press **These line up** |
 
+## A whole event with several sets
+
+When the mixer and the cameras ran all night through more than one set, bring the night in once and split it. Each set becomes a project of its own.
+
+1. Make one project with the whole night in it: the long music file and every camera. Cameras that stopped, started late or split their files are fine.
+2. Open the menu at the project's name and choose **Split into sets**. The steps are now **Import, Sync, Sets**. BoothSync lines the cameras up once for the whole night.
+3. On **Sets**, play to where the first set starts and press **New set here** (`S`). Do the same for the others. A set ends where the next one starts.
+4. Name each set, and drag its edges on the timeline. When two DJs mix into each other, pull one set over the other: both keep those minutes.
+5. Check each set's cameras. A camera that filmed less than a tenth of the set starts off. One that stopped for a while says how much it filmed.
+6. Press **Make projects**, then **Open** on the set you want to edit first.
+
+Good to know:
+
+- A set's project counts time from where the set starts. It also holds up to five minutes before and after it, so you can still move its start and end later: **Start and end** on Export.
+- Your recordings are not copied. The previews are shared with the event too; on a drive that can't do that, BoothSync tells you how much room the copies need and asks first.
+- A set can't be moved on the event once it has its project. To make it again, take the project off your Projects list, then press **Make again** on Sets.
+- If it was one set after all, press **This is one set**.
+
 ## 3. Drops
 
 BoothSync finds the drops in the music. Each one has a card that asks **Is this a drop?**

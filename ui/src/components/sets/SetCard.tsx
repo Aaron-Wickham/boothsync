@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import type { EventSetView } from "../../api/types";
-import { cameraOn, edgeFits, filmedS, filmedText, locked, type Edge } from "../../lib/eventSets";
+import { cameraOn, edgeFits, filmedS, filmedText, locked, unnamed, type Edge } from "../../lib/eventSets";
 import { lengthWords } from "../../lib/lengthWords";
 import { usePlayheadSelect, type PlayheadStore } from "../../lib/playhead";
 import { formatClock } from "../../lib/timecode";
@@ -102,7 +102,7 @@ export default function SetCard({ n, set, lanes, chips, open, playhead, progress
     <>
       <span className="set-card-top">
         <b>
-          {n}. {set.name}
+          {unnamed(set.name) ? set.name : `${n}. ${set.name}`}
         </b>
         <span className="muted t-label">{lengthWords(set.end - set.start)}</span>
       </span>

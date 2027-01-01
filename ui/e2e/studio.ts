@@ -82,6 +82,38 @@ export class Studio {
     return id;
   }
 
+  /** What is true about the made-up event: the night the sets of NIGHT_SETS were played on. */
+  get night(): MadeSet & { sets: { name: string; start: number; end: number }[] } {
+    return { ...this.set, ...JSON.parse(fs.readFileSync(path.join(path.dirname(this.set.music), "night", "set.json"), "utf8")) };
+  }
+
+  /** The made-up event in a project, in time with its music: for the tests that are not about how it got there. */
+  async makeEvent(name: string): Promise<string> {
+    const { id } = await this.ask<Project>("/projects", "POST", { name });
+    await this.ask(`/projects/${id}/master`, "PUT", { path: this.night.music });
+    await this.ask(`/projects/${id}/event`, "PUT", { sure: true });
+    const cameras = new Map<string, string[]>();
+    for (const c of this.night.cameras) cameras.set(c.label, [...(cameras.get(c.label) ?? []), c.file]);
+    for (const [label, paths] of cameras) {
+      const cam = await this.ask<{ id: string }>(`/projects/${id}/cameras`, "POST", { label });
+      await this.ask(`/projects/${id}/cameras/${cam.id}/files`, "POST", { paths });
+    }
+    await expect
+      .poll(
+        async () => {
+          const p = await this.project(id);
+          const recs = p.cameras.flatMap((c) => c.recordings);
+          const jobs = await this.ask<Job[]>(`/projects/${id}/jobs`);
+          if (jobs.some((j) => j.status === "failed")) return `failed: ${JSON.stringify(jobs.filter((j) => j.status === "failed"))}`;
+          return recs.length === this.night.cameras.length && recs.every((r) => r.proxy_path && p.sync[r.id]?.status === "ok") && !jobs.some((j) => j.status === "queued" || j.status === "running") ? "ready" : "working";
+        },
+        { message: "the event is imported and synced", timeout: 180_000, intervals: [500] },
+      )
+      .toMatch(/^(ready$|failed)/);
+    expect((await this.ask<Job[]>(`/projects/${id}/jobs`)).filter((j) => j.status === "failed")).toEqual([]);
+    return id;
+  }
+
   /** What went wrong in the engine's own log. */
   complaints(): string[] {
     return fs.readFileSync(this.log, "utf8").split("\n").filter((l) => /^Traceback| ERROR |^ERROR/.test(l));
@@ -204,16 +236,17 @@ export async function goTo(page: Page, step: string): Promise<void> {
   await expect(link).toHaveAttribute("aria-current", /.+/);
 }
 
-/** Press the ruler at `t` seconds of the set, with Snap off: it would land on the beat. Answers where the playhead went (a pixel is about a fifth of a second). */
+/** Press the ruler at `t` seconds of the set, with Snap off (an event's Sets step has none): it would land on the beat. Answers where the playhead went (a pixel is about a fifth of a second). */
 export async function seek(page: Page, t: number): Promise<number> {
   const ruler = page.getByRole("slider", { name: "Playhead" });
   const snap = page.getByRole("button", { name: "Snap", exact: true });
-  await expect(snap).toBeEnabled();
-  if ((await snap.getAttribute("aria-pressed")) === "true") await snap.click();
+  await expect(ruler).toBeVisible();
+  if (!page.url().endsWith("/sets")) await expect(snap).toBeEnabled();
+  if ((await snap.count()) && (await snap.getAttribute("aria-pressed")) === "true") await snap.click();
   const box = (await ruler.boundingBox())!;
   const value = async (a: string) => Number(await ruler.getAttribute(`aria-${a}`));
   const [from, to] = [await value("valuemin"), await value("valuemax")];
   await page.mouse.click(box.x + ((t - from) / (to - from)) * box.width, box.y + box.height / 2);
-  await expect.poll(async () => Math.abs((await value("valuenow")) - t), { message: `the playhead is at ${t} s` }).toBeLessThan(0.2);
+  await expect.poll(async () => Math.abs((await value("valuenow")) - t), { message: `the playhead is at ${t} s` }).toBeLessThan(Math.max(0.2, (to - from) / box.width));
   return value("valuenow");
 }

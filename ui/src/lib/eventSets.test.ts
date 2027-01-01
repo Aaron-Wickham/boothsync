@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EventSetView } from "../api/types";
 import { cam, project, rec, sync } from "../test/fixtures";
-import { cameraOn, edgeFits, filmedS, filmedText, missing, moveEdge, newSet, shared } from "./eventSets";
+import { cameraOn, edgeFits, filmedS, filmedText, missing, moveEdge, newSet, numbered, shared } from "./eventSets";
 import { laneData } from "./timeline";
 
 const H = 3600;
@@ -43,17 +43,23 @@ describe("which cameras a set gets", () => {
     expect(cameraOn(booth, { ...over, cameras: { booth: false } })).toBe(false);
   });
   it("says what is missing", () => {
-    expect(missing(first, lanes)).toBeNull();
-    expect(missing({ ...first, name: " " }, lanes)).toBe("name this set");
-    expect(missing({ ...first, cameras: { booth: false, crowd: false } }, lanes)).toBe("turn on a camera");
+    expect(missing(first, lanes, 9000)).toBeNull();
+    expect(missing({ ...first, name: " " }, lanes, 9000)).toBe("name this set");
+    expect(missing({ ...first, cameras: { booth: false, crowd: false } }, lanes, 9000)).toBe("turn on a camera");
+    expect(missing(first, lanes, 4000)).toBe("keep it inside the music");
   });
 });
 
 describe("edges", () => {
-  it("a new set ends where the next one starts, or with the music, and takes a free name", () => {
+  it("sets nobody named are numbered in the order of the night, and a name is kept", () => {
+    const names = (...s: EventSetView[]) => numbered(s).map((x) => x.name);
+    expect(names(set("a", 500, 900, { name: "Set 1" }), set("b", 0, 500, { name: "" }), set("c", 200, 600, { name: "Marisol" }))).toEqual(["Set 1", "Marisol", "Set 3"]);
+    expect(names(set("a", 0, 100, { name: "" }), set("b", 100, 200, { name: "Set 1", state: "made" }))).toEqual(["Set 2", "Set 1"]);
+  });
+  it("a new set ends where the next one starts, or with the music", () => {
     const sets = [set("a", 0, 3600, { name: "Set 2" }), set("b", 5000, 9000, { name: "Opener" })];
     const s = newSet(sets, 3500.04, 9000.07)!;
-    expect([s.start, s.end, s.name]).toEqual([3500, 5000, "Set 3"]);
+    expect([s.start, s.end]).toEqual([3500, 5000]);
     expect(newSet(sets, 6000, 9000.07)!.end).toBe(9000);
     expect(newSet(sets, 8995, 9000.07)).toBeNull();
   });

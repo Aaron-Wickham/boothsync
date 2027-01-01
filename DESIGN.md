@@ -383,7 +383,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - Under the bar, only what needs saying: a camera noticeably off its ask ("GOPRO 1 in the cut now: 30%") and the engine's reason.
 
 ### StepTrail (the app bar's step bar)
-- **Purpose**: the project's eight steps with done (a check) and current: Import, Sync, Drops, Cuts, Motion, Color, Clips, Export (`projectSteps` in `lib/steps.ts`; ⌥1–8 go to them). Drops to Export are six routes of the Timeline screen (`/p/:id/drops`, `cuts`, `motion`, `colour`, `clips`, `export`); Clips and Export are pages of their own, without the timeline; the old `/timeline?step=` redirects to the matching one (Drops if none).
+- **Purpose**: the project's eight steps with done (a check) and current: Import, Sync, Drops, Cuts, Motion, Color, Clips, Export (`projectSteps` in `lib/steps.ts`; ⌥1–8 go to them). A whole event has three: Import, Sync, Sets (`EVENT_STEPS`; ⌥1–3); Sets is done once every marked set has its project. Drops to Export are six routes of the Timeline screen (`/p/:id/drops`, `cuts`, `motion`, `colour`, `clips`, `export`); Clips and Export are pages of their own, without the timeline; the old `/timeline?step=` redirects to the matching one (Drops if none).
 - **Done rules**: Import is done when Continue would be enabled. Sync is done when every usable recording (online, not failed: the set Import counts) is synced or set by hand and nothing needs a look; with no usable recording it is not done. The engine says the rest (`GET /steps`, `api/steps.py`) on Import and Sync and until the Timeline has loaded; from then on the Timeline reports it live (`TimelineStatus`). The Projects home's card marks its steps by the same answer. Drops is done when every found drop has a yes (a no removes it); the possible drops after that are optional. It carries the count of drops still waiting for an answer as a badge, the same number as the Drops strip, panel and the song map's "to check"; Cuts, Motion and Color are done once an edit exists; Export is done once an export has been written since the edit last changed (the engine's `done`); Clips is done once there is a clip and every clip has been exported since it last changed (`clipsStepDone`).
 - **Look**: `.step-trail`; `.trail-step.current` is `--text` 600 with an accent underline; `.trail-step.done` shows a green check. An optional `badge` (the `Badge` primitive) follows the label: Sync carries its live attention count.
 - **ARIA**: a `nav` named "Project steps"; the current step has `aria-current="page"`; a done step is read "{step}, done", the current one too; `name` overrides the link's name ("Sync, 2 need attention").
@@ -591,6 +591,15 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - A step has one accent button on screen in total. `panelAmber` and `sidePrimary` in `TimelineScreen` decide: when the side panel shows its own primary (Make it a drop, Re-run analysis, Make cuts / Update cuts), Next goes gray. When Next is white, the panel's buttons are secondary (see Next pill for each screen).
 - A tour card's Next is the one accepted exception (see Tour).
 
+### A whole event (Sets)
+- **One night, split into normal projects.** An event is a project with Import, Sync and Sets. It is never analyzed, cut or exported itself: each set marked on it becomes a project that works like any other. An event opened on any Timeline step goes to Sets.
+- **A set is a block on the timeline and a card in the panel**, and both show the same one picked. `S` or **New set here** starts one at the playhead; it ends where the next one starts, or with the music. Each edge drags by itself: pulling one over a neighbor leaves the neighbor alone, and the minutes both have are shaded on the music (`shared`). Neighbors' blocks take two rows, so both edges of a handover can be held.
+- **Numbers by the clock.** A set nobody named is "Set 1", "Set 2" in the order of the night, and is numbered again when one is added before it (`numbered`). A name that was typed stays.
+- **Cameras say what they filmed.** Every camera has a switch. One that filmed a tenth of the set or more starts on. "Filmed 53 min of 1 h 8 min" shows only when some is missing; "Wasn't recording" has no working switch.
+- **The one white button** is "Make 4 projects", or what is missing instead: "Opener: turn on a camera". A made set is locked and offers **Open**; a failed one says why under its card; one taken off the Projects list offers **Put back** and **Make again**. **This is one set** is there until the first project is made.
+- **It asks twice at most**: when recordings still need a look ("Make them anyway", "Go to Sync"), and when the drive can't share files between folders, with the size ("Use 5.0 GB").
+- **A set's clock starts with the set** (`lib/setClock.ts`, `set_clock.py`). Its project holds up to five of its neighbors' minutes on each side, so an edge can still move. Everything shown, typed or told to an AI counts from the set's start, with "−" before it. Songs, drops and To check leave the neighbors' out. The project opens at 0:00, and its ruler covers its own piece, never the cameras' whole night. Times in code stay seconds of the music file: go through `shown` and `typed`.
+
 ### A check, not a tool (Sync)
 - **The app does the work, and says so first.** The header is the verdict ("All 3 cameras are in time with the music"). Moving a camera by hand is never offered as a step: it is behind "Looks off?" or shows because BoothSync itself is not sure.
 - **All cameras first** (`components/SyncAll.tsx`). With two or more cameras placed, the list starts with an "All cameras" row, and it is the one open when nothing needs a look: every camera's picture in a grid (two across, three from five), the room sound as its shape, one **Play to check** and "The hands should match the music." The music plays 8 seconds on a loop with every picture running along; a room sound that was recording plays with it, so an echo is heard. **Play from** Start / Middle / End (a segmented row) moves the spot inside the stretch the cameras share: a camera that slips shows at the end. A camera's name on its picture opens that camera alone; one that needs a look is outlined in `--st-review` and named "… needs a look". The row itself says "Play them together" or "2 need a look".
@@ -779,6 +788,10 @@ Clips is not a view of the main edit. It is a page of cards, and each card opens
 - **Confidence**: "{n}% sure" ("95% sure").
 - **Cuts**: "Make cuts" the first time, "Update cuts" when the music or sync changed, "Re-cut" to make some again. "Reset camera mix" in the panel and in its menu.
 
+An event:
+- **"Event"** for the whole night, **"set"** for one DJ's part of it. Never "segment", "split" as a noun, or "sub-project".
+- **"New set here"**, **"Set at playhead"**, **"Delete set"**, **"Make 4 projects"**, **"This is one set"**, and in the project's menu **"Split into sets"**.
+
 Drops, and the Timeline's steps:
 - **Drops**: one card per drop or possible drop; the open card asks "Is this a drop?" with "Yes" (Y) and "No" (N), "Play through", "Mark drop at {time}" (D).
 - **Undo / Redo** keep those two names; the title carries the action ("Undo Not a drop") or "Nothing to undo".
@@ -845,6 +858,11 @@ Each size with its reason. They are tokens unless marked as a literal.
 - Spots strip: 6px dots, agreeing spots filled muted, ones that disagree hollow, the chosen spot an accent ring (it marks the playhead). Spots beyond ±1 frame are triangles at the edge, so a clamp never reads as exactly one frame. Visited spots dim.
 - Waveform: the music `--wave-master` filled, camera a 1.5px `--wave-cam` line, an accent playhead while auditioning. Beats mode (the default view at every span) draws each trace's onset envelope. The legend is the waveform's title ("Filled: the music · line: {camera} · drag the line to move it"), not a line under it. Draggable (`.waveform.draggable`, ew-resize) while a result can be nudged. At 250 ms frames are 1px `--border` gridlines.
 - Engine: `POST /api/projects/{id}/sync/{rec}/unaccept` restores the pre-accept result (`PreAccept` on the sync result: status and accepted overlaps); 409 `not_undoable` when nothing was held. A nudge, a re-sync or a hand offset clears it.
+
+### Sets
+- Pictures, transport, timeline and a 320px panel, as on the Timeline steps; the sizes come from the same tokens. No Snap, no View menu and no rows to fold.
+- Rows: ruler 28, Sets 80 (two rows of 34px blocks, the picked one white with dark text), Music 56, 28 per camera with its footage as a 12px bar in the camera's color. A long camera name makes its row taller, never the bar.
+- A card: 12px inside, the name and length on one line, cameras under it. The picked card opens on a lighter gray with the name field, Starts and Ends, and the switches.
 
 ### Timeline (Drops / Cuts / Motion / Color / Clips / Export)
 One screen with six steps, each its own route, over one mounted timeline (see Patterns). The step sets the Next pill, the lit rows and the side panel.

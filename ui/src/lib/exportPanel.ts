@@ -1,4 +1,5 @@
 /** The Export panel's words and limits, kept apart from the component so they read as plain rules. */
+import { shown } from "./setClock";
 import { ApiError } from "../api/client";
 import type { AnalysisView, ExportBlockedReason, ExportSequenceFacts, ExportSettings, ExportView, LastExport, Project, RoomCamera } from "../api/types";
 import { timeoutText } from "./errors";
@@ -31,6 +32,12 @@ export function clock(t: number): string {
   const m = Math.floor((s % 3600) / 60);
   const ss = String(s % 60).padStart(2, "0");
   return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+/** A place in the music, on the set's clock (lib/setClock); the one over it is for how long something lasts. */
+export function clockAt(t: number): string {
+  const s = Math.round(shown(t));
+  return s < 0 ? `\u2212${clock(-s)}` : clock(s);
 }
 
 /** The sizes people call by a word; any other is said as W×H. */

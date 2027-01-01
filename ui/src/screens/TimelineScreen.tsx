@@ -157,8 +157,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const lanes = useMemo(() => laneData(project, jobs), [project, jobs]);
   const masterDuration = project.master_audio?.duration_s ?? 0;
   const master: MasterState = !project.master_audio ? "unset" : project.master_offline ? "offline" : "ok";
+  // an event's set is as long as its piece of the music: its cameras filmed the whole night
   // by value: lanes are recomputed on every job event, and a new extent object must not move the clock
-  const rawExtent = timelineExtent(masterDuration, lanes);
+  const rawExtent = timelineExtent(masterDuration, project.from_event ? [] : lanes);
   const extent = useMemo<View>(() => ({ start: rawExtent.start, end: rawExtent.end }), [rawExtent.start, rawExtent.end]);
   const outputAspect = project.settings.width / project.settings.height || 16 / 9;
   const gate = useMemo(() => {
@@ -255,7 +256,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
 
   const { ms, setSelection } = map;
   const mapData = ms.data;
-  useOpeningPlace(project.id, mapData?.grid_stats?.music_start ?? null, playback);
+  useOpeningPlace(project.id, project.from_event?.zero_s ?? mapData?.grid_stats?.music_start ?? null, playback);
   const { walkable, progress } = useDropsStatus(ms, setStatus);
   // the song map and the EDIT lane share the side panel: choosing in one clears the other
   const selectShots = useCallback(

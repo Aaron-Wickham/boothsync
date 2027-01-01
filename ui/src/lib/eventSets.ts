@@ -47,18 +47,27 @@ export function filmedText(lane: LaneInfo, s: Span): string | null {
 }
 
 /** What the set still needs, in the words of its button; null when its project can be made. */
-export function missing(s: EventSetView, lanes: LaneInfo[]): string | null {
+export function missing(s: EventSetView, lanes: LaneInfo[], duration: number): string | null {
   if (!s.name.trim()) return "name this set";
+  if (s.start < 0 || s.end > duration + 0.05) return "keep it inside the music"; // shorter music since
   return lanes.some((l) => cameraOn(l, s)) ? null : "turn on a camera";
 }
 
 export const inOrder = (sets: EventSetView[]) => [...sets].sort((a, b) => a.start - b.start || a.end - b.end);
 
-function freeName(sets: EventSetView[]): string {
-  const taken = new Set(sets.map((s) => s.name.trim().toLowerCase()));
-  let n = sets.length + 1;
-  while (taken.has(`set ${n}`)) n++;
-  return `Set ${n}`;
+/** Not named by anyone yet: "Set 2". */
+export const unnamed = (name: string) => /^(Set \d+)?$/.test(name.trim());
+
+/** In the order of the night, and the ones nobody named numbered by it ("Set 1" is never the third). */
+export function numbered(sets: EventSetView[]): EventSetView[] {
+  const taken = new Set(sets.filter((s) => locked(s) || !unnamed(s.name)).map((s) => s.name.trim()));
+  return inOrder(sets).map((s, i) => {
+    if (locked(s) || !unnamed(s.name)) return s;
+    let n = i + 1;
+    while (taken.has(`Set ${n}`)) n++;
+    taken.add(`Set ${n}`);
+    return s.name === `Set ${n}` ? s : { ...s, name: `Set ${n}` };
+  });
 }
 
 /** A set from `at` to where the next one starts, or to the end of the music; null where there is no room for one. */
@@ -68,7 +77,7 @@ export function newSet(sets: EventSetView[], at: number, duration: number): Even
   if (last - start < MIN_SET_S) return null;
   const end = Math.min(last, ...sets.map((s) => s.start).filter((t) => t - start >= MIN_SET_S));
   const id = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
-  return { id, name: freeName(sets), start, end, cameras: {}, project_id: null, folder: null, state: "none", on: [], not_ready: null, filmed_s: {}, progress: null, error: null, error_code: null };
+  return { id, name: "", start, end, cameras: {}, project_id: null, folder: null, state: "none", on: [], not_ready: null, filmed_s: {}, progress: null, error: null, error_code: null };
 }
 
 /** The set with one edge moved to `t`: to a tenth, inside the music, never shorter than a set can be. No other set moves. */

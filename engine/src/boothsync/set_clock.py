@@ -42,6 +42,8 @@ def within_set(a: EffectiveAnalysis) -> EffectiveAnalysis:
     lo, hi = a.music_span
     at = lambda t: lo - 1e-3 <= t < hi  # noqa: E731
     return a.model_copy(update={
+        # where a project opens, and what the editor and exports call the music
+        "grid_stats": a.grid_stats.model_copy(update={"music_start": lo, "music_end": hi}),
         "drops": [d for d in a.drops if at(d.t)], "songs": inside(a.songs, a.music_span, EDGE_S) or a.songs,
         "parts": inside(a.parts, a.music_span, 1.0), "missed": [m for m in a.missed if at(m.t)],
         "song_maybes": [t for t in a.song_maybes if at(t)]})

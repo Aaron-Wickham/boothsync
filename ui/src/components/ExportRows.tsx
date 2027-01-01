@@ -7,7 +7,7 @@ import type { AuditionPlayer } from "../lib/audition";
 import { useEngineLost } from "../lib/engine";
 import { describeError } from "../lib/errors";
 import { soundSettings } from "../lib/exportExtras";
-import { analysisBlock, blockedText, clock as fmtClock, endsNotes, type ErrorWords, FADE_DEFAULTS, fadeMax, roomCamera, roomListen, secs } from "../lib/exportPanel";
+import { analysisBlock, blockedText, clockAt, endsNotes, type ErrorWords, FADE_DEFAULTS, fadeMax, roomCamera, roomListen, secs } from "../lib/exportPanel";
 import { colourSummary } from "../lib/grading";
 import { findRoom } from "../lib/roomSound";
 import { COPY } from "../lib/songMap";
@@ -120,8 +120,8 @@ export function musicMenuItems(view: ExportView, music: MusicEdges | undefined):
   const [m0, m1] = view.music;
   const off = !!music.off;
   const items: MenuItem[] = [
-    { label: "Music starts at the start of the file", detail: "0:00", disabled: off || m0 <= 0.05, hint: off ? music.off ?? undefined : undefined, onSelect: () => music.set("start", 0) },
-    { label: "Music ends at the end of the file", detail: fmtClock(music.duration), disabled: off || m1 >= music.duration - 0.05, onSelect: () => music.set("end", music.duration) },
+    { label: "Music starts at the start of the file", detail: clockAt(0), disabled: off || m0 <= 0.05, hint: off ? music.off ?? undefined : undefined, onSelect: () => music.set("start", 0) },
+    { label: "Music ends at the end of the file", detail: clockAt(music.duration), disabled: off || m1 >= music.duration - 0.05, onSelect: () => music.set("end", music.duration) },
   ];
   if (music.edited.start || music.edited.end)
     items.push({
@@ -145,13 +145,13 @@ function MusicLine({ view, music }: { view: ExportView; music: MusicEdges }) {
   return (
     <>
       <Row label="Music" aligned>
-        <span className="t-data" title={music.edited.start || music.edited.end ? "Set by you" : "Where BoothSync found the music"}>{`${fmtClock(m0)} – ${fmtClock(m1)}`}</span>
+        <span className="t-data" title={music.edited.start || music.edited.end ? "Set by you" : "Where BoothSync found the music"}>{`${clockAt(m0)} – ${clockAt(m1)}`}</span>
       </Row>
       <div className="btn-row">
-        <Button disabled={!!off} aria-describedby={off ? `${id}-off` : undefined} title={`Music starts at the playhead (${fmtClock(music.now())})`} onClick={() => music.set("start", Math.max(0, music.now()))}>
+        <Button disabled={!!off} aria-describedby={off ? `${id}-off` : undefined} title={`Music starts at the playhead (${clockAt(music.now())})`} onClick={() => music.set("start", Math.max(0, music.now()))}>
           Start at playhead
         </Button>
-        <Button disabled={!!off} aria-describedby={off ? `${id}-off` : undefined} title={`Music ends at the playhead (${fmtClock(music.now())})`} onClick={() => music.set("end", Math.min(music.duration, music.now()))}>
+        <Button disabled={!!off} aria-describedby={off ? `${id}-off` : undefined} title={`Music ends at the playhead (${clockAt(music.now())})`} onClick={() => music.set("end", Math.min(music.duration, music.now()))}>
           End at playhead
         </Button>
       </div>
@@ -223,7 +223,7 @@ export function Ends({ view, patch, music, picture, wave, watch }: {
   watch: ReactNode;
 }) {
   return (
-    <Section title="Start and end" lazy value={`${fmtClock(view.effective!.start)} – ${fmtClock(view.effective!.end)}`} tip="How much of the room before and after the music.">
+    <Section title="Start and end" lazy value={`${clockAt(view.effective!.start)} – ${clockAt(view.effective!.end)}`} tip="How much of the room before and after the music.">
       {picture}
       {watch}
       <div className="group">

@@ -23,13 +23,13 @@
 .set-grip:hover::after { opacity: 1; }
 .sets-shared { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--text) 9%, transparent); pointer-events: none; }
 .sets-cam { position: relative; height: var(--lane-h); overflow: hidden; background: var(--bg); border-bottom: 1px solid var(--border); cursor: ew-resize; }
-.sets-cam > span { position: absolute; top: var(--sp-2); bottom: var(--sp-2); border-radius: var(--r-sm); }
+.sets-cam > span { position: absolute; top: calc(50% - var(--sp-3) / 2); height: var(--sp-3); border-radius: var(--r-sm); }
 
 .sets-panel > .panel-body { padding: var(--sp-3); }
 .sets-how { margin: 0 0 var(--sp-2); }
 .sets-panel > .panel-foot { display: grid; gap: var(--sp-2); }
 .sets-panel > .panel-foot > .btn { width: 100%; height: auto; min-height: var(--ctl-h); white-space: normal; overflow-wrap: anywhere; }
-.set-cards { display: flex; flex-direction: column; gap: var(--sp-2); }
+.set-cards { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-2); }
 .set-card { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-md); background: var(--surface-2); }
 .set-card[data-open] { background: var(--surface-3); }
 .set-card-pick { display: flex; flex-direction: column; gap: var(--sp-1); width: 100%; padding: 0; border: 0; background: none; color: inherit; font: var(--type-body); text-align: left; }
@@ -42,6 +42,10 @@ button.set-card-pick::after { content: ""; position: absolute; inset: calc(-1 * 
 .set-card-top > b { min-width: 0; overflow-wrap: anywhere; }
 .set-card-top > .muted { flex: none; }
 .set-open, .set-delete { align-self: flex-start; }
+.set-delete { margin-left: calc(-1 * var(--sp-3)); } /* its word lines up with the rows over it */
+/* on the open card's own gray, a field and a button need the next ones */
+.set-card .input { background: var(--bg); }
+.set-ends > .btn { background: var(--surface-4); }
 .set-ends { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--sp-2); font: var(--type-control); }
 .set-ends[data-locked] { grid-template-columns: auto 1fr; }
 .set-camera { display: flex; width: 100%; padding: var(--sp-1) 0; text-align: left; cursor: pointer; }

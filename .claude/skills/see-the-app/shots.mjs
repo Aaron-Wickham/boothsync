@@ -40,6 +40,8 @@ let screens = [
 // the first clip, open (when the project has one)
 try {
   const pj = await (await fetch(`${url}/api/projects/${project}`)).json();
+  // a whole event has three steps
+  if (pj.event) screens = [...screens.slice(0, 4), ["sets", p("sets")]];
   if (pj.clips?.[0]) screens.push(["clip-open", p(`clips/${pj.clips[0].id}`)]);
 } catch {
   throw new Error(`No engine at ${url}. Start one: .claude/skills/see-the-app/scratch.sh start "<project folder>"`);

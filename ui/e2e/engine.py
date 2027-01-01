@@ -30,18 +30,45 @@ def own_place() -> int:
     return port
 
 
+def piece_of(facts: dict, project_dir: Path) -> tuple[dict, float, float] | None:
+    """(what is true about the event, where the piece begins, its length) for a project made from a set of the event."""
+    p = json.loads((project_dir / "project.json").read_text())
+    if not p.get("from_event"):
+        return None
+    mine = p["from_event"]
+    event = json.loads((Path(os.environ["BOOTHSYNC_HOME"]) / "projects.json").read_text())[mine["event_id"]]
+    marked = next(s for s in json.loads((Path(event["folder"]) / "project.json").read_text())["event"]["sets"] if s["id"] == mine["set_id"])
+    night = json.loads((Path(facts["music"]).parent / "night" / "set.json").read_text())
+    return night, marked["start"] - mine["zero_s"], p["master_audio"]["duration_s"]
+
+
 def know_the_set(facts: dict) -> None:
+    import soundfile as sf
+
     from boothsync.analysis import pipeline, stems
     from boothsync.analysis.beats import RawBeats
 
     def separate(master: Path, out_dir: Path, progress) -> stems.Stems:
         out_dir.mkdir(parents=True, exist_ok=True)
-        paths = {n: Path(shutil.copy(Path(facts["stems"]) / f"{n}.wav", out_dir / f"{n}.wav")) for n in stems.STEM_NAMES}
+        whole, a, seconds = piece_of(facts, project_of(out_dir)) or (facts, 0.0, None)
+        paths = {}
+        for n in stems.STEM_NAMES:
+            x, sr = sf.read(Path(whole["stems"]) / f"{n}.wav", start=round(a * 22050), frames=-1 if seconds is None else round(seconds * 22050))
+            paths[n] = out_dir / f"{n}.wav"
+            sf.write(paths[n], x, sr, subtype="PCM_16")
         progress(1.0, "Splitting the song")
         return stems.Stems(paths=paths)
 
+    def project_of(folder: Path) -> Path:
+        return next(d for d in (folder, *folder.parents) if (d / "project.json").is_file())
+
+    def track_beats(master: Path, project_dir: Path, progress) -> RawBeats:
+        whole, a, seconds = piece_of(facts, project_of(project_dir)) or (facts, 0.0, None)
+        inside = lambda times: [t - a for t in times if seconds is None or 0 <= t - a < seconds]  # noqa: E731
+        return RawBeats(beats=inside(whole["beats"]), downbeats=inside(whole["downbeats"]))
+
     pipeline.DEFAULT_STEPS = pipeline.Steps(
-        track_beats=lambda master, project_dir, progress: RawBeats(beats=facts["beats"], downbeats=facts["downbeats"]),
+        track_beats=track_beats,
         separate=separate)
 
 

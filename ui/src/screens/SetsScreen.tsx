@@ -123,7 +123,7 @@ export default function SetsScreen() {
   };
   const toMake = sets.filter((s) => !locked(s));
   const making = sets.filter((s) => s.state === "making");
-  const blocked = toMake.map((s) => ({ s, why: missing(s, lanes) })).find((x) => x.why);
+  const blocked = toMake.map((s) => ({ s, why: missing(s, lanes, duration) })).find((x) => x.why);
   const why = !sets.length ? "Mark a set first" : blocked ? `${blocked.s.name}: ${blocked.why}` : null;
   const progressOf = (s: EventSetView) => live.find((j) => j.kind === "split" && j.target === s.id && j.status === "running")?.progress ?? null;
 
@@ -279,7 +279,7 @@ export default function SetsScreen() {
                   why={s.state === "failed" ? jobErrorReason({ error: s.error, error_code: s.error_code ?? undefined, retryable: true }) : null}
                   busy={busy || readOnly}
                   onOpen={() => openCard(s)}
-                  onName={(name) => edit(s.id, "rename a set", (x) => ({ ...x, name: name.trim() || `Set ${i + 1}` }))}
+                  onName={(name) => edit(s.id, "rename a set", (x) => ({ ...x, name: name.trim() }))}
                   onEdge={(edge, t) => moveTo(s.id, edge, t)}
                   onCamera={(id, on) => edit(s.id, on ? "turn a camera on" : "turn a camera off", (x) => ({ ...x, cameras: { ...x.cameras, [id]: on } }))}
                   onDelete={() => remove(s)}

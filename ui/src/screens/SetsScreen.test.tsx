@@ -93,7 +93,7 @@ describe("Sets", () => {
     seek(1000);
     fireEvent.keyDown(window, { key: "s", code: "KeyS" });
     await waitFor(() => expect(a.putEventSets).toHaveBeenCalled());
-    expect(sent()).toEqual([expect.objectContaining({ name: "Set 2", start: 1000, end: 3800 }), expect.objectContaining({ id: "s2", start: 3800 })]);
+    expect(sent()).toEqual([expect.objectContaining({ name: "Set 1", start: 1000, end: 3800 }), expect.objectContaining({ id: "s2", start: 3800 })]);
     expect(within(panel()).getByRole("button", { name: "Make 2 projects" })).toBeEnabled();
     fireEvent.keyDown(window, { key: "z", code: "KeyZ", metaKey: true });
     await waitFor(() => expect(sent().map((s) => s.id)).toEqual(["s2"]));

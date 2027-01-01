@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, isAborted, ownChanges } from "../api/client";
 import type { EventSetView, EventView, MakeSetsBody } from "../api/types";
 import { useEngineEvents } from "./engine";
-import { inOrder, sent } from "./eventSets";
+import { numbered, sent } from "./eventSets";
 import { useAbortScope } from "./useAbortScope";
 
 interface Step {
@@ -99,7 +99,7 @@ export function useEvent(projectId: string, onError: (e: unknown) => void) {
   const change = useCallback(
     (label: string, next: (sets: EventSetView[]) => EventSetView[], key = "") => {
       const before = now.current;
-      const after = inOrder(next(before));
+      const after = numbered(next(before));
       const at = performance.now();
       const joined = key !== "" && together.current.key === key && at - together.current.at < TOGETHER_MS && history.current.undo.length > 0;
       together.current = { key, at };

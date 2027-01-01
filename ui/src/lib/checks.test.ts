@@ -52,6 +52,16 @@ describe("findChecks", () => {
   });
 });
 
+describe("an event's set", () => {
+  it("leaves its neighbours' minutes alone, and a song that began there shows where the set starts", () => {
+    const held = { flags: ["held_unsure"] as Shot["flags"] };
+    const data = { ...map([], [song(290, 310), song(310, 600, "A")]), zero_s: 300, music_span: [300, 600] } as AnalysisData;
+    const shots = [shot(100, 120, held), shot(290, 300, held), shot(400, 420, held), shot(600, 640, held)];
+    expect(find({ data, edit: edit(shots) }).map((c) => [c.kind, c.t])).toEqual([["song", 300], ["cut", 400]]);
+    expect(find({ data: { ...data, zero_s: null }, edit: edit(shots) })).toHaveLength(5);
+  });
+});
+
 describe("the list", () => {
   const c = (t: number, key = `cut:${t}`) => ({ kind: "cut", key, t, text: "x", shot: { start: t, end: t + 6 } }) as Check;
   it("a drop is checked by its yes, the rest by It's fine", () => {

@@ -8,6 +8,8 @@ engine/tests/test_preview_is_export.py measures, turned around for each camera s
 counts the camera's own seconds in light and dark cells, so a wrong camera or a wrong second is a wrong picture.
 
 Writes music.wav, <Camera>/<camera>.mp4, stems/*.wav (the parts the music was mixed from) and set.json (what is true about it all).
+night/ has the same for a whole event: the music four times over, each at a speed of its own so no minute sounds like another,
+and four cameras, one of which stopped for a while and one of which began late.
 """
 from __future__ import annotations
 
@@ -37,6 +39,16 @@ CAMERAS = [  # name, the music's time when it began to film, how long it filmed
     ("Crowd", 5.437, 150.0),
     ("Decks", 11.25, 140.0),
 ]
+
+SPEEDS = [1.0, 0.94, 1.06, 0.97]  # the event's music: the set's again and again
+NIGHT = [  # the event's cameras: name, and each time it filmed (the music's time when it began, how long)
+    ("Booth", [(-3.2, 690.0)]),
+    ("Crowd", [(5.437, 190.0), (262.3, 420.0)]),
+    ("Decks", [(11.25, 660.0)]),
+    ("Roamer", [(250.5, 430.0)]),
+]
+NIGHT_SIZE = (640, 360)
+NIGHT_SETS = [("Opener", 0.0, 255.0), ("Marisol", 240.0, 480.0), ("Closer", 470.0, 670.0)]  # who played when; the handovers are shared
 
 COLS, ROWS = 8, 6
 LEVELS = np.linspace(0.05, 0.92, COLS)
@@ -111,8 +123,8 @@ def patches(cam: int) -> np.ndarray:
     return LEVELS[None, :, None] * np.roll(HUES, cam, axis=0)[:, None, :]
 
 
-def picture(cam: int, second: int) -> bytes:
-    w, h = SIZE
+def picture(cam: int, second: int, size: tuple[int, int]) -> bytes:
+    w, h = size
     grid = np.concatenate([patches(cam), np.zeros((1, COLS, 3))])
     for k in range(COLS):
         grid[ROWS, k] = CELL[(second >> k) & 1]
@@ -121,11 +133,11 @@ def picture(cam: int, second: int) -> bytes:
     return (grid[ys][:, xs] * 255).round().astype(np.uint8).tobytes()
 
 
-def film(folder: Path, cam: int, name: str, sound: np.ndarray, seconds: float) -> Path:
+def film(folder: Path, cam: int, name: str, sound: np.ndarray, seconds: float, size: tuple[int, int] = SIZE, take: str = "") -> Path:
     (folder / name).mkdir(exist_ok=True)  # the app names a camera after its folder
-    wav, out = folder / f"{name}.sound.wav", folder / name / f"{name.lower()}.mp4"
+    wav, out = folder / f"{name}{take}.sound.wav", folder / name / f"{name.lower()}{take}.mp4"
     sf.write(wav, np.clip(sound, -1, 1), SR, subtype="PCM_16")
-    w, h = SIZE
+    w, h = size
     # one picture a second goes in, and each is shown for a second
     ffmpeg = subprocess.Popen(
         ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", "1", "-i", "-", "-i", str(wav),
@@ -134,7 +146,7 @@ def film(folder: Path, cam: int, name: str, sound: np.ndarray, seconds: float) -
          "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
          "-c:a", "aac", "-b:a", "192k", "-t", f"{seconds}", str(out)], stdin=subprocess.PIPE)
     for s in range(int(seconds) + 1):
-        ffmpeg.stdin.write(picture(cam, s))
+        ffmpeg.stdin.write(picture(cam, s, size))
     ffmpeg.stdin.close()
     if ffmpeg.wait():
         raise SystemExit(f"ffmpeg could not make {out.name}")
@@ -142,16 +154,43 @@ def film(folder: Path, cam: int, name: str, sound: np.ndarray, seconds: float) -
     return out
 
 
+def write(folder: Path, mix: np.ndarray, stems: dict[str, np.ndarray]) -> None:
+    sf.write(folder / "music.wav", np.stack([mix, mix], axis=1), SR, subtype="PCM_16")
+    (folder / "stems").mkdir(exist_ok=True)
+    for name, x in stems.items():
+        sf.write(folder / "stems" / f"{name}.wav", resample_poly(x, 1, SR // STEM_SR), STEM_SR, subtype="PCM_16")
+
+
+def night(folder: Path, stems: dict[str, np.ndarray], beats: list[float], firsts: list[float]) -> None:
+    folder.mkdir(exist_ok=True)
+    n = len(next(iter(stems.values())))
+
+    def faster(x: np.ndarray, by: float) -> np.ndarray:
+        at = np.arange(int(n / by)) * by
+        return np.interp(at, np.arange(n), x)
+
+    starts = np.cumsum([0.0, *(int(n / v) / SR for v in SPEEDS)])
+    all_of = lambda times: [float(a + t / v) for a, v in zip(starts, SPEEDS) for t in times]  # noqa: E731
+    parts = {k: np.concatenate([faster(x, v) for v in SPEEDS]) for k, x in stems.items()}
+    mix = sum(parts.values())
+    write(folder, mix, parts)
+    takes = [(i, name, k, start, seconds) for i, (name, filmed) in enumerate(NIGHT) for k, (start, seconds) in enumerate(filmed)]
+    with ThreadPoolExecutor(4) as pool:
+        files = list(pool.map(lambda x: film(folder, x[0], x[1], heard(mix, x[3], x[4], seed=10 + x[0] * 2 + x[2]), x[4], NIGHT_SIZE, f"-{x[2] + 1}"), takes))
+    cameras = [{"label": name, "file": str(file), "offset_s": start, "seconds": seconds, "patches": patches(i).reshape(-1, 3).tolist()}
+               for (i, name, _, start, seconds), file in zip(takes, files)]
+    (folder / "set.json").write_text(json.dumps({
+        "music": str(folder / "music.wav"), "seconds": len(mix) / SR, "beats": all_of(beats), "downbeats": all_of(firsts), "stems": str(folder / "stems"),
+        "cameras": cameras, "sets": [{"name": a, "start": b, "end": c} for a, b, c in NIGHT_SETS]}))
+
+
 def main(folder: Path) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     stems, beats, firsts, choruses = music()
     mix = sum(stems.values())
     level = 0.89 / np.abs(mix).max()
-    mix = mix * level
-    sf.write(folder / "music.wav", np.stack([mix, mix], axis=1), SR, subtype="PCM_16")
-    (folder / "stems").mkdir(exist_ok=True)
-    for name, x in stems.items():
-        sf.write(folder / "stems" / f"{name}.wav", resample_poly(x * level, 1, SR // STEM_SR), STEM_SR, subtype="PCM_16")
+    mix, stems = mix * level, {k: x * level for k, x in stems.items()}
+    write(folder, mix, stems)
     with ThreadPoolExecutor() as pool:
         files = list(pool.map(lambda i: film(folder, i, CAMERAS[i][0], heard(mix, *CAMERAS[i][1:], seed=i), CAMERAS[i][2]), range(len(CAMERAS))))
     cameras = [{"label": name, "file": str(file), "offset_s": start, "seconds": seconds, "patches": patches(i).reshape(-1, 3).tolist()}
@@ -160,6 +199,7 @@ def main(folder: Path) -> None:
         "music": str(folder / "music.wav"), "seconds": len(mix) / SR, "fps": FPS, "bpm": BPM, "beats": beats, "downbeats": firsts,
         "choruses": choruses, "stems": str(folder / "stems"), "cameras": cameras,
         "grid": {"cols": COLS, "rows": ROWS + 1, "cell": [CELL[0], CELL[1]]}}))
+    night(folder / "night", stems, beats, firsts)
 
 
 if __name__ == "__main__":

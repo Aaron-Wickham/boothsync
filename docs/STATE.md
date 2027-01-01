@@ -1,8 +1,12 @@
 # BoothSync: where it stands
 
-Updated 2026-12-31. Read this first in any new session; update it when something below changes.
+Updated 2027-01-01. Read this first in any new session; update it when something below changes.
 
 ## Now
+- **A whole event with several sets** (asked for and approved 2027-01-01; three pull requests, in order: split, start screens, one set's settings for the others). One long mixer file and cameras that ran all night are imported and synced once; the **Sets** step marks each DJ's set and makes a normal project of each.
+  - **Part 1, splitting** (`feat/event-split`): `Project.event` and `Project.from_event` in `models.py`; rules in `event.py`, one set's project in `event_split.py`, the routes in `api/event.py`, job kind `split`. The screen is `ui/src/screens/SetsScreen.tsx` with `lib/eventSets.ts` and `lib/useEvent.ts`. Until part 2 an event starts from the project menu, **Split into sets**.
+  - A set's music is its own file (FLAC, or WAV for float) with up to 5 minutes of its neighbors on each side; previews are cloned or hard linked. Its clock starts at the set (`set_clock.py`, `ui/src/lib/setClock.ts`): every time shown goes through `shown`, every time typed through `typed`. Cuts are made from the whole file, so moving an edge never changes one.
+  - Checked with a made-up 11-minute night in Chrome (`ui/e2e/events.e2e.ts`): four cameras, one that stopped and one that began late; the frames of every set are what its cameras filmed. **No real event has been through it, and nothing in the packaged app.** Try last night's on a copy first.
 - **360 cameras**, going out as **v1.0.91** (2026-12-31, by hand; #173, #174 and #175). Asked for on 2026-12-30, mockup approved.
   - First: 360 MP4s with up to eight angles each. An angle is a normal `Camera` whose recordings have a `view`; the others of a 360 camera point at its first with `angle_of` and share its files, sync and one 3840-wide preview (`engine/src/boothsync/angles.py`, `media/sphere.py`; `ui/src/lib/sphere.ts`, `components/Sphere.tsx`, `screens/AnglesScreen.tsx`). Editors get a flat file for every 360 cut. Checked on made-up 5.7K files only: no real 360 file has been through it.
   - Second: aiming. `Camera.follow` and `Shot.aim` (hold, follow, move); where a view is at any moment is worked out by `engine/src/boothsync/aim.py` and `ui/src/lib/aim.ts`, which must change together (so must `sphere.py` and `sphere.ts`). The DJ is looked for in the 360 preview by a job (`sphere_follow.py`, kind `follow`) and can be picked by hand. A view that turns is cut from the raw frames on the chip (`media/turning.py`); a still one by ffmpeg. The screen and the saved frame were compared in seven places, with a color area following the DJ: they agree.

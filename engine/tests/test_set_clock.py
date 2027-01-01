@@ -46,6 +46,8 @@ def test_the_neighbours_are_left_out_and_come_back_with_the_edge():
     a = effective_analysis(stored, AnalysisOverrides(), of_set=of())
     assert a.music_span == (ZERO, END) and bar_t(33) in [d.t for d in a.drops] and drops(a) == [bar_t(81)]
     assert [s.start for s in within_set(a).songs] == [bar_t(25), bar_t(65)]  # the one over the edge stays
+    shown = within_set(a).grid_stats
+    assert (shown.music_start, shown.music_end) == (ZERO, END) and a.grid_stats == stored.grid_stats
     ov = apply(stored, AnalysisOverrides(), {"op": "set_music_start", "t": bar_t(31)})
     assert drops(effective_analysis(stored, ov, of_set=of())) == [bar_t(33), bar_t(81)]
 
