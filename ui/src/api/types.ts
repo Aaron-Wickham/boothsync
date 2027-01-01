@@ -333,6 +333,38 @@ export interface Project {
   tracklist?: Tracklist | null;
   /** warnings the user said are fine, by key (lib/checks.ts); absent when there are none */
   checked?: string[];
+  /** it is a whole event, not a set */
+  event?: EventSets;
+  /** it is a set made from an event */
+  from_event?: FromEvent;
+  /** the user said its long music is one set */
+  one_set?: boolean;
+}
+
+/** One DJ's set in an event. Times are seconds of the event's music (engine EventSet). */
+export interface EventSet {
+  id: string;
+  name: string;
+  start: number;
+  end: number;
+  /** cameras the user turned on or off; the others follow how much they filmed */
+  cameras: Record<string, boolean>;
+  project_id: string | null;
+}
+
+/** Engine Event (the browser has an Event of its own). */
+export interface EventSets {
+  sets: EventSet[];
+}
+
+export interface FromEvent {
+  event_id: string;
+  event_name: string;
+  set_id: string;
+  /** its place in the night, from 0 */
+  order: number;
+  /** where 0:00 is in the project's own music (s) */
+  zero_s: number;
 }
 
 export interface Track {

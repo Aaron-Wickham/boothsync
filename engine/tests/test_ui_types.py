@@ -72,7 +72,7 @@ ADDED = {
     "ColourFile": {"missing"},
     "ProjectGrade": {"cuts", "spans"},
 }
-ELSEWHERE = {"AnalysisOverrides": "OverridesSnapshot", "EffectiveAnalysis": "AnalysisData"}  # engine name -> the screens' name
+ELSEWHERE = {"AnalysisOverrides": "OverridesSnapshot", "EffectiveAnalysis": "AnalysisData", "Event": "EventSets"}  # engine name -> the screens' name
 # lists of words both sides write out: the screens' name -> the engine's field
 WORDS = {"JobKind": (Job, "kind"), "JobStatus": (Job, "status"), "H264Level": (Recipe, "level"), "H264Profile": (Recipe, "profile"),
          "SyncStatus": (SyncResult, "status")}
