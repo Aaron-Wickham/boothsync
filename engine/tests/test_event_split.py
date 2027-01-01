@@ -99,7 +99,7 @@ def test_a_sets_project_has_its_cameras_and_none_of_the_nights_work(event, cut):
 def test_its_clock_and_its_edges_are_where_the_set_was_marked(event, cut):
     s = EventSet(id="s2", name="Marisol", start=70 * MIN, end=138 * MIN)
     out = set_project(event, s, cut.model_copy(update={"duration_s": 78 * MIN}), 65 * MIN, _base(event))
-    assert out.from_event.model_dump() == {"event_id": "ev", "event_name": "Night", "set_id": "s2", "order": 0, "zero_s": 300.0, "end_s": 4380.0, "from_s": 3900.0}
+    assert out.from_event.model_dump() == {"event_id": "ev", "event_name": "Night", "set_id": "s2", "order": 0, "zero_s": 300.0, "end_s": 4380.0, "from_s": 3900.0, "revs": {r: 0 for r in out.sync}}
     assert (out.from_event.zero_s, out.from_event.end_s) == (300.0, 73 * MIN)
     for rid in ("a0", "c0", "d0"):
         assert to_master(out.sync[rid], 5000.0) == pytest.approx(to_master(event.sync[rid], 5000.0) - 65 * MIN, abs=0.001)

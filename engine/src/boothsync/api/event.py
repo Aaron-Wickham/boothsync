@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from boothsync.api.services import ApiError, Services, get_services
 from boothsync.edit.store import edit_path
-from boothsync.event import cameras_on, filmed_s, not_ready, piece
+from boothsync.event import PLACED, cameras_on, filmed_s, not_ready, piece
 from boothsync.event_split import NeedsSpace, bring_files, cut_music, set_project, share
 from boothsync.jobs.failure import JobError
 from boothsync.jobs.queue import Job, ProgressFn
@@ -199,7 +199,7 @@ def _check_ready(svc: Services, pid: str, p: Project, sets: list[EventSet], body
         rows = [*(c for c in p.cameras if c.angle_of is None), *p.room_sounds]
         status = [getattr(current_result(p, r.id), "status", "pending") for row in rows for r in row.recordings]
         if count := sum(x not in ("ok", "manual") for x in status):
-            raise ApiError(409, {"error": "needs_look", "count": count})
+            raise ApiError(409, {"error": "needs_look", "count": count, "left_out": sum(x not in PLACED for x in status)})
     here = svc.store.project_dir(pid)
     if not _shares(here, here.parent):
         room = sum(f.stat().st_size for f in _previews(p, sets))

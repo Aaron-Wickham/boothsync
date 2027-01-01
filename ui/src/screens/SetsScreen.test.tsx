@@ -137,12 +137,13 @@ describe("Sets", () => {
 
   it("asks before it makes sets from cameras that need a look, and before it copies", async () => {
     a.makeSets
-      .mockRejectedValueOnce(new ApiError(409, "needs_look", "", undefined, { count: 2 }))
+      .mockRejectedValueOnce(new ApiError(409, "needs_look", "", undefined, { count: 2, left_out: 1 }))
       .mockRejectedValueOnce(new ApiError(409, "needs_space", "", undefined, { bytes: 5e9 }))
       .mockImplementation(async () => ({ sets: (sets = sets.map((s) => ({ ...s, state: "making" as const }))) }));
     await open();
     await userEvent.click(within(panel()).getByRole("button", { name: "Make 2 projects" }));
     const look = await screen.findByRole("dialog", { name: "2 recordings still need a look" });
+    expect(within(look).getByText("1 has no place in the music yet, and won't be in any set.")).toBeVisible();
     expect(within(look).getByRole("link", { name: "Go to Sync" })).toHaveAttribute("href", "/p/p1/sync");
     await userEvent.click(within(look).getByRole("button", { name: "Make them anyway" }));
     await userEvent.click(within(await screen.findByRole("dialog", { name: "Use 5.0 GB more on this drive?" })).getByRole("button", { name: "Use 5.0 GB" }));

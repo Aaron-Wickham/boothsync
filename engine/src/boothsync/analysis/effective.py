@@ -1200,7 +1200,8 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides, tracklist:
     flags["bar_shifts"] = shift_orphans
     drops = _effective_drops(stored, ov, g, flags)
     span = music_span_of(stored, ov, of_set)
-    edges = span if of_set is not None else None
+    # where the set was marked, not where its edges were moved to since: a moved edge leaves the songs, and so the cuts
+    edges = (of_set.zero_s, of_set.end_s) if of_set is not None else None
     ours = lambda songs: songs if edges is None else inside(songs, edges, EDGE_S) or songs  # noqa: E731
     songs = _effective_songs(stored, ov, g, flags, drops, tracklist, edges=edges)
     # what the track files say follows each track's song as the analysis cut it: the user's splits and

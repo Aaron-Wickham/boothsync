@@ -1053,6 +1053,15 @@ class Event(BaseModel):
     sets: list[EventSet] = Field(default_factory=list)
 
 
+class SetMusic(BaseModel):
+    """Where a set is in the music that was cut for it, kept while other music is in its place."""
+
+    path: str
+    zero_s: Seconds
+    end_s: Seconds
+    from_s: Seconds | None
+
+
 class FromEvent(BaseModel):
     """Where a set's project came from: how the sets of one night find each other."""
 
@@ -1062,7 +1071,9 @@ class FromEvent(BaseModel):
     order: int  # its place in the night, from 0
     zero_s: Seconds  # where the set starts, its 0:00, in the project's own music, which has some spare minutes each side
     end_s: Seconds  # where it ends there
-    from_s: Seconds = 0.0  # where the project's music starts on the event's
+    from_s: Seconds | None = None  # where the project's music starts on the event's; None: it is other music
+    revs: dict[str, int] = Field(default_factory=dict)  # recording id -> the SyncResult.decision_rev it came with: a higher one was moved here
+    cut: SetMusic | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class Project(BaseModel):

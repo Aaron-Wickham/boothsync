@@ -35,7 +35,7 @@ const everyCamera = () => null;
 const projects = (n: number) => (n === 1 ? "1 project" : `${n} projects`);
 
 /** What the engine asks before it makes the projects, and how to go on with the answer. */
-type Ask = { kind: "look"; count: number; go: () => void } | { kind: "space"; bytes: number; go: () => void };
+type Ask = { kind: "look"; count: number; leftOut: number; go: () => void } | { kind: "space"; bytes: number; go: () => void };
 
 /** An event's last step: mark each DJ's set on the night, choose its cameras, and make a project of each. */
 export default function SetsScreen() {
@@ -305,6 +305,7 @@ export default function SetsScreen() {
             }
           >
             <p>Line them up once here, and every set gets them in time.</p>
+            {ask.leftOut > 0 && <p>{ask.leftOut === 1 ? "1 has no place in the music yet, and won't be in any set." : `${ask.leftOut} have no place in the music yet, and won't be in any set.`}</p>}
           </Dialog>
         )}
         {ask?.kind === "space" && (

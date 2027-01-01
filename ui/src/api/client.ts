@@ -474,7 +474,7 @@ export const api = {
   undoEvent: (id: string) => request<{ ok: boolean }>("DELETE", `${base(id)}/event`),
   /** Every set at once; one that has a project stays as it was made. */
   putEventSets: (id: string, sets: EventSetIn[]) => request<EventView>("PUT", `${base(id)}/event/sets`, { sets }),
-  /** A project for each set that has none. 409 not_ready, needs_look (`count`), needs_space (`bytes`), still_working. */
+  /** A project for each set that has none. 409 not_ready, needs_look (`count`, `left_out`: those in no set), needs_space (`bytes`), still_working. */
   makeSets: (id: string, body: MakeSetsBody) => request<EventView>("POST", `${base(id)}/event/make`, body, LONG),
   putBackSet: (id: string, setId: string) => request<EventView>("POST", `${base(id)}/event/sets/${seg(setId)}/put-back`, undefined, LONG),
   makeSetAgain: (id: string, setId: string, body: MakeSetsBody) => request<EventView>("POST", `${base(id)}/event/sets/${seg(setId)}/make-again`, body, LONG),

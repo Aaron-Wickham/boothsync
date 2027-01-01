@@ -22,7 +22,7 @@ from boothsync.media.probe import probe_file
 from boothsync.media.sphere import is_sphere
 from boothsync.music_parts import join
 from boothsync.project.models import (
-    AnalysisOverrides, Camera, CameraZoom, ColorProfile, Fps, MediaInfo, Motion, Project, ProjectSummary, Recording, Role, Tracklist,
+    AnalysisOverrides, Camera, CameraZoom, ColorProfile, Fps, MediaInfo, Motion, Project, ProjectSummary, Recording, Role, SetMusic, Tracklist,
     View, standard_fps,
 )
 from boothsync.project.store import NotFound, ProjectExistsError, ProjectOpenError
@@ -296,9 +296,26 @@ def joined_music(svc: Services, project_id: str, parts: list[Path]) -> Path:
 _NOT_JOINED = "The music's files couldn't be joined. Try again."
 
 
+def _place_set(p: Project, info: MediaInfo | None) -> None:
+    """One of an event's sets with other music: a file somebody made of the set alone, so all of it is the set. Its own
+    music back again: where it was in that."""
+    s, old = p.from_event, p.master_audio
+    if s is None or (old is not None and info is not None and old.path == info.path):
+        return
+    cut = s.cut or (SetMusic(path=old.path, zero_s=s.zero_s, end_s=s.end_s, from_s=s.from_s) if old is not None else None)
+    if info is None or cut is None:
+        now = {"cut": cut}
+    elif info.path == cut.path:
+        now = {"zero_s": cut.zero_s, "end_s": cut.end_s, "from_s": cut.from_s, "cut": None}
+    else:
+        now = {"zero_s": 0.0, "end_s": info.duration_s, "from_s": None, "cut": cut}
+    p.from_event = s.model_copy(update=now)
+
+
 def use_master(p: Project, info: MediaInfo | None) -> None:
     """Make `info` the project's music (None: no music), in place."""
     path = info.path if info is not None else None
+    _place_set(p, info)
     if p.master_audio is not None and p.master_audio.path != path:
         # Another file is another set: the analysis edits were about the old one, so
         # they are kept with the old path and come back if that path is set again. A

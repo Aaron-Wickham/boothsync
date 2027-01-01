@@ -7,6 +7,7 @@ from boothsync import home
 from boothsync.ai import toolbox
 from boothsync.ai.toolbox import TOOLS, Moment, Refused, into_music, onto_clock
 from boothsync.analysis.effective import effective_analysis, music_span_of
+from boothsync.api.projects import use_master
 from boothsync.project.models import AnalysisOverrides, FromEvent, Track, Tracklist
 from boothsync.set_clock import clock, within_set
 
@@ -87,6 +88,36 @@ def test_moving_an_edge_leaves_the_cuts(client, a_set):  # noqa: F811
     before = f.read_bytes()
     assert client.patch(f"{at}/analysis/overrides", json={"ops": [{"op": "set_music_start", "t": ZERO - 20}]}).status_code == 200
     assert cuts(client, a_set) == was and f.read_bytes() == before
+
+
+@pytest.mark.parametrize("bar", [35, 31, 47])
+def test_moving_an_edge_leaves_the_cuts_with_a_list_without_times(client, a_set, bar, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("BOOTHSYNC_AUTO_UPDATE", "1")
+    svc, at = client.app.state.services, f"/api/projects/{a_set}"
+    for f in svc.stored_analysis(a_set).features:  # four tones, so the list is cut by sound
+        k = (f.bar >= 30) + (f.bar >= 62) + (f.bar >= 95)
+        f.tone = [float(i == k) for i in range(12)] + [0.1 * k] * 8
+    tl = Tracklist(tracks=[Track(title=x) for x in "ABC"], source="paste", complete=True)
+    svc.mutate(a_set, lambda p: setattr(p, "tracklist", tl))
+    assert client.post(f"{at}/edit/generate", json={}).status_code == 200
+    was, songs = cuts(client, a_set), [s["start"] for s in client.get(f"{at}/analysis").json()["songs"]]
+    assert len(songs) == 3
+    assert client.patch(f"{at}/analysis/overrides", json={"ops": [{"op": "set_music_start", "t": bar_t(bar)}]}).status_code == 200
+    assert cuts(client, a_set) == was
+
+
+def test_other_music_is_all_the_set_and_its_own_is_as_it_was(client, a_set):  # noqa: F811
+    p = client.app.state.services.load(a_set).model_copy(deep=True)
+    was, own = p.from_event.model_copy(update={"from_s": 900.0}), p.master_audio
+    p.from_event = was
+    use_master(p, own.model_copy(update={"duration_s": 200.0}))
+    assert p.from_event == was  # made again at the same path
+    for path, length in (("/mastered.wav", 80.0), ("/again.wav", 90.0)):
+        use_master(p, own.model_copy(update={"path": path, "duration_s": length}))
+        assert (p.from_event.zero_s, p.from_event.end_s, p.from_event.from_s) == (0.0, length, None)
+    use_master(p, None)
+    use_master(p, own)
+    assert p.from_event == was
 
 
 def test_a_pasted_list_counts_from_the_sets_start(client, a_set):  # noqa: F811

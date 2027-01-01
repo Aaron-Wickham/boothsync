@@ -103,15 +103,17 @@ def set_project(event: Project, s: EventSet, master: MediaInfo, a: float, base: 
     rooms = [r.model_copy(deep=True, update={"recordings": recs}) for r in event.room_sounds if (recs := _inside(event, r.recordings, a, b))]
     here = [rec.id for row in [*cams, *rooms] for rec in row.recordings]
     sets = sorted(event.event.sets, key=lambda x: (x.start, x.end)) if event.event is not None else []
+    sync = {rid: shifted(current_result(event, rid), a, master) for rid in here}
     out = base.model_copy(deep=True, update={
         "master_audio": master,
         "settings": event.settings.model_copy(deep=True),
         "cameras": cams,
         "room_sounds": rooms,
-        "sync": {rid: shifted(current_result(event, rid), a, master) for rid in here},
+        "sync": sync,
         "vertical_framing": {k: v.model_copy(deep=True) for k, v in event.vertical_framing.items() if k in on},
         "from_event": FromEvent(event_id=event.id, event_name=event.name, set_id=s.id,
-                                order=next((i for i, x in enumerate(sets) if x.id == s.id), 0), zero_s=s.start - a, end_s=s.end - a, from_s=a),
+                                order=next((i for i, x in enumerate(sets) if x.id == s.id), 0), zero_s=s.start - a, end_s=s.end - a, from_s=a,
+                                revs={rid: r.decision_rev for rid, r in sync.items()}),
     })
     for row in [*out.cameras, *out.room_sounds]:  # a clip that overlapped one this set hasn't got no longer does
         out.sync.update(review_camera(row, out.sync))

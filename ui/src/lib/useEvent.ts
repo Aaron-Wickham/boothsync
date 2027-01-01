@@ -144,8 +144,8 @@ export function useEvent(projectId: string, onError: (e: unknown) => void) {
 export type EventHook = ReturnType<typeof useEvent>;
 
 /** The engine's refusal when it only wants an answer first. */
-export function asks(e: unknown): { kind: "look"; count: number } | { kind: "space"; bytes: number } | null {
+export function asks(e: unknown): { kind: "look"; count: number; leftOut: number } | { kind: "space"; bytes: number } | null {
   if (!(e instanceof ApiError)) return null;
-  if (e.code === "needs_look") return { kind: "look", count: Number(e.data?.count) || 1 };
+  if (e.code === "needs_look") return { kind: "look", count: Number(e.data?.count) || 1, leftOut: Number(e.data?.left_out) || 0 };
   return e.code === "needs_space" ? { kind: "space", bytes: Number(e.data?.bytes) || 0 } : null;
 }

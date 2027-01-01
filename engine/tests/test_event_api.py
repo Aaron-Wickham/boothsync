@@ -242,7 +242,7 @@ def test_cameras_that_still_need_a_look_are_said_first(client, night):  # noqa: 
     svc.mutate(night, lambda p: p.sync.update(b0=p.sync["b0"].model_copy(update={"status": "needs_review"})))
     put(client, night, [SETS[0]])
     r = make(client, night)
-    assert r.status_code == 409 and r.json()["error"] == "needs_look" and r.json()["count"] == 1
+    assert r.status_code == 409 and r.json()["error"] == "needs_look" and (r.json()["count"], r.json()["left_out"]) == (1, 0)
     assert make(client, night, sure=True).status_code == 200
     made = project(client, view(client, night)[0]["project_id"])
     assert made["sync"]["b0"]["status"] == "needs_review"
