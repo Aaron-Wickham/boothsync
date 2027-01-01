@@ -1875,7 +1875,7 @@ class Services:
         """After the master is set: analyse unless the stored analysis is of this very master
         (analysis is not bit-reproducible, so a valid one is never silently recomputed)."""
         project = self.load(project_id)
-        if project.master_audio is None or project.master_offline:
+        if project.master_audio is None or project.master_offline or project.event is not None:  # an event's sets are, each by itself
             return None
         try:
             stored = self.stored_analysis(project_id)
@@ -1889,6 +1889,8 @@ class Services:
         project = self.load(project_id)
         if project.master_audio is None:
             raise ApiError(400, {"error": "no_master"})
+        if project.event is not None:
+            raise ApiError(409, {"error": "event", "detail": "Each set of an event is analyzed by itself."})
         if project.master_offline:
             raise ApiError(400, {"error": "master_offline", "path": project.master_audio.path})
         with self._analyze_submit:
@@ -1943,6 +1945,8 @@ class Services:
         master = project.master_audio
         if master is None:
             return {"status": "pending", "detail": "no_master"}
+        if project.event is not None:
+            return {"status": "pending", "detail": "event"}
         with self._analyze_submit:  # decide on a fresh read, atomically with any submit
             stored, unreadable = self._read_analysis(project_id)
             current = stored is not None and is_current(stored, master)

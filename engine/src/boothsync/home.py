@@ -72,6 +72,11 @@ def stage(project: Project, a, edit_mtime: float | None, export_mtime: float | N
         return s("syncing", f"Syncing {len(recs) - pending} of {len(recs)}", "running", "sync")
     if listen:
         return s("listen", f"{listen} {'needs' if listen == 1 else 'need'} a look", "review", "sync")
+    if project.event is not None:
+        n, made = len(project.event.sets), sum(1 for x in project.event.sets if x.project_id)
+        if n and made == n:
+            return s("sets", f"{n} {'set' if n == 1 else 'sets'} made", "muted", "sets")
+        return s("sets", f"{made} of {n} sets made" if made else "Ready to split", "ok", "sets")
     if a is None:
         return s("analysing", "Analyzing music", "running", "drops")
     # as the Drops screen counts: the shown drops not yet confirmed (open suggestions are optional)

@@ -1044,6 +1044,7 @@ class EventSet(BaseModel):
     # cameras the user turned on or off, by id; the others are on when they filmed enough of it (event.cameras_on)
     cameras: dict[str, bool] = Field(default_factory=dict)
     project_id: str | None = None  # the project made from it
+    folder: str | None = None  # where that was made: what Put back opens once it is off the list
 
 
 class Event(BaseModel):

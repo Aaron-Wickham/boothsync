@@ -350,6 +350,8 @@ export interface EventSet {
   /** cameras the user turned on or off; the others follow how much they filmed */
   cameras: Record<string, boolean>;
   project_id: string | null;
+  /** where that project was made */
+  folder: string | null;
 }
 
 /** Engine Event (the browser has an Event of its own). */
@@ -435,7 +437,7 @@ export interface Tracklist {
   complete: boolean;
 }
 
-export type JobKind = "probe" | "proxy" | "sync" | "import" | "place" | "analyze" | "video" | "people" | "follow" | "tracks" | "render" | "history" | "library" | "lookup";
+export type JobKind = "split" | "probe" | "proxy" | "sync" | "import" | "place" | "analyze" | "video" | "people" | "follow" | "tracks" | "render" | "history" | "library" | "lookup";
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
 /** Why a job failed, when that is known. "restarted" is this window's own (lib/useProject): the engine came back without the job. */
