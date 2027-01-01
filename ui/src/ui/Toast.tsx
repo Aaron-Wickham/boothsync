@@ -91,7 +91,7 @@ function kept(ts: ToastItem[]): ToastItem[] {
 }
 
 /** The side panels' button rows that sit in the bottom right corner: a toast stands just above them, never on them. */
-export const CORNER_FEET = ".drops-foot, .export-foot, .clips-foot, .sync-foot, .settings-foot, .panel-foot, .continue-foot";
+export const CORNER_FEET = ".drops-foot, .export-foot, .clips-foot, .sync-foot, .settings-foot, .panel-foot, .continue-foot, .export-bar";
 /** px: the gap under a toast (the corner's own margin, and above a footer). */
 const GAP = 16;
 /** px: a footer whose right edge is this close to the window's is in the toasts' corner. */

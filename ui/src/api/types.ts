@@ -389,6 +389,34 @@ export interface MakeSetsBody {
   sure?: boolean;
 }
 
+/** What one set can give the other sets of its event (boothsync/carry.py). */
+export type CarryGroup = "color" | "cuts" | "motion" | "sound" | "export" | "cameras";
+
+export interface CarrySet {
+  id: string;
+  name: string;
+  /** its place in the night, from 0 */
+  order: number;
+  /** its folder can't be reached */
+  offline: boolean;
+  has_cuts: boolean;
+  /** it was saved as a video or for an editor */
+  exported: boolean;
+  thumb_key: string | null;
+}
+
+export interface CarryView {
+  /** the other sets of its event */
+  sets: CarrySet[];
+  /** whose settings it was given last, while that can be taken back */
+  undo: { from_name: string } | null;
+}
+
+export interface CarryResult {
+  done: { id: string; name: string; /** it had cuts and its cut settings changed: they are as they were */ kept_cuts: boolean }[];
+  failed: { id: string; name: string; detail: string }[];
+}
+
 export interface FromEvent {
   event_id: string;
   event_name: string;
@@ -474,7 +502,7 @@ export interface Tracklist {
   complete: boolean;
 }
 
-export type JobKind = "split" | "join" | "probe" | "proxy" | "sync" | "import" | "place" | "analyze" | "video" | "people" | "follow" | "tracks" | "render" | "history" | "library" | "lookup";
+export type JobKind = "split" | "join" | "probe" | "proxy" | "sync" | "import" | "place" | "analyze" | "video" | "people" | "follow" | "tracks" | "render" | "history" | "library" | "lookup" | "light";
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
 /** Why a job failed, when that is known. "restarted" is this window's own (lib/useProject): the engine came back without the job. */

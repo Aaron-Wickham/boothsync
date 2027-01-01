@@ -573,7 +573,7 @@ export function ExportScreen({ project, exp, now = () => 0, onJump = noop, onPla
     return (
       <section className="export-page" aria-label="Export">
         <ExportSaving
-          projectName={project.name}
+          project={project}
           exports={exports}
           items={saving.items}
           clips={clipList}

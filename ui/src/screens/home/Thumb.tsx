@@ -1,10 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { ProjectSummary } from "../../api/types";
-import { thumbUrl } from "../../lib/projectFacts";
+import { thumbUrl, type Pictured } from "../../lib/projectFacts";
 import { Icon } from "../../ui/Icon";
 
 /** A project's picture on the Projects home; `children` go over it. */
-export default function Thumb({ p, children }: { p: ProjectSummary; children?: ReactNode }) {
+export default function Thumb({ p, children }: { p: Pictured; children?: ReactNode }) {
   const url = thumbUrl(p);
   const [broken, setBroken] = useState(false);
   // the picture can take a few seconds the first time: a soft shimmer until it arrives

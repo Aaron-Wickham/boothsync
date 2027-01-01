@@ -5,7 +5,7 @@ import { recordingLabel, stemText } from "./recordingLabel";
 import { allRows, soundRows } from "./roomSound";
 import { batchTime, jobLeft, RECENT_S, steadyEnd, wholeMinutes, type Sample } from "./timeLeft";
 
-export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Preview", sync: "Sync", probe: "File check", place: "Clock check", analyze: "Music analysis", video: "Footage check", people: "Find people", follow: "Find the DJ", tracks: "Find tracks", render: "Save the video", history: "DJ history", library: "Music folder", lookup: "Song lookup", split: "Make a set", join: "Join the music" };
+export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Preview", sync: "Sync", probe: "File check", place: "Clock check", analyze: "Music analysis", video: "Footage check", people: "Find people", follow: "Find the DJ", tracks: "Find tracks", render: "Save the video", history: "DJ history", library: "Music folder", lookup: "Song lookup", split: "Make a set", join: "Join the music", light: "Room light" };
 
 /**
  * The jobs after a fresh read of the list. The engine keeps its jobs only while it runs, so one that was under way

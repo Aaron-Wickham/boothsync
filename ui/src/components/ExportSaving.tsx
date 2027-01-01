@@ -1,7 +1,7 @@
 /** Export while the videos picked are saved, and once they are: each one's state, the one being saved, and what is left. */
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { exportsApi } from "../api/client";
-import type { Clip, ExportItem, Job } from "../api/types";
+import type { Clip, ExportItem, Job, Project } from "../api/types";
 import { tileName } from "../lib/clipsStep";
 import { plural } from "../lib/editPanel";
 import { fileSize } from "../lib/exportVideo";
@@ -9,13 +9,14 @@ import { jobErrorReason } from "../lib/errors";
 import { runningPct, useJobStats } from "../lib/jobs";
 import { leftText } from "../lib/timeLeft";
 import type { Exports } from "../lib/useExports";
+import { useCarry } from "../lib/useCarry";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Panel } from "../ui/Panel";
 import { ProgressBar } from "./JobProgress";
 
 interface Props {
-  projectName: string;
+  project: Project;
   exports: Exports;
   /** the videos saved in one go, in the order they are saved */
   items: ExportItem[];
@@ -29,7 +30,7 @@ interface Props {
 const nameOf = (i: ExportItem) => (i.clip_id === null ? { song: "Full video", part: "" } : tileName(i.label ?? i.file));
 const videos = (n: number) => plural(n, "video");
 
-export function ExportSaving({ projectName, exports, items, clips, picture, onLeave, disabled }: Props) {
+export function ExportSaving({ project, exports, items, clips, picture, onLeave, disabled }: Props) {
   const [failed, setFailed] = useState<string | null>(null);
   const jobs = useMemo(() => items.flatMap((i): Job[] => (i.job && (i.job.status === "queued" || i.job.status === "running") ? [i.job] : [])), [items]);
   const { etaMin, jobEta } = useJobStats(jobs);
@@ -88,6 +89,14 @@ export function ExportSaving({ projectName, exports, items, clips, picture, onLe
   const full = items.filter((i) => i.clip_id === null);
   const cut = items.filter((i) => i.clip_id !== null);
   const over = open.length === 0;
+  // a set of an event, saved: the others can start with what it has
+  const carry = useCarry(project);
+  const fullSaved = over && done.some((i) => i.clip_id === null);
+  const { load } = carry;
+  useEffect(() => {
+    if (fullSaved) void load();
+  }, [fullSaved, load]);
+  const more = fullSaved && carry.used === 0 ? (carry.view?.sets.filter((s) => !s.exported).length ?? 0) : 0;
   const size = fileSize(done.reduce((n, i) => n + i.bytes, 0));
 
   return (
@@ -120,13 +129,19 @@ export function ExportSaving({ projectName, exports, items, clips, picture, onLe
                   Show in Finder
                 </Button>
               )}
+              {carry.used > 0 && (
+                <p className="save-state ok" role="status">
+                  <Icon name="check" />
+                  {`Settings are on ${plural(carry.used, "set")}`}
+                </p>
+              )}
             </div>
           ) : (
             <div className={now?.clip_id ? "export-one clip" : "export-one"}>
               {now && <div className="export-one-picture">{picOf(now)}</div>}
               <div className="group export-one-words">
                 <p className="t-title">{now ? nameOf(now).song : paused ? `${open.length} left from last time` : "Starting…"}</p>
-                {now && <p className="t-label">{nameOf(now).part || projectName}</p>}
+                {now && <p className="t-label">{nameOf(now).part || project.name}</p>}
                 {now && <ProgressBar pct={runningPct(now.job?.progress ?? 0)} label={`Saving ${nameOf(now).song}`} />}
                 {now && (
                   <p className="export-one-left">
@@ -141,6 +156,19 @@ export function ExportSaving({ projectName, exports, items, clips, picture, onLe
           )}
         </Panel>
       </div>
+      {more > 0 && (
+        <section className="export-bar" aria-label="Other sets">
+          <div className="export-bar-row">
+            <div className="grow group">
+              <p className="t-heading">{`${plural(more, "more set")} from this event`}</p>
+              <p className="t-label">{`Start ${more === 1 ? "it" : "them"} with this set's settings`}</p>
+            </div>
+            <Button variant="primary" size="lg" disabled={disabled} onClick={carry.open}>
+              Use on other sets…
+            </Button>
+          </div>
+        </section>
+      )}
       <div className="export-bar" role="region" aria-label="Save">
         {failed && (
           <p className="field-error export-bar-note" role="alert">
@@ -172,11 +200,12 @@ export function ExportSaving({ projectName, exports, items, clips, picture, onLe
               Continue
             </Button>
           )}
-          <Button size={over ? "lg" : "md"} variant={over ? "primary" : "secondary"} onClick={onLeave}>
+          <Button size={over ? "lg" : "md"} variant={over && more === 0 ? "primary" : "secondary"} onClick={onLeave}>
             Save something else
           </Button>
         </div>
       </div>
+      {carry.dialog}
     </>
   );
 }

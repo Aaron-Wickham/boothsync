@@ -19,7 +19,7 @@ from boothsync.ai.steps import Steps
 from boothsync.analysis import models
 from boothsync.api import ai as ai_api
 from boothsync.api import analysis, clip_edit as clip_edit_api, clips as clips_api, defaults as defaults_api, edit, export as export_api, framing as framing_api, jobs as jobs_api, media, projects, soundcloud_api, sync, system, ws
-from boothsync.api import event as event_api, locate as locate_api, music_features, rooms
+from boothsync.api import carry as carry_api, event as event_api, locate as locate_api, music_features, rooms
 from boothsync.api.edit_service import EditService
 from boothsync.api import export_features, export_queue
 from boothsync.api.export_queue import ExportQueue
@@ -244,6 +244,7 @@ def create_app(
     app.include_router(system.router)
     app.include_router(projects.router)
     app.include_router(event_api.router)
+    app.include_router(carry_api.router)
     app.include_router(rooms.router)
     app.include_router(locate_api.router)
     app.include_router(media.router)

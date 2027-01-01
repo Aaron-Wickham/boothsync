@@ -20,7 +20,13 @@ export function ago(iso: string, now = Date.now()): string {
 }
 
 export const lastTouched = (p: ProjectSummary) => p.home?.modified_at ?? p.created_at;
-export const thumbUrl = (p: ProjectSummary) => (p.home?.thumb_key ? `/api/projects/${p.id}/thumb?k=${p.home.thumb_key}` : null);
+/** What a picture of a project is found by. */
+export interface Pictured {
+  id: string;
+  home?: { thumb_key?: string | null } | null;
+}
+
+export const thumbUrl = (p: Pictured) => (p.home?.thumb_key ? `/api/projects/${p.id}/thumb?k=${p.home.thumb_key}` : null);
 
 export const TONE_DOT: Record<string, DotKind> = { ok: "ok", review: "review", running: "running" };
 

@@ -61,6 +61,19 @@ When the mixer and the cameras ran all night through more than one set, bring th
 
 On **Projects** the event is one card with a tile for each set, and how far each has got. **Continue** opens the set you had open last, or the next one you haven't exported.
 
+### Use one set's settings on the others
+
+Once the first set looks right, the rest can start from it. After its full video is saved, Export offers **Use on other sets…**. It is also in the menu at the project's name, as **Use settings on other sets…**.
+
+1. Pick the sets. They are all picked, except ones you already saved.
+2. Switch off anything you don't want to copy: **Color, Cuts, Motion, Sound, Export, Cameras**.
+3. Press **Apply**.
+
+- Each set keeps its own songs, drops, cuts and clips. To cut a set again with the new style, press **Re-cut** in the message that follows.
+- Color and motion do change on cuts a set already has.
+- If the room's light changes during the set, each set finds its own changes.
+- **Undo** in the message takes it off every set. Later, open a set and choose **Undo settings from …** in the menu at its name.
+
 Good to know:
 
 - Started it as one set? When the music is longer than 2 h 30 min, Import asks if there is more than one set in it. For a shorter one, open the menu at the project's name and choose **Split into sets**.
