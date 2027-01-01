@@ -57,7 +57,7 @@ def get_framing(project_id: str, es: EditService = Depends(ex.get_edit_service),
         return {"width": w, "height": h, "cameras": []}
     seq, c, _name, start = cut_for(es, project_id, None)
     fps, media = seq_fps(seq.rate), {m.id: m for m in seq.media}
-    songs = [(s.start, s.end, song_title(s, n)) for n, s in enumerate(sorted(c.a.songs, key=lambda s: s.start), start=1)]
+    songs = [(s.start, s.end, song_title(s, n)) for n, s in enumerate(sorted(c.shown.songs, key=lambda s: s.start), start=1)]
     own = [x for x in es.current(project_id)[0].shots if x.framing is not None]
     best: dict[tuple[str, int], tuple[int, int, ClipItem]] = {}  # (camera, song): the longest stretch of it
     cams = {r.id: cam.id for cam in c.project.cameras if not is_360(cam) for r in cam.recordings}

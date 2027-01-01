@@ -73,11 +73,12 @@ from boothsync.media.proxy import make_proxy
 from boothsync.media import insv
 from boothsync.media.sphere import as_flat, as_sphere, can_be_sphere, files_of, is_sphere, view_of
 from boothsync.media import waveform
-from boothsync.project.models import Camera, ColorProfile, Framing, MediaInfo, PreAccept, Project, Recording, SyncResult, View
+from boothsync.project.models import AnalysisOverrides, Camera, ColorProfile, Framing, MediaInfo, PreAccept, Project, Recording, SyncResult, View
 from boothsync.api.removed import Removed, put_back, take_out
 from boothsync.project.store import NotANumberError, NotFound, ProjectStore, RegistryUnreadableError
 from boothsync.project.sync_state import current_result, current_sync, master_stamp
 from boothsync.sphere_follow import AREAS, region, region_id
+from boothsync.set_clock import within_set
 from boothsync.sync.audio import cancel_with, load_audio
 from boothsync.sync.clock_place import place_camera
 from boothsync.sync.review import review_camera
@@ -1964,7 +1965,7 @@ class Services:
                     "detail": "analysis.json could not be read; re-run the analysis"}
         same_master = stored is not None and stored.stamp.master_path == master.path
         if current or same_master:
-            out = self.effective(project_id, stored, project.analysis_overrides, project.tracklist).model_dump(mode="json")
+            out = within_set(self.effective(project_id, stored, project)).model_dump(mode="json")
             if not current:
                 status = "failed" if failed else "stale"
             else:
@@ -1988,17 +1989,19 @@ class Services:
             state["detail"] = "master_offline"
         return {"status": status, **state}
 
-    def effective(self, project_id: str, stored: StoredAnalysis, ov, tracklist) -> EffectiveAnalysis:
-        """`effective_analysis(stored, ov, tracklist)`, kept per project for the inputs it was last
+    def effective(self, project_id: str, stored: StoredAnalysis, project: Project, ov: AnalysisOverrides | None = None) -> EffectiveAnalysis:
+        """`effective_analysis` of the project (with `ov`, those overrides and not its own), kept per project for the inputs it was last
         worked out from (the stored analysis object, the overrides, the tracklist), so a song-map
         edit and the reads around it build the sections once each, not once per caller; and for the
         learned drop model it scores with (its file and the learning switch, learning.model_stamp) and the
         rekordbox switch, so a retrain, a forget or a switch refreshes it. Treat the result as read-only."""
+        ov, tracklist = ov if ov is not None else project.analysis_overrides, project.tracklist
+        of_set = project.from_event
         use_rekordbox = load_settings().rekordbox_phrases
         if use_rekordbox:
             self._read_rekordbox(project_id, tracklist)
         key = (ov.model_dump_json(), tracklist.model_dump_json() if tracklist is not None else None,
-               learning.model_stamp(), use_rekordbox)
+               learning.model_stamp(), use_rekordbox, of_set.model_dump_json() if of_set is not None else None)
 
         def kept() -> EffectiveAnalysis | None:
             with self._cache_guard:
@@ -2015,7 +2018,7 @@ class Services:
         with making:
             out = kept()
             if out is None:
-                out = effective_analysis(stored, ov, tracklist)
+                out = effective_analysis(stored, ov, tracklist, of_set=of_set)
                 with self._cache_guard:
                     self._effective_cache[project_id] = (stored, key, out)
         return out
@@ -2035,14 +2038,14 @@ class Services:
             # Each effective analysis is worked out once and kept (`effective`): the one before the
             # first op is the one the last GET showed, each op's result is the next op's start, and
             # the last is what is returned and what the GET after this PATCH reads.
-            eff = self.effective(project_id, stored, ov, p.tracklist)
+            eff = self.effective(project_id, stored, p, ov)
             moved: list[tuple[list, list]] = []
             for i, op in enumerate(ops):  # one at a time: each op's sections keep their own settings
                 try:
-                    ov = apply_ops(stored, ov, [op], p.tracklist)
+                    ov = apply_ops(stored, ov, [op], p.tracklist, p.from_event)
                 except InvalidOp as exc:
                     raise InvalidOp(i, exc.detail) from None
-                after = self.effective(project_id, stored, ov, p.tracklist)
+                after = self.effective(project_id, stored, p, ov)
                 moved.append((eff.parts, after.parts))
                 eff = after
             p.analysis_overrides = ov  # all or nothing: only once every op applied

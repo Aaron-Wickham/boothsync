@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from boothsync.ai.read_tools import NEEDS_YOU, aim_said, cuts_said, drops_said, jobs_said, project_status
-from boothsync.ai.toolbox import CLIP, PROJECT, Ctx, Refused, analysis, find_clip, labels, many, num, text, thing, tool, yes
+from boothsync.ai.toolbox import CLIP, PROJECT, Ctx, Refused, analysis, find_clip, labels, many, moment, num, text, thing, tool, yes
 from boothsync.ai.steps import Own, gone
 from boothsync.angles import camera_view, is_360
 from boothsync.api import clips as clips_api, colour, export_features, jobs as jobs_api, projects, rooms, sync
@@ -153,8 +153,8 @@ def _where(ctx: Ctx, pid: str, clip_id: str | None) -> str:
 @tool("make_cuts", "Make the cuts",
       "Cuts the full set or one clip to the music. Without cuts yet it makes them; `again` makes different ones (locked cuts stay); with `start` and `end` only that part. "
       "For a clip, `from_set` starts from the set's cuts, and leaving it out gives the clip new cuts of its own. Not before the user checked the drops.",
-      {"project_id": PROJECT, "clip_id": CLIP, "again": yes("Different cuts."), "start": num("Only from this time (seconds on the set).", 0),
-       "end": num("Only to this time.", 0), "from_set": yes("For a clip: copy the set's cuts.")}, ("project_id",))
+      {"project_id": PROJECT, "clip_id": CLIP, "again": yes("Different cuts."), "start": moment("Only from this time (seconds on the set)."),
+       "end": moment("Only to this time."), "from_set": yes("For a clip: copy the set's cuts.")}, ("project_id",))
 def make_cuts(ctx: Ctx, project_id: str, clip_id: str | None = None, again: bool = False, start: float | None = None, end: float | None = None, from_set: bool = False) -> dict:
     where = _where(ctx, project_id, clip_id)
     if (start is None) != (end is None):
@@ -189,7 +189,7 @@ def _cut_every(ctx: Ctx, pid: str, clip_id: str | None, asked: list[dict]) -> di
         spans = a.songs if where[0] == "song_at" else a.parts
         span = _here(spans, t)
         if span is None:
-            raise Refused(f"There is no {'song' if where[0] == 'song_at' else 'section'} at {t}.")
+            raise Refused(f"There is no {'song' if where[0] == 'song_at' else 'section'} at {ctx.sec(t, 3):g}.")
         have = lists[where[0]][1]
         had = next((o for o in have if _here(spans, o["t"]) is span), None)
         if had is None:
@@ -207,7 +207,7 @@ def _cut_every(ctx: Ctx, pid: str, clip_id: str | None, asked: list[dict]) -> di
        "strobe": yes("The bar before a drop flips between two cameras."), "follow_energy": yes("Busier music gets shorter cuts."),
        "camera_rules": yes("Crowd only while it moves, crowd cuts kept short, and a wide one every few close ones."),
        "cut_every": many("Cut about every so many beats, for one type of section, one song or one section. It wins over the look; pace still speeds a type's or a song's up or down.", thing("Give one of section_type, song_at and section_at.", {
-           "section_type": text("Every section of this type.", *PART_KINDS), "song_at": num("The song at this time (seconds on the set).", 0), "section_at": num("The section at this time.", 0),
+           "section_type": text("Every section of this type.", *PART_KINDS), "song_at": moment("The song at this time (seconds on the set)."), "section_at": moment("The section at this time."),
            "beats": text("How many beats. automatic goes back to what the look does.", "2", "4", "8", "16", "32", "automatic"),
            "speed_up_to": text("Builds only: start at `beats` and get faster to this many by the end.", "2", "4", "8", "16", "32")}, ("beats",))),
        "camera_shares": many("How much each camera is on screen.", thing("A camera's share.", {"camera_id": text("Its id."), "percent": num("0 to 100.", 0, 100, whole=True)}, ("camera_id", "percent")))}, ("project_id",))
@@ -241,8 +241,8 @@ def set_cut_settings(ctx: Ctx, project_id: str, clip_id: str | None = None, look
       "`length` makes it `beats` beats long, `lock` and `unlock` keep the cuts from `start` to `end` as they are when cuts are made again. "
       "Two cuts in a row on the same camera become one, and a cut changed by hand is locked: `now` in the answer says which.",
       {"project_id": PROJECT, "clip_id": CLIP, "changes": many("The changes.", thing("One change.", {
-          "do": text("What.", "camera", "split", "join", "length", "lock", "unlock"), "t": num("A time in the cut, seconds on the set.", 0), "camera_id": text("For camera."),
-          "beats": num("For length.", 1, 512, whole=True), "start": num("For lock and unlock.", 0), "end": num("For lock and unlock.", 0)}, ("do",)))}, ("project_id", "changes"))
+          "do": text("What.", "camera", "split", "join", "length", "lock", "unlock"), "t": moment("A time in the cut, seconds on the set."), "camera_id": text("For camera."),
+          "beats": num("For length.", 1, 512, whole=True), "start": moment("For lock and unlock."), "end": moment("For lock and unlock.")}, ("do",)))}, ("project_id", "changes"))
 def change_cuts(ctx: Ctx, project_id: str, changes: list[dict], clip_id: str | None = None) -> dict:
     where = _where(ctx, project_id, clip_id)
     kinds = {"camera": (SetCameraOp, "set_camera", ("t", "camera_id")), "split": (SplitOp, "split", ("t",)), "join": (MergeNextOp, "merge_next", ("t",)),
@@ -347,8 +347,8 @@ def _with_intensity(setting: dict, intensity: int) -> dict:
        "intensity": num("How far it zooms: 50 is the preset as it is made, 100 twice as far, 25 half.", 0, 100, whole=True),
        "keep_sharp": yes("Never zoom a camera past its own pixels. Off, a camera without spare pixels zooms too, and gets softer. For the whole set or clip."),
        "numbers": thing("Single numbers. Only what you give changes.", _numbers()),
-       "section_type": text("Only sections of this type.", *PART_KINDS), "song_at": num("Only the song at this time (seconds on the set).", 0),
-       "section_at": num("Only the section at this time.", 0), "cut_at": num("Only the cut at this time. It is locked.", 0),
+       "section_type": text("Only sections of this type.", *PART_KINDS), "song_at": moment("Only the song at this time (seconds on the set)."),
+       "section_at": moment("Only the section at this time."), "cut_at": moment("Only the cut at this time. It is locked."),
        "same_as_rest": yes("Take the level's own motion off.")}, ("project_id",))
 def set_motion(ctx: Ctx, project_id: str, clip_id: str | None = None, preset: str | None = None, on: bool | None = None, intensity: int | None = None,
                keep_sharp: bool | None = None, numbers: dict | None = None, section_type: str | None = None, song_at: float | None = None,
@@ -411,7 +411,7 @@ def _motion_on(ctx: Ctx, pid: str, clip_id: str | None, level: dict, fx: dict, m
     spans, key = (a.songs, "songs") if song else (a.parts, "parts")
     span = _here(spans, t)
     if span is None:
-        raise Refused(f"There is no {'song' if song else 'section'} at {t}.")
+        raise Refused(f"There is no {'song' if song else 'section'} at {ctx.sec(t, 3):g}.")
     had = next((x for x in fx[key] if _here(spans, x["t"]) is span), None)
     rest = [x for x in fx[key] if x is not had]
     if made is not None:
@@ -517,7 +517,7 @@ _LOOK = {"right": num("Degrees to the right of the camera's front; less than 0 i
 @tool("aim_cut", "Aim one cut of a 360 camera",
       "Turns one cut away from how its angle is aimed (the cut is locked). `hold` keeps still, `follow` turns with the DJ, `move` goes from where it looks to `to` over the cut. "
       "What is left out stays as it is. `whole_clip`: every cut of that angle in the clip. Look with see_finished_frame.",
-      {"project_id": PROJECT, "clip_id": CLIP | {"description": "The clip the cut is in; leave out for the full set."}, "cut_at": num("A time inside the cut (seconds on the set).", 0),
+      {"project_id": PROJECT, "clip_id": CLIP | {"description": "The clip the cut is in; leave out for the full set."}, "cut_at": moment("A time inside the cut (seconds on the set)."),
        "camera": text("How.", "hold", "follow", "move"), **_LOOK, "to": thing("For move: where it ends.", _LOOK),
        "whole_clip": yes("Every cut of this angle in the clip."), "same_as_angle": yes("Take the cut's own aim off again.")}, ("project_id", "cut_at"))
 def aim_cut(ctx: Ctx, project_id: str, cut_at: float, clip_id: str | None = None, camera: str | None = None, right: float | None = None, up: float | None = None, wide: float | None = None,

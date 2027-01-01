@@ -27,6 +27,7 @@ from boothsync.project.models import (
 )
 from boothsync.project.store import NotFound, ProjectExistsError, ProjectOpenError
 from boothsync.project.sync_state import is_stale, pending_result
+from boothsync.set_clock import within_set, zero_of
 from boothsync.analysis.beats import decode_mono
 from boothsync.tracklist import LOCATE_SR, TracklistError, keep_waveforms, locate, make_tracklist, master_envelope, merge_found
 
@@ -137,14 +138,13 @@ def project_thumb(project_id: str, svc: Services = Depends(get_services)):
     from fastapi.responses import FileResponse
 
     from boothsync import home as home_mod
-    from boothsync.analysis.effective import effective_analysis
     from boothsync.analysis.store import is_current
 
     project = svc.load(project_id)
     stored = svc.stored_analysis(project_id)
     a = None
     if stored is not None and project.master_audio is not None and is_current(stored, project.master_audio):
-        a = effective_analysis(stored, project.analysis_overrides, project.tracklist)
+        a = within_set(svc.effective(project_id, stored, project))
     pdir = svc.store.project_dir(project_id)
     src = home_mod.thumb_source(project, a, pdir)
     path = home_mod.render_thumb(pdir, src) if src else None
@@ -648,6 +648,9 @@ def set_tracklist(project_id: str, body: TracklistBody, svc: Services = Depends(
         tl = make_tracklist(body.text, body.url)  # outside the lock: a fetch can take seconds
     except TracklistError as exc:
         raise ApiError(400, {"error": "invalid_tracklist", "detail": str(exc)}) from None
+    for t in tl.tracks:  # a list's times count from the set's start
+        if t.t is not None:
+            t.t += zero_of(project)
     tl = _located(keep_waveforms(tl, project.tracklist), project)  # each track found by its waveform
 
     seen = project.tracklist

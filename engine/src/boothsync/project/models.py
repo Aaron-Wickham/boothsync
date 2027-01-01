@@ -1060,7 +1060,8 @@ class FromEvent(BaseModel):
     event_name: str
     set_id: str
     order: int  # its place in the night, from 0
-    zero_s: Seconds  # where 0:00 is in the project's own music, which starts with some spare minutes
+    zero_s: Seconds  # where the set starts, its 0:00, in the project's own music, which has some spare minutes each side
+    end_s: Seconds  # where it ends there
 
 
 class Project(BaseModel):

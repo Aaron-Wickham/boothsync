@@ -10,6 +10,7 @@ from boothsync.export.full_set import effective, limits
 from boothsync.export.plain_text import one_line
 from boothsync.export.rate import export_fps
 from boothsync.project.models import ExportSettings, Project
+from boothsync.set_clock import within_set
 
 MIN_CHAPTER_S = 10
 MIN_CHAPTERS = 3
@@ -49,7 +50,7 @@ def chapter_list(project: Project, a: EffectiveAnalysis, settings: ExportSetting
     # (frame, title, song index 0-based, named), songs by start. Songs starting at or before Start aren't in the video
     # except the last of them, which opens it at 0:00.
     items: list[list] = []
-    for i, song in enumerate(sorted(a.songs, key=lambda x: x.start)):
+    for i, song in enumerate(sorted(within_set(a).songs, key=lambda x: x.start)):
         f = b.frame(song.start)
         if f >= duration:
             continue

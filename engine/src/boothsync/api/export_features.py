@@ -147,7 +147,7 @@ def _clip_seqs(es: EditService, project_id: str, ids, to_file: bool = False, vid
     c = es.context(project_id)
     es.require_ready(c)
     master = ex._master_path(c.project)
-    names = {v.id: v.name for v in clip_views(c.project.clips, c.a)}
+    names = {v.id: v.name for v in clip_views(c.project.clips, c.shown)}
     order = [i for i in names if ids == "all" or i in ids]
     try:
         set_shots = es.current(project_id)[0].shots
@@ -419,7 +419,7 @@ def _item(project_id: str, clip_id: str | None, exists: str, es: EditService, qu
             except ApiError as exc:
                 if each is not None and exc.body["error"] == "no_edit":  # its first cuts: the project's, not only the copy's
                     es.generate(project_id, GenerateBody.model_validate({"copy": True}), clip_id)
-        label = next((v.name for v in clip_views(c.project.clips, c.a) if v.id == clip_id), "Clip")
+        label = next((v.name for v in clip_views(c.project.clips, c.shown) if v.id == clip_id), "Clip")
         seconds = clip_window(c.project, next(x for x in c.project.clips if x.id == clip_id))[1]
         if ex._length_reason(seconds) is not None:
             raise ApiError(409, {"error": "nothing_to_export", "detail": "This clip can't be saved yet: it is too short or too long."})

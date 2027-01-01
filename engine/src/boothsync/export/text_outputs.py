@@ -13,6 +13,7 @@ import io
 from boothsync.export.common import song_title
 from boothsync.export.plain_text import for_srt, for_vtt, for_xml, one_line
 from boothsync.export.timeline import ExportSequence, Rate
+from boothsync.set_clock import within_set
 from boothsync.export.xmeml import drop_frame
 
 
@@ -53,7 +54,7 @@ def song_cues(seq: ExportSequence, a, start: float) -> list[tuple[float, float, 
     fps = _fps(seq.rate)
     end_s = seq.duration / fps
     out: list[tuple[float, float, str]] = []
-    for n, song in enumerate(sorted(a.songs, key=lambda x: x.start), start=1):
+    for n, song in enumerate(sorted(within_set(a).songs, key=lambda x: x.start), start=1):
         f0 = round((song.start - start) * fps)
         f1 = round((song.end - start) * fps)
         s0, s1 = max(0.0, f0 / fps), min(end_s, f1 / fps)

@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from boothsync import grade_presets
-from boothsync.ai.toolbox import CLIP, PROJECT, Ctx, Pictures, Refused, analysis, at, clock, find_clip, labels, many, num, text, thing, tool
+from boothsync.ai.toolbox import CLIP, PROJECT, Ctx, Pictures, Refused, analysis, at, clock, find_clip, labels, many, moment, num, text, thing, tool
 from boothsync.api import clips as clips_api, colour, export as ex, export_saving as saving, export_video, projects
 from boothsync.api.jobs import TITLES, _targets
 from boothsync.api.steps import steps_view
@@ -203,7 +203,7 @@ def aim_said(aim: dict) -> dict:
 
 @tool("list_cuts", "List cuts",
       "Every cut between two times: when, which camera, whether it is locked. For the full set or one clip. At most 200 at a time.",
-      {"project_id": PROJECT, "clip_id": CLIP, "start": num("From this time (seconds on the set).", 0), "end": num("To this time.", 0)}, ("project_id",), reads=True)
+      {"project_id": PROJECT, "clip_id": CLIP, "start": moment("From this time (seconds on the set)."), "end": moment("To this time.")}, ("project_id",), reads=True)
 def list_cuts(ctx: Ctx, project_id: str, clip_id: str | None = None, start: float = 0.0, end: float = 1e9) -> dict:
     if clip_id:
         find_clip(ctx.svc.load(project_id), clip_id)
@@ -340,10 +340,10 @@ def _close(rec, t: float, width: int, area: dict | None):
       "Look at a few moments (a drop, a quiet part, bright and dark light) before and after changing color. "
       "`color: \"before\"` shows them as filmed, with only the camera's own conversion. `width` and `area` give a closer look, for detail and noise; "
       "the Detail settings themselves show only in see_finished_frame.",
-      {"project_id": PROJECT, "t": num("The moment, in seconds on the set.", 0), "camera_ids": many("Only these cameras.", text("A camera's id.")), "width": WIDTH, "area": AREA,
+      {"project_id": PROJECT, "t": moment("The moment, in seconds on the set."), "camera_ids": many("Only these cameras.", text("A camera's id.")), "width": WIDTH, "area": AREA,
        "color": text("now (left out) or before.", "now", "before")}, ("project_id", "t"), reads=True)
 def see_cameras(ctx: Ctx, project_id: str, t: float, camera_ids: list[str] | None = None, color: str = "now", width: int | None = None, area: dict | None = None) -> Pictures:
-    c = analysis(ctx, project_id)
+    c, whole = analysis(ctx, project_id), ctx.es.context(project_id).a
     p, folder = c.project, ctx.svc.store.project_dir(project_id)
     if unknown := set(camera_ids or ()) - {x.id for x in p.cameras}:
         raise Refused(f"No such camera: {', '.join(unknown)}.")
@@ -371,7 +371,7 @@ def see_cameras(ctx: Ctx, project_id: str, t: float, camera_ids: list[str] | Non
         else:
             of_cut = on if on is not None and on.camera_id == cam.id else None
             a, b = (on.start, on.end) if of_cut is not None else (t, t)
-            more = cut_colour(p, c.a.parts, a, b, of_cut and of_cut.grade, of_cut and of_cut.look, cam.id)
+            more = cut_colour(p, whole.parts, a, b, of_cut and of_cut.grade, of_cut and of_cut.look, cam.id)
             look = camera_look(p, folder, cam.id, rec, now[rec.id].lumetri, more)
         # a preview may have its normal color already; the camera's own files never do
         shown = shown_look(rec, look) if preview else None if look.plain else look
@@ -379,7 +379,7 @@ def see_cameras(ctx: Ctx, project_id: str, t: float, camera_ids: list[str] | Non
             img = draw(shown, img, colour.DRAFT_POINTS)
         images.append((f"{cam.label} (camera_id {cam.id}){', on screen now' if of_now(on, cam.id) else ''}", ex.jpeg(img).body))
     if not images:
-        raise Refused(f"No camera has a picture at {clock(t)}.")
+        raise Refused(f"No camera has a picture at {clock(t, ctx.zero)}.")
     return Pictures(at(t) | {"color": color, "no_picture": none}, images)
 
 
@@ -390,7 +390,7 @@ def of_now(shot, camera_id: str) -> bool:
 @tool("see_finished_frame", "See the finished picture",
       "One frame of the finished video as it will be saved: the cut, motion, color, Detail, crop and watermark. For the full set, or a clip in its own shape. "
       "`width` and `area` give a closer look, for detail and noise.",
-      {"project_id": PROJECT, "clip_id": CLIP, "t": num("The moment, in seconds on the set (for a clip too).", 0), "width": WIDTH, "area": AREA}, ("project_id", "t"), reads=True)
+      {"project_id": PROJECT, "clip_id": CLIP, "t": moment("The moment, in seconds on the set (for a clip too)."), "width": WIDTH, "area": AREA}, ("project_id", "t"), reads=True)
 def see_finished_frame(ctx: Ctx, project_id: str, t: float, clip_id: str | None = None, width: int | None = None, area: dict | None = None) -> Pictures:
     c = analysis(ctx, project_id)
     if clip_id:
@@ -401,7 +401,7 @@ def see_finished_frame(ctx: Ctx, project_id: str, t: float, clip_id: str | None 
         eff = effective(s, limits(c.project, s, c.a.music_span), c.a.music_span)
         start, end = eff.start, eff.end
     if not start - 0.01 <= t < end:
-        raise Refused(f"That moment isn't in the video: it runs from {round(start, 1)} to {round(end, 1)}.")
+        raise Refused(f"That moment isn't in the video: it runs from {ctx.sec(start)} to {ctx.sec(end)}.")
     which = "clip" if clip_id else "set"
     v = export_video.get_video(project_id, which, ctx.es)
     off, made = v["off"], v["made"]["w"]  # off: a watermark whose image is gone, shown without it

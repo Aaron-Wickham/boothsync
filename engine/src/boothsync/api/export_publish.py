@@ -63,7 +63,7 @@ def picture_cut(es: EditService, pid: str, clip_id: str | None, video: bool = Fa
         seq = clip_sequence(project, clip, edit, c.a, ex.people_of(project, c.project_dir), extras=extras, stills=stills, set_shots=set_shots,
                             frame=cut_frame(project, "clip"))
         start = clip_window(project, clip)[0]
-        name = clip_views([clip], c.a)[0].name
+        name = clip_views([clip], c.shown)[0].name
     return seq, c, name, start
 
 

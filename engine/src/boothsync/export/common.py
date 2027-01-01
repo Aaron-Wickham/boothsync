@@ -32,6 +32,7 @@ from boothsync.media.probe import picture_seconds
 from boothsync.media.turning import Feeds, TurnFailed
 from boothsync.media.sphere import files_of, view_filter, view_name, view_of, flat_size, is_sphere, shaped
 from boothsync.project.models import Fps, MediaInfo, Project, Recording, View
+from boothsync.set_clock import within_set
 from boothsync.sync.service import to_master, to_recording
 from boothsync.aim import view_then
 
@@ -624,14 +625,14 @@ def music_markers(b: Builder, a: EffectiveAnalysis, duration: int, *, songs: boo
         if 0 <= fr < duration:
             out.append(Marker(frame=fr, name=name, kind=kind))
 
-    ordered = sorted(a.songs, key=lambda x: x.start)
+    ordered = sorted(within_set(a).songs, key=lambda x: x.start)
     if songs:
         for n, song in enumerate(ordered, start=1):
             add(song.start, song_title(song, n), "song")
     # drops by the name the app shows: "{song} · Drop {k}", k counting the song's visible drops
     # (ui/src/lib/songMap.ts dropNumber / clip names), so names never repeat across the set
     drop_frames: set[int] = set()
-    for d, name in drop_names(ordered, a.drops):
+    for d, name in drop_names(ordered, within_set(a).drops):
         drop_frames.add(b.frame(d.t))
         add(d.t, name, "drop")
     # sections by their own label (the user's name, else the kind); one starting on a drop is that drop's marker

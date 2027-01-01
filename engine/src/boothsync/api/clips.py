@@ -32,6 +32,7 @@ from boothsync.edit.picture import whole_shots
 from boothsync.export.common import has_sound
 from boothsync.project.models import ClipCrowd, Project
 from boothsync.room import sound_rows
+from boothsync.set_clock import within_set
 
 router = APIRouter(prefix="/api/projects/{project_id}/clips")
 
@@ -45,7 +46,7 @@ def _current(svc: Services, pid: str, project: Project) -> EffectiveAnalysis | N
     master = project.master_audio
     if stored is None or master is None or not is_current(stored, master):
         return None
-    return svc.effective(pid, stored, project.analysis_overrides, project.tracklist)  # kept: read-only
+    return within_set(svc.effective(pid, stored, project))  # kept: read-only
 
 
 def _people(project: Project, project_dir: Path):

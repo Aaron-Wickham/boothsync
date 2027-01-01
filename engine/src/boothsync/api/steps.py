@@ -63,7 +63,7 @@ def footage_steps(project: Project, jobs: list[Job]) -> dict[str, bool]:
 def _edit_steps(es: EditService, pid: str) -> dict:
     c = es.context(pid)
     project = c.project
-    todo = None if c.a is None else sum(1 for d in c.a.drops if d.visible and not d.confirmed)
+    todo = None if c.a is None else sum(1 for d in c.shown.drops if d.visible and not d.confirmed)
     has_edit = read_edit(c.project_dir)[0] is not None
     edit, _ = es._read(c)
     fresh = (edit is not None and c.a is not None and not c.blocked and edit.inputs_hash == c.hash

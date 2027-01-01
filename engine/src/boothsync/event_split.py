@@ -17,7 +17,7 @@ from typing import Literal
 from boothsync import angles
 from boothsync.event import PLACED, cameras_on
 from boothsync.media.ffmpeg import run_ffmpeg, run_ffprobe
-from boothsync.project.models import EventSet, FromEvent, MediaInfo, MusicBound, Project, Recording, SyncResult
+from boothsync.project.models import EventSet, FromEvent, MediaInfo, Project, Recording, SyncResult
 from boothsync.project.sync_state import current_result, master_stamp
 from boothsync.sync.review import review_camera
 from boothsync.sync.service import to_master
@@ -111,9 +111,8 @@ def set_project(event: Project, s: EventSet, master: MediaInfo, a: float, base: 
         "sync": {rid: shifted(current_result(event, rid), a, master) for rid in here},
         "vertical_framing": {k: v.model_copy(deep=True) for k, v in event.vertical_framing.items() if k in on},
         "from_event": FromEvent(event_id=event.id, event_name=event.name, set_id=s.id,
-                                order=next((i for i, x in enumerate(sets) if x.id == s.id), 0), zero_s=s.start - a),
+                                order=next((i for i, x in enumerate(sets) if x.id == s.id), 0), zero_s=s.start - a, end_s=s.end - a),
     })
-    out.analysis_overrides.music_bounds = [MusicBound(edge="start", t=s.start - a), MusicBound(edge="end", t=s.end - a)]
     for row in [*out.cameras, *out.room_sounds]:  # a clip that overlapped one this set hasn't got no longer does
         out.sync.update(review_camera(row, out.sync))
     angles.settle(out)  # a 360 camera whose first angle isn't in this set: the next one takes its place

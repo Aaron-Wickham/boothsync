@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from boothsync.analysis.effective import EffectiveAnalysis, EffectiveDrop, EffectiveSong
 from boothsync.project.models import Clip, EditSettings, EffectSettings, LastExport
+from boothsync.set_clock import clock
 
 POSTER_EDGE_S = 0.02  # under one frame at 30 fps
 NAME_MAX = 80
@@ -88,9 +89,7 @@ class ClipView(BaseModel):
 
 # ------------------------------------------------------------------ helpers
 
-def mmss(t: float) -> str:
-    s = int(max(0.0, t))
-    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+mmss = clock
 
 
 def _anchor(d: EffectiveDrop) -> float:
@@ -137,7 +136,8 @@ def range_name(a: EffectiveAnalysis | None, start: float, end: float, limit: int
     label is shortened to fit, never the times."""
     _, label = _song_of(a, start)
     label = _CONTROL.sub("", label).strip()
-    span = f"{mmss(start)}–{mmss(end)}"
+    zero = (a.zero_s if a is not None else None) or 0.0
+    span = f"{mmss(start, zero)}–{mmss(end, zero)}"
     room = len(label) if limit is None else limit - len(span) - len(" · ")
     if not label or room <= 0:
         return span
@@ -346,7 +346,7 @@ def clip_views(clips: list[Clip], a: EffectiveAnalysis | None, *,
             name, auto = c.name, False
         elif c.source == "drop":
             name = (f"{label} · Drop {drop_n}" if label and drop_n is not None
-                    else f"Drop at {mmss(c.drop_t if c.drop_t is not None else c.start)}")
+                    else f"Drop at {mmss(c.drop_t if c.drop_t is not None else c.start, (a.zero_s if a is not None else None) or 0.0)}")
             auto = True
         else:
             name, auto = range_name(a, c.start, c.end), False
@@ -482,7 +482,7 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
             drop = next((d for d in a.drops if d.visible and (abs(d.t - op.t) <= DROP_MATCH_S
                                                                or abs(_anchor(d) - op.t) <= DROP_MATCH_S)), None)
             if drop is None:
-                raise InvalidOp(i, f"There is no drop at {mmss(op.t)}.")
+                raise InvalidOp(i, f"There is no drop at {mmss(op.t, a.zero_s or 0.0)}.")
             at = _anchor(drop)
             dup = next((c for c in cur if c.source == "drop" and c.drop_t is not None
                         and _drop_of(a, c.drop_t) is drop), None)

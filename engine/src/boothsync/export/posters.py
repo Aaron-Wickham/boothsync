@@ -27,6 +27,7 @@ from boothsync.media.turning import Feeds, TurnFailed
 from boothsync.export.render import Looks, frame_command, is_still, item_at, item_graph, item_input, scaled_size
 from boothsync.export.timeline import ClipItem, ExportSequence, Media
 from boothsync.media.ffmpeg import FFmpegError, one_shot
+from boothsync.set_clock import within_set
 
 log = logging.getLogger(__name__)
 
@@ -184,8 +185,8 @@ def chapter_moments(a, start: float, fps: float, duration: int) -> list[tuple[in
     from boothsync.export.common import song_title
 
     out = []
-    drops = sorted(d.t for d in a.drops if d.visible)
-    for n, song in enumerate(sorted(a.songs, key=lambda s: s.start), start=1):
+    drops = sorted(d.t for d in within_set(a).drops if d.visible)
+    for n, song in enumerate(sorted(within_set(a).songs, key=lambda s: s.start), start=1):
         d = next((t for t in drops if song.start <= t < song.end), None)
         t = d if d is not None else song.start + min(30.0, (song.end - song.start) / 2)
         f = round((t - start) * fps)

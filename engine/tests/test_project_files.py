@@ -10,11 +10,9 @@ import time
 import pytest
 from pydantic import ValidationError
 
-from boothsync import clips as clips_mod, music_settings
+from boothsync import clips as clips_mod, music_settings, set_clock
 from boothsync.analysis.store import analysis_path, load_analysis, save_analysis
-from boothsync.api import edit_service
 from boothsync.api.ws import events
-from boothsync.edit import generate
 from boothsync.edit.store import edit_path, read_edit, save_edit
 from boothsync.jobs import queue as jobs_queue
 from boothsync.jobs.failure import JobError
@@ -55,7 +53,7 @@ def test_an_analysis_with_a_number_that_isnt_one_is_refused_and_the_one_before_s
     assert analysis_path(folder).read_bytes() == was
 
 
-@pytest.mark.parametrize("say", [clips_mod.mmss, edit_service._mmss, generate._mmss])
+@pytest.mark.parametrize("say", [clips_mod.mmss, set_clock.clock])
 def test_times_past_an_hour_are_said_in_hours_as_the_screens_say_them(say):
     assert [say(t) for t in (-1, 59.99, 3599.9, 3600, 4512.4, 36000)] == ["0:00", "0:59", "59:59", "1:00:00", "1:15:12", "10:00:00"]
 

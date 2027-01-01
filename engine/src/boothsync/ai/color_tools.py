@@ -8,7 +8,7 @@ from boothsync import grade_presets
 from boothsync.ai.finish_tools import LEVEL, level_of
 from boothsync.ai.read_tools import LIGHT, color_said, conversion_said
 from boothsync.ai.steps import Own, gone
-from boothsync.ai.toolbox import PROJECT, Ctx, Refused, find_camera_of, many, num, text, thing, tool, yes
+from boothsync.ai.toolbox import PROJECT, Ctx, Refused, find_camera_of, many, moment, num, text, thing, tool, yes
 from boothsync.api import auto_colour, colour, export as ex
 from boothsync.camera_colour import camera_state
 from boothsync.media.color import own_cube_path
@@ -95,7 +95,7 @@ def set_color_tools(ctx: Ctx, project_id: str, wheels: list[dict] | None = None,
 @tool("change_room_light", "Change the stretches of room light",
       "Auto grade splits the set where the light in the room changes, and adds something to each camera in each stretch (color_state `room_light`). `move` puts the change at `start` at `to`; "
       "`join` joins the stretch that starts at `start` to the one before it. To change what a camera gets in a stretch, use set_light with `light_at`.",
-      {"project_id": PROJECT, "do": text("What.", "move", "join"), "start": num("The start of the stretch, from color_state.", 0), "to": num("For move: its new start, seconds on the set.", 0)}, ("project_id", "do", "start"))
+      {"project_id": PROJECT, "do": text("What.", "move", "join"), "start": moment("The start of the stretch, from color_state."), "to": moment("For move: its new start, seconds on the set.")}, ("project_id", "do", "start"))
 def change_room_light(ctx: Ctx, project_id: str, do: str, start: float, to: float | None = None) -> dict:
     if (do == "move") != (to is not None):
         raise Refused("move needs `to`; join doesn't take it.")
@@ -104,7 +104,7 @@ def change_room_light(ctx: Ctx, project_id: str, do: str, start: float, to: floa
         raise Refused("The light is one stretch all through: Auto grade found no change, or hasn't been run.")
     near = min(lights, key=lambda x: abs(x.start - start))
     if near is lights[0] or abs(near.start - start) > 1:
-        raise Refused(f"No stretch starts there. They start at {', '.join(str(round(x.start, 2)) for x in lights[1:])}.")
+        raise Refused(f"No stretch starts there. They start at {', '.join(str(ctx.sec(x.start, 2)) for x in lights[1:])}.")
     ctx.steps.change(project_id, "AI: room light", lambda: auto_colour.move_light(project_id, auto_colour.MoveLight(start=near.start, to=to), ctx.es, ctx.svc))
     return color_said(ctx, project_id, colour.get_colour(project_id, ctx.es, ctx.svc))
 

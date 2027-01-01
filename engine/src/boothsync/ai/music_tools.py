@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from boothsync.ai.read_tools import drops_said
-from boothsync.ai.toolbox import PROJECT, Ctx, Refused, analysis, at, in_order, many, num, text, thing, tool, yes
+from boothsync.ai.toolbox import PROJECT, Ctx, Refused, analysis, at, in_order, many, moment, text, thing, tool, yes
 from boothsync.analysis.structure import PRESENT
 from boothsync.api import analysis as analysis_api, projects
 from boothsync.project.models import PART_KINDS
@@ -19,14 +19,14 @@ def _pct(v: float) -> int:
       "What the music is doing between two times, bar by bar: loudness, kick, bass, vocals, everything else and rising sounds, each 0 to 100 against the music around it, "
       "with the section, song, drops and builds there. Read from BoothSync's own analysis: nothing is played and it can be wrong, so it helps you find a spot, "
       "and never replaces the user checking the drops by ear. Look at 30 to 60 seconds around a drop.",
-      {"project_id": PROJECT, "start": num("From this time (seconds on the set).", 0), "end": num("To this time.", 0)}, ("project_id", "start", "end"), reads=True)
+      {"project_id": PROJECT, "start": moment("From this time (seconds on the set)."), "end": moment("To this time.")}, ("project_id", "start", "end"), reads=True)
 def hear_spot(ctx: Ctx, project_id: str, start: float, end: float) -> dict:
     if end <= start:
         raise Refused("end must be after start.")
     c = analysis(ctx, project_id)
     a, bars = c.a, [b for b in c.bars if b.end > start and b.start < end]
     if not bars:
-        raise Refused(f"There is no analyzed music there. The music runs from {round(a.music_span[0], 1)} to {round(a.music_span[1], 1)}.")
+        raise Refused(f"There is no analyzed music there. The music runs from {ctx.sec(a.music_span[0])} to {ctx.sec(a.music_span[1])}.")
     each = -(-len(bars) // ROWS)
     rows = []
     for i in range(0, len(bars), each):
@@ -84,7 +84,7 @@ NEXT = "Cuts that were made stay until make_cuts makes them again."
       "Times go to the nearest bar line. The user checks drops by ear, and this doesn't check them for them: a drop you add or move still has to be listened to, "
       "so use it for what the user told you, then call ask_user_to_check_drops.",
       {"project_id": PROJECT, "changes": many("The changes, in order.", thing("One change.", {
-          "do": text("What.", "add", "move", "remove", "keep", "not_a_drop"), "t": num("The drop's time, seconds on the set.", 0), "to": num("For move: its new time.", 0)}, ("do", "t")))},
+          "do": text("What.", "add", "move", "remove", "keep", "not_a_drop"), "t": moment("The drop's time, seconds on the set."), "to": moment("For move: its new time.")}, ("do", "t")))},
       ("project_id", "changes"))
 def change_drops(ctx: Ctx, project_id: str, changes: list[dict]) -> dict:
     ops = []
@@ -105,8 +105,8 @@ def change_drops(ctx: Ctx, project_id: str, changes: list[dict]) -> dict:
       "`split` starts a new song at `t`, `join` joins the song at `t` to the one before it, and `music_start` and `music_end` say where the music itself starts and ends "
       "(without `t`: back to what BoothSync heard). Chapters, the YouTube text and clips follow. Starts go to the nearest bar line.",
       {"project_id": PROJECT, "changes": many("The changes, in order.", thing("One change.", {
-          "do": text("What.", "rename", "move_start", "split", "join", "music_start", "music_end"), "t": num("A time in the song, seconds on the set.", 0),
-          "to": num("For move_start: the new start.", 0), "name": text("For rename, and for the new song of a split.")}, ("do",)))}, ("project_id", "changes"))
+          "do": text("What.", "rename", "move_start", "split", "join", "music_start", "music_end"), "t": moment("A time in the song, seconds on the set."),
+          "to": moment("For move_start: the new start."), "name": text("For rename, and for the new song of a split.")}, ("do",)))}, ("project_id", "changes"))
 def change_songs(ctx: Ctx, project_id: str, changes: list[dict]) -> dict:
     if not changes:
         raise Refused("Say what to change.")
@@ -116,7 +116,7 @@ def change_songs(ctx: Ctx, project_id: str, changes: list[dict]) -> dict:
         songs = analysis(ctx, project_id).a.songs
         i = next((i for i, s in enumerate(songs) if s.start - 0.01 <= t < s.end), None)
         if i is None:
-            raise Refused(f"There is no song at {t}.")
+            raise Refused(f"There is no song at {ctx.sec(t, 3):g}.")
         return i, songs
 
     def put(*ops: dict) -> None:
@@ -145,7 +145,7 @@ def change_songs(ctx: Ctx, project_id: str, changes: list[dict]) -> dict:
             return put({"op": "merge_songs", "t": s.start}, *([{"op": "rename_song", "t": (before.start + before.end) / 2, "name": before.name}] if before.name or s.name else []))
         to = x["to"]
         if not before.start < to < s.end:
-            raise Refused(f"The start has to stay between {round(before.start, 1)} and {round(s.end, 1)}: inside this song or the one before.")
+            raise Refused(f"The start has to stay between {ctx.sec(before.start)} and {ctx.sec(s.end)}: inside this song or the one before.")
         put({"op": "merge_songs", "t": s.start}, {"op": "split_song", "t": to})
         now = analysis(ctx, project_id).a.songs  # a name is kept by a time in its song: put back where the move left it in the other
         back = [{"op": "rename_song", "t": (n.start + n.end) / 2, "name": old.name} for n, old in ((now[i - 1], before), (now[i], s)) if n.name != old.name] if len(now) == len(songs) else []
@@ -167,7 +167,7 @@ def change_songs(ctx: Ctx, project_id: str, changes: list[dict]) -> dict:
       "`split` makes two at `t` (`kind` is then what the second one is), `remove` joins it to its neighbor, and `rename` gives it a name of its own. "
       "Cuts and motion follow the kinds.",
       {"project_id": PROJECT, "changes": many("The changes, in order.", thing("One change.", {
-          "do": text("What.", "kind", "start", "end", "split", "remove", "rename"), "t": num("A time in the section, seconds on the set.", 0), "to": num("For start and end: the edge's new time.", 0),
+          "do": text("What.", "kind", "start", "end", "split", "remove", "rename"), "t": moment("A time in the section, seconds on the set."), "to": moment("For start and end: the edge's new time."),
           "kind": text("What it is.", *PART_KINDS), "name": text("For rename. Without it: no name of its own.")}, ("do", "t")))}, ("project_id", "changes"))
 def change_sections(ctx: Ctx, project_id: str, changes: list[dict]) -> dict:
     if not changes:
@@ -189,7 +189,7 @@ def change_sections(ctx: Ctx, project_id: str, changes: list[dict]) -> dict:
         parts = analysis(ctx, project_id).a.parts
         i = next((i for i, p in enumerate(parts) if p.start - 0.01 <= t < p.end), None)
         if i is None:
-            raise Refused(f"There is no section at {t}.")
+            raise Refused(f"There is no section at {ctx.sec(t, 3):g}.")
         if (do == "start" and i == 0) or (do == "end" and i == len(parts) - 1):
             raise Refused("That edge is where the music starts or ends: change_songs music_start and music_end move it.")
         return {"op": "move_part_edge", "t": parts[i].start if do == "start" else parts[i].end, "to": x["to"]}
@@ -202,7 +202,7 @@ def change_sections(ctx: Ctx, project_id: str, changes: list[dict]) -> dict:
 @tool("fix_bars", "Fix where the bars start",
       "When the first beat of the bar is counted wrong between two times: `shift` moves it one beat `later` or `earlier`, and `right` says it is right as it is, where BoothSync wasn't sure. "
       "Drops and cuts follow the bars. Only after the user listened to it.",
-      {"project_id": PROJECT, "start": num("From this time (seconds on the set).", 0), "end": num("To this time.", 0), "bars": text("What to do.", "later", "earlier", "right")},
+      {"project_id": PROJECT, "start": moment("From this time (seconds on the set)."), "end": moment("To this time."), "bars": text("What to do.", "later", "earlier", "right")},
       ("project_id", "start", "end", "bars"))
 def fix_bars(ctx: Ctx, project_id: str, start: float, end: float, bars: str) -> dict:
     analysis(ctx, project_id)

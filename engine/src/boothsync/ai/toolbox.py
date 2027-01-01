@@ -10,7 +10,7 @@ import json
 import logging
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from pydantic import ValidationError
@@ -20,6 +20,7 @@ from boothsync.api.edit_service import EditService, InvalidOp
 from boothsync.api.services import ApiError, Services
 from boothsync.project.models import Camera, Clip, Project
 from boothsync.project.store import NotFound, RegistryUnreadableError
+from boothsync.set_clock import clock, zero_of
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +34,11 @@ class Ctx:
     """Also stands in for the request of a route that only asks it for the app."""
 
     app: Any
+    zero: float = 0.0  # where the project's clock starts in its music (boothsync.set_clock)
+
+    def sec(self, t: float, places: int = 1) -> float:
+        """A time in the music as the AI has it, for a sentence. In an answer's data `call` does it."""
+        return round(t - self.zero, places)
 
     @property
     def svc(self) -> Services:
@@ -93,6 +99,43 @@ def text(says: str, *of: str) -> dict:
 def num(says: str, lo: float | None = None, hi: float | None = None, whole: bool = False) -> dict:
     out: dict = {"type": "integer" if whole else "number", "description": says}
     return out | ({"minimum": lo} if lo is not None else {}) | ({"maximum": hi} if hi is not None else {})
+
+
+class Moment(dict):
+    """A time on the set's clock. `call` turns it into seconds of the music, so a tool only ever sees those."""
+
+
+def moment(says: str) -> dict:
+    return Moment(type="number", description=says)
+
+
+def into_music(value: Any, s: dict, zero: float, at: str) -> Any:
+    """`value` with each time in it (by its description `s`) as seconds of the project's music."""
+    if isinstance(s, Moment):
+        if value + zero < 0:
+            raise Refused(f"{at} must be {round(-zero, 1):g} or later.")
+        return value + zero if zero else value
+    if s["type"] == "array":
+        return [into_music(v, s["items"], zero, f"{at}[{i}]") for i, v in enumerate(value)]
+    if s["type"] == "object":
+        return {k: v if v is None else into_music(v, s["properties"][k], zero, f"{at}.{k}") for k, v in value.items()}
+    return value
+
+
+# keys of an answer that are times (not "to", which is where a point of a color curve goes)
+TIMES = {"t", "start", "end", "drop_t", "poster_at", "new_or_moved_to", "removed_or_moved_from"}
+
+
+def onto_clock(out: Any, zero: float) -> Any:
+    """An answer with the times in it on the set's clock."""
+    if isinstance(out, (list, tuple)):
+        return [onto_clock(x, zero) for x in out]
+    if not isinstance(out, dict):
+        return out
+    number = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)  # noqa: E731
+    new = {k: round(v - zero, 3) if k in TIMES and number(v) else [round(x - zero, 3) for x in v] if k in TIMES and isinstance(v, list) and all(map(number, v))
+           else onto_clock(v, zero) for k, v in out.items()}
+    return new | ({"at": clock(out["t"], zero)} if number(out.get("t")) and isinstance(out.get("at"), str) else {})
 
 
 def yes(says: str) -> dict:
@@ -160,7 +203,10 @@ def call(app: Any, name: str, args: dict) -> dict:
     given = {k: v for k, v in args.items() if v is not None}
     try:
         check_all(given, t.takes, t.needs)
-        out = t.run(Ctx(app), **given)
+        ctx = Ctx(app)
+        if "project_id" in given:
+            ctx.zero = zero_of(ctx.svc.load(given["project_id"]))
+        out = t.run(ctx, **{k: into_music(v, t.takes[k], ctx.zero, k) for k, v in given.items()})
     except Refused as exc:
         return _failed(str(exc))
     except ApiError as exc:
@@ -178,7 +224,8 @@ def call(app: Any, name: str, args: dict) -> dict:
         log.exception("the AI's %s failed", name)
         return _failed("Something went wrong in BoothSync, and it is in its log. Try once more; if it fails again, tell the user.")
     pictures = out.images if isinstance(out, Pictures) else []
-    content: list[dict] = [_text(out.said if isinstance(out, Pictures) else out)]
+    said = out.said if isinstance(out, Pictures) else out
+    content: list[dict] = [_text(onto_clock(said, ctx.zero) if ctx.zero else said)]
     for words, jpeg in pictures:
         content += [{"type": "text", "text": words},
                     {"type": "image", "data": base64.b64encode(jpeg).decode("ascii"), "mimeType": "image/jpeg"}]
@@ -207,11 +254,6 @@ def in_order(changes: list[dict], run: Callable[[dict], Any]) -> None:
 # -- words and numbers the tools share -------------------------------------------------
 
 
-def clock(t: float) -> str:
-    s = int(max(0.0, t))
-    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
-
-
 def at(t: float) -> dict:
     return {"t": round(t, 3), "at": clock(t)}
 
@@ -235,8 +277,8 @@ def find_camera_of(p: Project, camera_id: str) -> Camera:
 
 
 def analysis(ctx: Ctx, pid: str):
-    """The context with the music's analysis; said plainly when there is none yet."""
+    """The context with the music's analysis, as it is shown; said plainly when there is none yet."""
     c = ctx.es.context(pid)
     if c.a is None:
         raise ctx.svc.no_analysis(c.project)
-    return c
+    return replace(c, a=c.shown)

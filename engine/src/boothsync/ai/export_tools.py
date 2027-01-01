@@ -5,7 +5,7 @@ import math
 from typing import Any
 
 from boothsync.ai.read_tools import export_said, export_settings, save_progress
-from boothsync.ai.toolbox import CLIP, PROJECT, Ctx, Refused, find_camera_of, find_clip, many, num, text, thing, tool, yes
+from boothsync.ai.toolbox import CLIP, PROJECT, Ctx, Refused, find_camera_of, find_clip, many, moment, num, text, thing, tool, yes
 from boothsync.angles import is_360
 from boothsync.api import clips as clips_api, export as ex, export_features, export_publish, export_video, framing
 from boothsync.api.clip_edit_ops import SetFramingOp
@@ -246,7 +246,7 @@ def set_watermark(ctx: Ctx, project_id: str, what: str, image: str | None = None
       {"project_id": PROJECT, "seconds_before_music": num("How long before the music it starts.", 0, 600, whole=True), "seconds_after_music": num("How long after the music it ends.", 0, 600, whole=True),
        "picture_fade": num("Seconds the picture fades in and out, 0.5 to 10 in steps of 0.5.", 0.5, 10), "room_fade": num("Seconds the room sound fades in and out.", 0.5, 10), "room_to_music_fade": num("Seconds from the room sound to the music and back.", 0.5, 10),
        "file_name": text("Without its ending. Empty: the project's name."), "folder": text("Where files are saved, a full path that is there already."), "usual_folder": yes("Back to the usual folder."),
-       "posters": yes("Also save a picture for each chapter and clip."), "poster_at": num("The moment the full set's poster shows, seconds on the set.", 0), "automatic_poster": yes("BoothSync picks the poster again."),
+       "posters": yes("Also save a picture for each chapter and clip."), "poster_at": moment("The moment the full set's poster shows, seconds on the set."), "automatic_poster": yes("BoothSync picks the poster again."),
        "youtube_note": text("The end of the YouTube text: links, credits."), "artist": text("The name in the sound files."), "mp3_quality": text("Of an MP3 of the sound.", "standard", "high"),
        "editor_fps": text("Frames a second of the Premiere, Resolve and Final Cut files.", *ExportSettings.model_json_schema()["properties"]["fps"]["enum"]),
        "editor_song_sequences": yes("In those files, also one sequence for each song."), "editor_all_cameras": yes("Also one with every camera on its own track."), "editor_graded_clips": yes("Point them at ProRes files that have their color already. Big: save_files graded_clips makes them.")}, ("project_id",))
@@ -295,7 +295,7 @@ def _not_360(p, camera_id: str | None) -> None:
 @tool("set_framing", "Set what an upright video shows",
       "Which part of a camera's wide picture is in a clip or another upright or square video: `fixed` at `across`, or `follow` the DJ (BoothSync first looks for people, which takes a while). "
       "Not for a 360 camera: aim_angle and aim_cut turn those. For all videos of a camera, or with `clip_id` and `cut_at` only that cut (it is locked). Look with see_finished_frame.",
-      {"project_id": PROJECT, "camera_id": text("The camera's id."), "clip_id": CLIP | {"description": "With cut_at: the clip the cut is in."}, "cut_at": num("Only the clip's cut at this time (seconds on the set).", 0),
+      {"project_id": PROJECT, "camera_id": text("The camera's id."), "clip_id": CLIP | {"description": "With cut_at: the clip the cut is in."}, "cut_at": moment("Only the clip's cut at this time (seconds on the set)."),
        "mode": text("How.", "fixed", "follow"), "across": num("For fixed: the middle of what is shown, 0 left to 1 right.", 0, 1), "same_as_camera": yes("Take the cut's own framing off again.")}, ("project_id",))
 def set_framing(ctx: Ctx, project_id: str, camera_id: str | None = None, clip_id: str | None = None, cut_at: float | None = None, mode: str | None = None, across: float | None = None, same_as_camera: bool = False) -> dict:
     p = ctx.svc.load(project_id)
@@ -338,7 +338,7 @@ _FILES = ("sound_wav", "sound_m4a", "sound_mp3", "premiere", "final_cut", "clips
       "Saves files other than the finished videos: the full set's sound on its own, a file for Premiere (`premiere`) or for Final Cut and Resolve (`final_cut`) of the full set or the clips, the picked poster, the YouTube text with chapters, "
       "`graded_clips` (ProRes with the color in, very big), or a `test`: 10 seconds of the video from `t`. This writes files: tell the user which and where, and ask first. Never writes over a file. "
       "An editor file can take a minute.",
-      {"project_id": PROJECT, "what": text("Which.", *_FILES), "clip_ids": many("For clips: only these. Left out: all.", text("A clip's id.")), "t": num("For test: from this time, seconds on the set.", 0)}, ("project_id", "what"))
+      {"project_id": PROJECT, "what": text("Which.", *_FILES), "clip_ids": many("For clips: only these. Left out: all.", text("A clip's id.")), "t": moment("For test: from this time, seconds on the set.")}, ("project_id", "what"))
 def save_files(ctx: Ctx, project_id: str, what: str, clip_ids: list[str] | None = None, t: float | None = None) -> dict:
     p, es, svc = ctx.svc.load(project_id), ctx.es, ctx.svc
     ids = [find_clip(p, i).id for i in dict.fromkeys(clip_ids or ())]

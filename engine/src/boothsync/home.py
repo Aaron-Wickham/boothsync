@@ -32,6 +32,7 @@ from boothsync.media.as_filmed import as_whole, unsqueezed
 from boothsync.media.ffmpeg import AS_JPEG, FFmpegError, lut_filter, read_args, run_ffmpeg
 from boothsync.media.sphere import small_view, view_of
 from boothsync.project.models import MediaInfo, Project, Recording, View
+from boothsync.set_clock import within_set
 from boothsync.sync.service import to_recording
 
 PLACED = {"ok", "manual", "needs_review"}
@@ -94,7 +95,7 @@ def overview(project: Project, project_dir: Path, stored: StoredAnalysis | None)
     """The home's extra fields for one project (see the module docstring)."""
     a = None
     if stored is not None and project.master_audio is not None and is_current(stored, project.master_audio):
-        a = effective_analysis(stored, project.analysis_overrides, project.tracklist)
+        a = within_set(effective_analysis(stored, project.analysis_overrides, project.tracklist, of_set=project.from_event))
     edit_mtime = _mtime(edit_store.edit_path(project_dir))
     export_mtime = _latest_export(project_dir)
     times = [t for t in (_mtime(project_dir / "project.json"), edit_mtime, export_mtime) if t is not None]

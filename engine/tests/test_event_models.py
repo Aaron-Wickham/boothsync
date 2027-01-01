@@ -16,7 +16,7 @@ def test_an_ordinary_project_says_nothing_about_events():
 
 def test_an_event_and_a_set_read_back_as_they_were():
     night = _project(event=Event(sets=[EventSet(id="s1", name="Browny", start=240.0, end=4320.0, cameras={"c4": False}, project_id="p2")]))
-    one = _project(from_event=FromEvent(event_id="p1", event_name="Night", set_id="s1", order=0, zero_s=300.0), one_set=True)
+    one = _project(from_event=FromEvent(event_id="p1", event_name="Night", set_id="s1", order=0, zero_s=300.0, end_s=4380.0), one_set=True)
     for p in (night, one):
         assert Project.model_validate_json(p.model_dump_json()) == p
 
