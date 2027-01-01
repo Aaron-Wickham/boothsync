@@ -24,6 +24,7 @@ TITLES = {
     "lookup": "Looking up songs online",
     "join": "Joining the music",
     "split": "Making a set's project",
+    "light": "Finding light changes",
 }
 
 
