@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from boothsync import setfolder
+from boothsync import room, setfolder
 from boothsync.music_parts import join, sources_of, take_of
 from boothsync.setfolder import sort_folder
 
@@ -46,6 +46,32 @@ def test_parts_that_follow_each_other_are_one_piece_of_music(night):
     plan = sort_folder(root)
     assert plan["master"] == {"path": str(files[0]), "duration_s": 20.0, "parts": [str(f) for f in files]}
     assert plan["rooms"] == [] and plan["tracks"] == []
+
+
+LAYOUTS = {  # how Zoom's recorders lay out a take past 2 GB
+    "H5, several files": ["ZOOM0001/ZOOM0001_LR-0001.WAV", "ZOOM0001/ZOOM0001_LR-0002.WAV", "ZOOM0001/ZOOM0001_LR-0003.WAV"],
+    "H5, one stereo file": ["ZOOM0001-0001.WAV", "ZOOM0001-0002.WAV", "ZOOM0001-0003.WAV"],
+    "H5studio, a folder for each part": ["123126_205648/123126_205648_Tr1_2.WAV", "123126_205648_001/123126_205648_001_Tr1_2.WAV",
+                                         "123126_205648_002/123126_205648_002_Tr1_2.WAV"],
+}
+
+
+@pytest.mark.parametrize("clock", [True, False])
+@pytest.mark.parametrize("names", LAYOUTS.values(), ids=LAYOUTS)
+def test_a_zooms_parts_are_found_however_it_lays_them_out(tmp_path, monkeypatch, names, clock):
+    """By its clock, over midnight; or, without one, by a file as big as one gets and the next name."""
+    files = [part((tmp_path / "Card" / n).parent, n.split("/")[-1], np.zeros((SR * s, 2)), (at - 79200 + 86390) % 86400 if clock else -79200)
+             for n, s, at in zip(names, (8, 9, 3), (0, 8, 17))]
+    if not clock:
+        monkeypatch.setattr(room, "SPLIT_SIZES", tuple(f.stat().st_size for f in files[:2]))
+        monkeypatch.setattr(room, "SPLIT_NEAR", 0.001)
+    assert sort_folder(tmp_path / "Card")["master"]["parts"] == [str(f) for f in files]
+
+
+def test_two_takes_in_folders_of_their_own_are_not_joined(tmp_path):
+    a = part(tmp_path / "123126_203202", "123126_203202_Tr1_2.WAV", np.zeros(SR * 9), 0)
+    b = part(tmp_path / "123126_205648", "123126_205648_Tr1_2.WAV", np.zeros(SR * 9), 9)
+    assert take_of(a, [a, b]) == [a]
 
 
 def test_one_file_is_planned_as_it_always_was(tmp_path):

@@ -17,6 +17,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import replace
 from itertools import pairwise
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends
@@ -158,6 +159,49 @@ def _added(there: list[Result], most: list[Result], kept: Mapping[str, frozenset
     return out
 
 
+def _stretches(starts: list[float], whole: tuple[float, float]) -> list[tuple[float, float]]:
+    return list(pairwise([whole[0], *(t for t in starts if whole[0] < t < whole[1]), whole[1]]))
+
+
+def _shots(project: Project, folder: Path, cams: list[Camera], held: Mapping[str, frozenset[str]], seen: Mapping[str, Sampled]) -> list[Shots]:
+    out = []
+    for cam in cams:
+        got = seen[cam.id]
+        own = _light_on(project.grade.cameras.get(cam.id)).live
+        mood = mood_of(project, cam.id)
+        look = replace(got.look, mood=None if is_plain(mood) else mood, file=file_of(project, folder, mood))
+        # what was done with the other tools stays under the new settings, and they are solved with it on
+        hand = _with(own, Grade(), held[cam.id], _unused(project, cam.id))
+        thin = any(is_log(profile_of(r)) and (r.media[0].bit_depth or 8) <= 8 for r in _filmed(cam))
+        out.append(Shots(cam.id, look, got.moments, thin=thin, hand=hand, held=held[cam.id], done=is_graded(cam)))
+    return out
+
+
+def own_lights(es: EditService, svc: Services, project_id: str) -> list[LightStretch]:
+    """Where this set's own light changes, with what each stretch needs on top of the grade its cameras have, which stays as
+    it is: that of the longest stretch. For a set whose grade came from another set of its night (boothsync.carry)."""
+    c = es.context(project_id)
+    folder = svc.store.project_dir(project_id)
+    project = as_drawn(svc.load(project_id), folder)
+    auto = project.grade.auto
+    cams = [x for x in project.cameras if _filmed(x)]
+    if c.a is None or auto is None or not available() or any(asked(r) for x in cams for r in x.recordings):
+        return []
+    spans, whole = recording_spans(project), _edited(es, project_id, c.a.music_span)
+    lights = _stretches(light_changes.find_once(project, folder, whole, spans), whole)
+    if len(lights) < 2:
+        return []
+    each = colour_samples.sample_stretches(project, folder, lights, spans)
+    most = max(range(len(lights)), key=lambda i: lights[i][1] - lights[i][0])
+    held = {x.id: by_hand(project, x.id) for x in cams}
+    lead, results = solve(_shots(project, folder, cams, held, each[most]), auto.reference_id)
+    if lead is None:
+        return []
+    kept = {k: h for k, h in held.items() if k in auto.cameras}
+    return [LightStretch(start=start, cameras={} if i == most else _added(solve(_shots(project, folder, cams, held, each[i]), lead)[1], results, kept))
+            for i, (start, _) in enumerate(lights)]
+
+
 class Ask(BaseModel):
     model_config = ConfigDict(extra="forbid")
     reference_id: str | None = None
@@ -182,20 +226,6 @@ def grade(project_id: str, body: Ask, es: EditService = Depends(ex.get_edit_serv
 
     spans = recording_spans(project)
     held = {x.id: frozenset() if body.replace else by_hand(project, x.id) for x in cams}
-
-    def shots(seen: Mapping[str, Sampled]) -> list[Shots]:
-        out = []
-        for cam in cams:
-            got = seen[cam.id]
-            own = _light_on(project.grade.cameras.get(cam.id)).live
-            mood = mood_of(project, cam.id)
-            look = replace(got.look, mood=None if is_plain(mood) else mood, file=file_of(project, folder, mood))
-            # what was done with the other tools stays under the new settings, and they are solved with it on
-            hand = _with(own, Grade(), held[cam.id], _unused(project, cam.id))
-            thin = any(is_log(profile_of(r)) and (r.media[0].bit_depth or 8) <= 8 for r in _filmed(cam))
-            out.append(Shots(cam.id, look, got.moments, thin=thin, hand=hand, held=held[cam.id], done=is_graded(cam)))
-        return out
-
     # the user's own choice stands until they make another
     was = project.grade.auto
     chosen = body.reference_id or (was.reference_id if was and was.chosen else None)
@@ -204,17 +234,16 @@ def grade(project_id: str, body: Ask, es: EditService = Depends(ex.get_edit_serv
         starts = [x.start for x in project.grade.lights[1:]]
     else:
         starts = light_changes.find_once(project, folder, whole, spans)
-    edges = [whole[0], *(t for t in starts if whole[0] < t < whole[1]), whole[1]]
-    lights = list(pairwise(edges))
+    lights = _stretches(starts, whole)
     if len(lights) > 1:
         each = colour_samples.sample_stretches(project, folder, lights, spans)
     else:
         each = [colour_samples.sample(project, folder, c.a.music_span, spans)]
     most = max(range(len(lights)), key=lambda i: lights[i][1] - lights[i][0])
-    lead, results = solve(shots(each[most]), chosen)
+    lead, results = solve(_shots(project, folder, cams, held, each[most]), chosen)
     if lead is None:
         raise ApiError(409, {"error": "nothing_to_see", "detail": "There's too little picture during the music to grade by."})
-    others = {i: solve(shots(seen), lead)[1] for i, seen in enumerate(each) if i != most}
+    others = {i: solve(_shots(project, folder, cams, held, seen), lead)[1] for i, seen in enumerate(each) if i != most}
 
     def change(p: Project) -> None:
         if p.grade.lights != project.grade.lights or bool(p.grade.auto and p.grade.auto.lights_kept) != bool(was and was.lights_kept):

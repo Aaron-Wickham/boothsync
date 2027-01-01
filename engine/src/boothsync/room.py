@@ -250,8 +250,17 @@ def _shape(name: str) -> str:
     return re.sub(r"\d+", "#", Path(name).stem.lower())
 
 
+def part_folders(a: Path, b: Path) -> bool:
+    """Whether two files' folders hold parts of one recording: the same one, or the folders a recorder makes beside each
+    other, one for each part (a Zoom H5studio's 261231_210000 and 261231_210000_001)."""
+    if a.parent == b.parent:
+        return True
+    x, y = _RECORDER.match(a.parent.name), _RECORDER.match(b.parent.name)
+    return bool(a.parent.parent == b.parent.parent and x and y and x["take"].lower() == y["take"].lower())
+
+
 def _same_kind(a: RoomFile, b: RoomFile) -> bool:
-    return (track_token(a.path) == track_token(b.path) and a.path.parent == b.path.parent and a.path.suffix.lower() == b.path.suffix.lower()
+    return (track_token(a.path) == track_token(b.path) and part_folders(a.path, b.path) and a.path.suffix.lower() == b.path.suffix.lower()
             and a.info.audio_sample_rate == b.info.audio_sample_rate
             and a.info.audio_channels == b.info.audio_channels and a.info.bit_depth == b.info.bit_depth)
 
@@ -267,7 +276,7 @@ def _next_name(a: str, b: str) -> bool:
     return m is not None
 
 
-def _full(size: int) -> bool:
+def is_full(size: int) -> bool:
     """Whether a file is as big as recorders let one get."""
     return any(abs(size - s) <= SPLIT_NEAR * s for s in SPLIT_SIZES)
 
@@ -282,7 +291,9 @@ def follows(a: RoomFile, b: RoomFile) -> bool:
         gap = (b.clock - a.clock) / a.info.audio_sample_rate - a.info.duration_s
         day = 86400.0
         return abs((gap + day / 2) % day - day / 2) <= CLOCK_NEAR_S
-    return _full(a.size) and _next_name(a.path.name, b.path.name)
+    if a.path.parent != b.path.parent:
+        return is_full(a.size) and _next_name(a.path.parent.name, b.path.parent.name)
+    return is_full(a.size) and _next_name(a.path.name, b.path.name)
 
 
 def join_parts(files: list[RoomFile]) -> list[list[RoomFile]]:
@@ -326,7 +337,8 @@ def track_token(path: str | Path) -> str:
 
 
 # a take named by the recorder itself: a date and time (Zoom H5studio), ZOOM0001 (Zoom), TASCAM_0001 (Tascam)
-_RECORDER = re.compile(r"^(?:\d{6}[ _-]\d{6}|(?:zoom|tascam)[ _-]?\d{4})$", re.IGNORECASE)
+# with a part's number after it when a long take was cut (ZOOM0001-0002)
+_RECORDER = re.compile(r"^(?P<take>\d{6}[ _-]\d{6}|(?:zoom|tascam)[ _-]?\d{4})(?:[ _-]\d{3,4})?$", re.IGNORECASE)
 
 
 def is_recorder_name(path: str | Path) -> bool:

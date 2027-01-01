@@ -483,6 +483,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 |---|---|---|
 | Home | Continue (the first card's only); New set only when no project can be opened | none |
 | Home, no projects yet | Two, and only here: Choose set folder… and Choose event folder…, equal because the choice is the question | none |
+| Export, a set of an event just saved | Use on other sets…, while another set of the event isn't finished; then Save something else | Save something else |
 | Import, Sync, Drops, Cuts, Motion, Color, Clips | Next, unless the screen holds something more pressing (Sync all, Accept, a drop's Yes, Make cuts, Update cuts, Re-run analysis) | white or gray |
 | Export | Save, in the bar at the bottom ("Save the full video", "Save 3 clips", "Save 4 videos"); Continue while a line from last time waits; Save something else once all is saved | none |
 | Clips, one clip open | Save clip; on the page, Add a clip for every drop with none, and Save 2 clips while selecting | gray |
@@ -594,10 +595,11 @@ Every menu, popover, dialog and tour registers as a layer while open.
 
 ### A whole event (Sets)
 - **One night, split into normal projects.** An event is a project with Import, Sync and Sets. It is never analyzed, cut or exported itself: each set marked on it becomes a project that works like any other. An event opened on any Timeline step goes to Sets.
-- **A set is a block on the timeline and a card in the panel**, and both show the same one picked. `S` or **New set here** starts one at the playhead; it ends where the next one starts, or with the music. Each edge drags by itself: pulling one over a neighbor leaves the neighbor alone, and the minutes both have are shaded on the music (`shared`). Neighbors' blocks take two rows, so both edges of a handover can be held.
+- **A set is a block on the timeline and a card in the panel**, and both show the same one picked. `S` or **New set here** starts one at the playhead; it ends where the next one starts, or with the music. Each edge drags by itself: pulling one over a neighbor leaves the neighbor alone, and the minutes both have are shaded on the music (`shared`). Sharing more than 20 minutes is no handover but an end nobody set: the card says "Shares 2 h 10 min with the next set" and offers **End it where the next starts** (`longShare`). Neighbors' blocks take two rows, so both edges of a handover can be held.
 - **Numbers by the clock.** A set nobody named is "Set 1", "Set 2" in the order of the night, and is numbered again when one is added before it (`numbered`). A name that was typed stays.
-- **Cameras say what they filmed.** Every camera has a switch. One that filmed a tenth of the set or more starts on. "Filmed 53 min of 1 h 8 min" shows only when some is missing; "Wasn't recording" has no working switch.
+- **Cameras say what they filmed.** Every camera has a switch. One that filmed a tenth of the set or more starts on. "Filmed 53 min of 1 h 8 min" shows only when some is missing; "Wasn't recording" has no working switch, and neither has a camera with no place in the music yet ("Syncing…", "Not synced yet"). When no camera was recording, the button says that. With no camera placed at all, it says so and **Go to Sync** is under it.
 - **The one white button** is "Make 4 projects", or what is missing instead: "Opener: turn on a camera". A made set is locked and offers **Open**; a failed one says why under its card; one taken off the Projects list offers **Put back** and **Make again**. **This is one set** is there until the first project is made.
+- **One set's settings on the others** (`components/UseOnSets.tsx`, `lib/useCarry.tsx`; what goes along is listed in `engine/src/boothsync/carry.py`). Offered in a card over the Export step's bar once a set's full video is saved ("3 more sets from this event"), and always in the project's menu: **Use settings on other sets…**. The dialog is a tile per set and six switches: Color, Cuts, Motion, Sound, Export, Cameras. Everything starts on, except a set that was already saved. A set whose drive is away can't be picked and says so. Cuts that are there stay, said on the tile and after ("Marisol kept its cuts", **Re-cut**). One **Undo** in the message takes it off every set; later each set's own menu has **Undo settings from Opener**, which asks first when some of them were changed since.
 - **It asks twice at most**: when recordings still need a look ("Make them anyway", "Go to Sync"), and when the drive can't share files between folders, with the size ("Use 5.0 GB").
 - **A set's clock starts with the set** (`lib/setClock.ts`, `set_clock.py`). Its project holds up to five of its neighbors' minutes on each side, so an edge can still move. Everything shown, typed or told to an AI counts from the set's start, with "−" before it. Songs, drops and To check leave the neighbors' out. The project opens at 0:00, and its ruler covers its own piece, never the cameras' whole night. Times in code stay seconds of the music file: go through `shown` and `typed`.
 
@@ -792,6 +794,7 @@ Clips is not a view of the main edit. It is a page of cards, and each card opens
 An event:
 - **"Event"** for the whole night, **"set"** for one DJ's part of it. Never "segment", "split" as a noun, or "sub-project".
 - **"New set here"**, **"Set at playhead"**, **"Delete set"**, **"Make 4 projects"**, **"This is one set"**, and in the project's menu **"Split into sets"**. To start: **"New set"** and **"New event"**, **"One set"** and **"A whole event"**.
+- **"Use settings on other sets…"** and **"Apply to 3 sets"**; never "sync", "batch", "template" or "copy to projects".
 
 Drops, and the Timeline's steps:
 - **Drops**: one card per drop or possible drop; the open card asks "Is this a drop?" with "Yes" (Y) and "No" (N), "Play through", "Mark drop at {time}" (D).

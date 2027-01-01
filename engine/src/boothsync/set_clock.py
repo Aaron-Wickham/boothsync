@@ -24,7 +24,8 @@ def zero_of(p: Project) -> float:
 
 def clock(t: float, zero: float = 0.0) -> str:
     """12:30 or 1:02:30; −1:30 before the set starts."""
-    s = int((t - zero + 1e-6) // 1)
+    at = t - zero
+    s = int(at + (1e-6 if at >= 0 else -1e-6))  # the fraction dropped: half a second before the set is 0:00
     sign, s = ("−", -s) if s < 0 and zero else ("", max(0, s))
     return f"{sign}{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{sign}{s // 60}:{s % 60:02d}"
 

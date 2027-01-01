@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import type { Project, ProjectSummary } from "../api/types";
 import { desktop } from "../lib/desktop";
 import { useFitProjectName } from "../lib/fitProjectName";
+import { useCarry } from "../lib/useCarry";
 import { useSplit } from "../lib/useSplit";
 import { openPath } from "../lib/openPath";
 import { describeError } from "../lib/errors";
@@ -25,6 +26,9 @@ const gone = (p: ProjectSummary) => p.offline && !p.sync_summary;
 
 const thumb = (p: ProjectSummary) => (p.home?.thumb_key ? `/api/projects/${p.id}/thumb?k=${p.home.thumb_key}` : null);
 const touched = (p: ProjectSummary) => p.home?.modified_at ?? p.created_at;
+
+/** The set's name is in the button while the button fits the card; it is in its tooltip either way. */
+const undoLabel = (from: string) => (from.length <= 20 ? `Undo settings from ${from}` : "Undo copied settings");
 
 function Pic({ p, small }: { p: ProjectSummary | undefined; small?: boolean }) {
   const url = p ? thumb(p) : null;
@@ -78,10 +82,12 @@ export default function ProjectMenu({ project, onChanged }: { project: Project; 
     setError(null);
   };
   const splitting = useSplit(project.id, () => onChanged().then(close), close); // the confirm takes over from the card
+  const carry = useCarry(project);
   const toggle = () => {
     if (open) return close();
     setOpen(true);
     load();
+    void carry.load();
   };
   const go = (to: string) => {
     close();
@@ -188,6 +194,31 @@ export default function ProjectMenu({ project, onChanged }: { project: Project; 
                       Split into sets
                     </button>
                   )}
+                  {!!carry.view?.sets.length && (
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={() => {
+                        close(); // the dialog takes over from the card
+                        carry.open();
+                      }}
+                    >
+                      Use settings on other sets…
+                    </button>
+                  )}
+                  {carry.view?.undo && (
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      title={`From ${carry.view.undo.from_name}`}
+                      onClick={() => {
+                        close();
+                        carry.undoHere();
+                      }}
+                    >
+                      {undoLabel(carry.view.undo.from_name)}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn danger sm"
@@ -241,9 +272,11 @@ export default function ProjectMenu({ project, onChanged }: { project: Project; 
         </div>
       </Popover>
       {splitting.dialog}
+      {carry.dialog}
       {removing && (
         <RemoveProjectDialog
           project={{ id: project.id, name: shownName }}
+          sets={project.event?.sets.filter((s) => s.project_id).length}
           onClose={() => setRemoving(false)}
           onRemoved={() => {
             setRemoving(false);

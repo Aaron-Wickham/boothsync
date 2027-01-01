@@ -31,7 +31,7 @@ import type {
   ExportView,
   ClipsLengthResult,
   ClipsResult,
-  ClipCrowd,
+  CarryGroup, CarryResult, CarryView, ClipCrowd,
   Clip, DjPick,
   ProjectDefaults,
   EditView,
@@ -481,6 +481,14 @@ export const api = {
   makeSets: (id: string, body: MakeSetsBody) => request<EventView>("POST", `${base(id)}/event/make`, body, LONG),
   putBackSet: (id: string, setId: string) => request<EventView>("POST", `${base(id)}/event/sets/${seg(setId)}/put-back`, undefined, LONG),
   makeSetAgain: (id: string, setId: string, body: MakeSetsBody) => request<EventView>("POST", `${base(id)}/event/sets/${seg(setId)}/make-again`, body, LONG),
+  /** The other sets of a set's event, and whose settings it was given last. 409 not_a_set. */
+  getCarry: (id: string) => request<CarryView>("GET", `${base(id)}/carry`),
+  /** Use this set's settings of those groups on other sets of its event. Their cuts stay. */
+  carry: (id: string, to: string[], groups: CarryGroup[]) => request<CarryResult>("POST", `${base(id)}/carry`, { to, groups }, LONG),
+  /** Cut this set again with what it was given; `undoCarry` brings its cuts back too. */
+  recutCarried: (id: string) => request<{ ok: true }>("POST", `${base(id)}/carry/recut`, undefined, LONG),
+  /** Take back what this set was given. 409 changed_since until `sure`. */
+  undoCarry: (id: string, sure = false) => request<{ ok: true }>("POST", `${base(id)}/carry/undo`, { sure }, LONG),
   /** The clip bank, sorted by start. */
   getClips: (id: string) => request<{ clips: Clip[]; crowd?: ClipCrowd }>("GET", `${base(id)}/clips`),
   /** The crowd sound every clip gets. */

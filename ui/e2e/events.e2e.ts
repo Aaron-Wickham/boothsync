@@ -77,6 +77,33 @@ test("a whole night becomes a project for each DJ", async ({ page, studio }) => 
     }
   });
 
+  await test.step("the first set's settings go on the others, their cuts stay, and it can be taken back", async () => {
+    const [opener, second, closer] = (await saved()).map((x) => x.project_id!);
+    await studio.ask(`/projects/${opener}/edit/settings`, "PATCH", { energy: 2 });
+    await studio.ask(`/projects/${opener}/cameras/${(await studio.project(opener)).cameras[0].id}`, "PATCH", { label: "Front" });
+    const shots = async (id: string) => (await studio.ask<EditView>(`/projects/${id}/edit`)).edit!.shots.map((x) => [x.start, x.end, x.camera_id]);
+    const state = async (id: string) => {
+      const p = await studio.ask<Project & { edit_settings: { energy: number } }>(`/projects/${id}`);
+      return [p.edit_settings.energy, p.cameras[0].label];
+    };
+    const [was, cuts] = [await state(second), await shots(second)];
+    await page.goto(`${studio.url}/p/${opener}/cuts`);
+    await page.getByRole("button", { name: /, project$/ }).click();
+    await page.getByRole("button", { name: "Use settings on other sets…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Use these settings on other sets" });
+    await expect(dialog.getByRole("button", { name: studio.night.sets[1].name })).toHaveAccessibleDescription("Has cuts. They stay.");
+    await dialog.getByRole("button", { name: "Apply to 2 sets" }).click();
+    await expect(page.getByText(`${studio.night.sets[0].name}'s settings are on 2 sets`)).toBeVisible();
+    for (const id of [second, closer]) expect(await state(id)).toEqual([2, "Front"]);
+    expect(await shots(second)).toEqual(cuts);
+    expect((await studio.ask<EditView>(`/projects/${second}/edit`)).status).toBe("ready");
+    await page.getByRole("button", { name: "Undo", exact: true }).last().click();
+    await expect(page.getByText(`${studio.night.sets[0].name}'s settings are off 2 sets`)).toBeVisible();
+    expect(await state(second)).toEqual(was);
+    expect(await shots(second)).toEqual(cuts);
+    await page.goto(`${studio.url}/p/${event}/sets`);
+  });
+
   await test.step("a set opens where it starts, at 0:00", async () => {
     await panel.getByRole("link", { name: "Open Closer" }).click();
     await goTo(page, "Cuts");

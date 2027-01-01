@@ -52,6 +52,8 @@ When every camera is in time, Import's button reads **Next: Drops** and skips th
 
 When the mixer and the cameras ran all night through more than one set, bring the night in once and split it. Each set becomes a project of its own.
 
+A recorder ends a file at about 2 GB and goes on in the next, sometimes in a new folder. Add them all, or the card's whole folder: BoothSync joins them into one recording.
+
 1. Choose **New event** and drop in the folder with the whole night in it: the long music file and every camera. Cameras that stopped, started late or split their files are fine.
 2. The steps are **Import, Sync, Sets**. BoothSync lines the cameras up once for the whole night.
 3. On **Sets**, play to where the first set starts and press **New set here** (`S`). Do the same for the others. A set ends where the next one starts.
@@ -60,6 +62,19 @@ When the mixer and the cameras ran all night through more than one set, bring th
 6. Press **Make projects**, then **Open** on the set you want to edit first.
 
 On **Projects** the event is one card with a tile for each set, and how far each has got. **Continue** opens the set you had open last, or the next one you haven't exported.
+
+### Use one set's settings on the others
+
+Once the first set looks right, the rest can start from it. After its full video is saved, Export offers **Use on other sets…**. It is also in the menu at the project's name, as **Use settings on other sets…**.
+
+1. Pick the sets. They are all picked, except ones you already saved.
+2. Switch off anything you don't want to copy: **Color, Cuts, Motion, Sound, Export, Cameras**.
+3. Press **Apply**.
+
+- Each set keeps its own songs, drops, cuts and clips. To cut a set again with the new style, press **Re-cut** in the message that follows. **Undo** brings its old cuts back too.
+- Color and motion do change on cuts a set already has.
+- If the room's light changes during the set, each set finds its own changes.
+- **Undo** in the message takes it off every set. Later, open a set and choose **Undo settings from …** in the menu at its name.
 
 Good to know:
 

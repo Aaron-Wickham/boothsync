@@ -1480,3 +1480,12 @@ body.ws-moving { cursor: grabbing; user-select: none; }
 .export-row.dragged .export-grip { cursor: grabbing; }
 /* Clips, several chosen: what they all get, beside Select all */
 .clips-length { display: inline-flex; align-items: center; gap: var(--sp-2); white-space: nowrap; }
+
+/* Use a set's settings on the other sets of its event */
+.dialog:has(.use-on) { width: min(720px, calc(100vw - 2 * var(--sp-4))); }
+.use-on { display: flex; flex-direction: column; gap: var(--sp-4); }
+.use-on .ui-tiles { --tile-min: 200px; }
+.use-on .ui-tile-picture { aspect-ratio: 21 / 9; }
+.use-on-what { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-5); }
+.use-on-what .switch { display: flex; flex-direction: row-reverse; justify-content: space-between; width: 100%; }
+.use-on p { margin: 0; }

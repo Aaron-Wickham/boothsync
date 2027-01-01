@@ -10,6 +10,9 @@ from pydantic import BaseModel, Field, field_validator
 
 from boothsync import angles
 from boothsync.aim import found_for, picks_in
+from boothsync.api.edit import get_edit_service
+from boothsync.api.edit_service import EditService
+from boothsync.api.locate import bring_music
 from boothsync.api.removed import Removed
 from boothsync.api.services import (
     ApiError, Services, find_camera, find_recording, get_services, project_view, require_path,
@@ -19,6 +22,7 @@ from boothsync.jobs.failure import classify
 from boothsync.jobs.queue import Job, ProgressFn
 from boothsync.media.ffmpeg import FFmpegError
 from boothsync.media.probe import probe_file
+from boothsync.locate import same_samples
 from boothsync.media.sphere import is_sphere
 from boothsync.music_parts import join
 from boothsync.project.models import (
@@ -186,7 +190,7 @@ _OPEN_STATUS = {"folder_not_found": 400, "not_a_project": 400}
 
 
 @router.post("/open")
-def open_project(body: OpenBody, svc: Services = Depends(get_services)) -> Project:
+def open_project(body: OpenBody, svc: Services = Depends(get_services), es: EditService = Depends(get_edit_service)) -> Project:
     """Put an existing project folder (one with a project.json) on the list: a project that was
     removed, or whose folder moved (the same project then points at the new place). Refusals say
     why in `detail`: folder_not_found / not_a_project (400), already_open / project_copy /
@@ -197,6 +201,8 @@ def open_project(body: OpenBody, svc: Services = Depends(get_services)) -> Proje
         project, _moved = svc.store.open(Path(body.folder.strip()).expanduser())
     except ProjectOpenError as exc:
         raise ApiError(_OPEN_STATUS.get(exc.code, 409), {"error": exc.code, "detail": exc.detail}) from None
+    bring_music(svc, es, project.id)
+    project = svc.load(project.id)
     svc.jobs.publish_project_changed(project.id)
     return project_view(project)
 
@@ -301,16 +307,24 @@ def _place_set(p: Project, info: MediaInfo | None) -> None:
     """One of an event's sets with other music: a file somebody made of the set alone, so all of it is the set. Its own
     music back again: where it was in that."""
     s, old = p.from_event, p.master_audio
-    if s is None or (old is not None and info is not None and old.path == info.path):
+    if s is None or (old is not None and info is not None and (old.path == info.path or _moved_here(old.path, info) and same_samples(info, old))):
         return
     cut = s.cut or (SetMusic(path=old.path, zero_s=s.zero_s, end_s=s.end_s, from_s=s.from_s) if old is not None else None)
     if info is None or cut is None:
         now = {"cut": cut}
-    elif info.path == cut.path:
+    elif info.path == cut.path or _moved_here(cut.path, info):
         now = {"zero_s": cut.zero_s, "end_s": cut.end_s, "from_s": cut.from_s, "cut": None}
     else:
         now = {"zero_s": 0.0, "end_s": info.duration_s, "from_s": None, "cut": cut}
     p.from_event = s.model_copy(update=now)
+    by = p.from_event.zero_s - s.zero_s
+    if by and p.tracklist is not None:  # its times are said from the set's start
+        p.tracklist = p.tracklist.model_copy(update={"tracks": [t if t.t is None else t.model_copy(update={"t": t.t + by}) for t in p.tracklist.tracks]})
+
+
+def _moved_here(was: str, info: MediaInfo) -> bool:
+    """`info` is the file that was at `was`: the same name, and nothing there any more."""
+    return Path(was).name == Path(info.path).name and not Path(was).exists()
 
 
 def use_master(p: Project, info: MediaInfo | None) -> None:

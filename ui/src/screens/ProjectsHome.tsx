@@ -386,7 +386,7 @@ export default function ProjectsHome() {
 
       {menu && <ContextMenu x={menu.x} y={menu.y} label={menu.p.name} items={menuItems(menu.p)} onClose={() => setMenu(null)} />}
       {creating && <NewProjectDialog start={creating} onClose={() => setCreating(null)} />}
-      {removing && <RemoveProjectDialog project={removing} onClose={() => setRemoving(null)} onRemoved={(folder) => removed(removing, folder)} />}
+      {removing && <RemoveProjectDialog project={removing} sets={removing.event?.sets.filter((s) => s.project_id).length} onClose={() => setRemoving(null)} onRemoved={(folder) => removed(removing, folder)} />}
       {folderDialog}
     </main>
   );
@@ -396,7 +396,7 @@ export default function ProjectsHome() {
  * "Remove from BoothSync…": the project leaves the list and nothing else happens (its folder,
  * footage and exports stay; opening the folder brings it back). Also used by the app bar's project card.
  */
-export function RemoveProjectDialog({ project, onClose, onRemoved }: { project: { id: string; name: string }; onClose: () => void; onRemoved: (folder: string) => void }) {
+export function RemoveProjectDialog({ project, sets = 0, onClose, onRemoved }: { project: { id: string; name: string }; /** an event: the projects made of it */ sets?: number; onClose: () => void; onRemoved: (folder: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function confirm() {
@@ -411,6 +411,7 @@ export function RemoveProjectDialog({ project, onClose, onRemoved }: { project: 
   }
   return (
     <ConfirmDialog title={`Remove ${project.name} from BoothSync?`} confirmLabel="Remove" busyLabel="Removing…" busy={busy} error={error} onConfirm={() => void confirm()} onCancel={onClose}>
+      {sets > 0 && <>{sets === 1 ? "Its set stays in your projects." : `Its ${sets} sets stay in your projects.`} </>}
       Its folder and footage stay where they are. Any video it is saving stops.
     </ConfirmDialog>
   );

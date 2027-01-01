@@ -152,6 +152,56 @@ describe("Sets", () => {
     expect(screen.queryByRole("button", { name: "This is one set" })).toBeNull();
   });
 
+  it("the safe answer has the keyboard when cameras need a look", async () => {
+    a.makeSets.mockRejectedValue(new ApiError(409, "needs_look", "", undefined, { count: 2 }));
+    await open();
+    await userEvent.click(within(panel()).getByRole("button", { name: "Make 2 projects" }));
+    expect(within(await screen.findByRole("dialog")).getByRole("link", { name: "Go to Sync" })).toHaveFocus();
+  });
+
+  it("the message's Undo goes as soon as it would take back something else", async () => {
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "Delete set" }));
+    expect(await screen.findByText("Deleted Opener")).toBeVisible();
+    await act(async () => {});
+    expect(screen.getByText("Deleted Opener")).toBeVisible(); // saved meanwhile
+    await userEvent.click(screen.getByRole("switch", { name: /^Late/ }));
+    await waitFor(() => expect(screen.queryByText("Deleted Opener")).toBeNull());
+  });
+
+  it("the keyboard goes on from the card that opened, also after a delete", async () => {
+    await open();
+    within(panel()).getByRole("button", { name: /Marisol/ }).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByRole("listitem", { name: "Marisol" })).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Delete set" }));
+    await waitFor(() => expect(screen.getByRole("listitem", { name: "Opener" })).toHaveFocus());
+  });
+
+  it("cameras with no place in the music yet are said as that, with the way to Sync", async () => {
+    p = { ...p, sync: { b: sync("manual_required"), l: sync("pending") } };
+    await open();
+    expect(within(panel()).getAllByText("Not synced yet")).toHaveLength(2);
+    expect(within(panel()).queryByText("Wasn't recording")).toBeNull();
+    expect(within(panel()).getByRole("button", { name: /no camera is synced yet/ })).toBeDisabled();
+    expect(within(panel()).getByRole("link", { name: "Go to Sync" })).toHaveAttribute("href", "/p/p1/sync");
+  });
+
+  it("a set that runs far into the next one can end where that starts", async () => {
+    sets = [set("s1", "Opener", 0, LONG), set("s2", "Marisol", 3800, LONG)];
+    await open();
+    expect(within(panel()).getByText("Shares 1 h 43 min with the next set")).toBeVisible();
+    await userEvent.click(within(panel()).getByRole("button", { name: "End it where the next starts" }));
+    await waitFor(() => expect(sent().map((s) => s.end)).toEqual([3800, LONG]));
+    expect(within(panel()).queryByText(/^Shares/)).toBeNull();
+  });
+
+  it("says it is loading before the sets are there", async () => {
+    a.getEvent.mockReturnValue(new Promise(() => {}));
+    await open();
+    expect(within(panel()).getByText("Loading the sets")).toBeInTheDocument();
+  });
+
   it("a made set opens and can't be changed, a failed one says why, and a removed one can come back", async () => {
     sets = [
       set("s1", "Opener", 0, 4000, { state: "made", project_id: "one" }),

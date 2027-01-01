@@ -13,7 +13,7 @@ import type { MasterState } from "../components/Timeline";
 import { useMenuHandler } from "../lib/appMenu";
 import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import { describeError, jobErrorReason } from "../lib/errors";
-import { inOrder, locked, missing, moveEdge, newSet, type Edge } from "../lib/eventSets";
+import { inOrder, locked, missing, moveEdge, newSet, NOT_SYNCED, type Edge } from "../lib/eventSets";
 import { fileSize } from "../lib/exportVideo";
 import { LiveColourContext, liveColours } from "../lib/liveColour";
 import { DEFAULT_FPS } from "../lib/timecode";
@@ -29,6 +29,7 @@ import { Dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/Notice";
 import { Panel } from "../ui/Panel";
+import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../ui/Toast";
 
 const everyCamera = () => null;
@@ -86,14 +87,38 @@ export default function SetsScreen() {
     change("add a set", (all) => [...all, s]);
     setPicked(s.id);
   }, [loaded, readOnly, master, sets, playhead, duration, change, toast]);
+  // the message's Undo takes back the newest step: once that is another one than the delete, the message goes
+  const offer = useRef<{ steps: unknown; away: () => void } | null>(null);
+  const { steps } = event;
+  useEffect(() => {
+    const o = offer.current;
+    if (!o) return;
+    if (o.steps === null) o.steps = steps;
+    else if (o.steps !== steps) {
+      o.away();
+      offer.current = null;
+    }
+  }, [steps]);
+  const work = useRef<HTMLDivElement>(null);
+  const deleted = useRef(false);
   const remove = useCallback(
     (s: EventSetView) => {
       if (locked(s)) return;
+      offer.current?.away();
       change("delete a set", (all) => all.filter((x) => x.id !== s.id));
-      toast(`Deleted ${s.name}`, { action: { label: "Undo", onClick: event.history.undo } });
+      offer.current = { steps: null, away: toast(`Deleted ${s.name}`, { action: { label: "Undo", onClick: event.history.undo } }) };
+      deleted.current = true;
     },
     [change, toast, event.history.undo],
   );
+  // the pressed button went with its set: the keyboard goes on from the card that opens instead
+  useEffect(() => {
+    if (!deleted.current || sets.some((s) => s.id === picked) !== sets.length > 0) return;
+    deleted.current = false;
+    if (document.activeElement !== document.body) return;
+    const at = (sel: string) => work.current?.querySelector<HTMLElement>(sel);
+    (at(".set-card[data-open]") ?? at(".sets-new"))?.focus({ preventScroll: true });
+  }, [sets, picked]);
   const openCard = (s: EventSetView) => {
     setPicked(s.id);
     const t = playhead.get();
@@ -157,7 +182,7 @@ export default function SetsScreen() {
         </span>
         {master === "ok" && <audio ref={playback.audioRef} src={api.masterUrl(project.id)} preload="auto" />}
         <NothingYet projectId={project.id} master={master} cameras={lanes.length} clipGone={false} wantsCamera={false} />
-        <div className="tl-work sets-work" data-panel="open">
+        <div ref={work} className="tl-work sets-work" data-panel="open">
           {lanes.length > 0 && (
             <div className="ws-pic">
               <div className="ws-video">
@@ -250,6 +275,11 @@ export default function SetsScreen() {
                       Making {projects(making.length)}…
                     </Button>
                   )}
+                  {blocked?.why === NOT_SYNCED && (
+                    <Link className="btn" to={`/p/${project.id}/sync`}>
+                      Go to Sync
+                    </Link>
+                  )}
                   {!sets.some(locked) && (
                     <Button variant="ghost" disabled={busy || readOnly} title="Turns the event back into one set" onClick={() => (sets.length ? setLeaving(true) : void oneSet())}>
                       This is one set
@@ -264,6 +294,13 @@ export default function SetsScreen() {
                 Couldn't load the sets.
               </Notice>
             )}
+            {!loaded && !event.failed && (
+              <div className="set-cards">
+                <span className="sr-only">Loading the sets</span>
+                <Skeleton height="calc(2 * var(--ctl-h))" />
+                <Skeleton height="calc(2 * var(--ctl-h))" />
+              </div>
+            )}
             {loaded && !sets.length && <p className="muted sets-how">Play to where the first set starts, then press New set here.</p>}
             <ol className="plain set-cards">
               {shownSets.map((s, i) => (
@@ -271,6 +308,7 @@ export default function SetsScreen() {
                   key={s.id}
                   n={i + 1}
                   set={s}
+                  sets={shownSets}
                   lanes={lanes}
                   chips={chips}
                   open={s.id === picked}
@@ -295,6 +333,7 @@ export default function SetsScreen() {
           <Dialog
             title={ask.count === 1 ? "1 recording still needs a look" : `${ask.count} recordings still need a look`}
             onClose={() => setAsk(null)}
+            initialFocus="a.primary"
             actions={
               <>
                 <Button onClick={ask.go}>Make them anyway</Button>
