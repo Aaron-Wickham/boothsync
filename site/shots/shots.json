@@ -425,6 +425,78 @@
           "type": "webp"
         }
       ]
+    },
+    {
+      "name": "event-sets",
+      "file": "event-sets.jpg",
+      "width": 2880,
+      "height": 1800,
+      "alt": "The Sets step of a night: three cameras side by side, and a timeline with three sets marked on one long recording. The sets overlap where one DJ mixes into the next.",
+      "variants": [
+        {
+          "file": "event-sets.webp",
+          "width": 2880,
+          "type": "webp"
+        },
+        {
+          "file": "event-sets-1440.jpg",
+          "width": 1440,
+          "type": "jpeg"
+        },
+        {
+          "file": "event-sets-1440.webp",
+          "width": 1440,
+          "type": "webp"
+        }
+      ]
+    },
+    {
+      "name": "event-home",
+      "file": "event-home.jpg",
+      "width": 2880,
+      "height": 1800,
+      "alt": "The Projects page: one card for the night, Friday Night, with a picture of each of its three sets.",
+      "variants": [
+        {
+          "file": "event-home.webp",
+          "width": 2880,
+          "type": "webp"
+        },
+        {
+          "file": "event-home-1440.jpg",
+          "width": 1440,
+          "type": "jpeg"
+        },
+        {
+          "file": "event-home-1440.webp",
+          "width": 1440,
+          "type": "webp"
+        }
+      ]
+    },
+    {
+      "name": "event-apply",
+      "file": "event-apply.jpg",
+      "width": 2880,
+      "height": 1800,
+      "alt": "Use on other sets: the settings to copy from a finished set, and the sets to put them on.",
+      "variants": [
+        {
+          "file": "event-apply.webp",
+          "width": 2880,
+          "type": "webp"
+        },
+        {
+          "file": "event-apply-1440.jpg",
+          "width": 1440,
+          "type": "jpeg"
+        },
+        {
+          "file": "event-apply-1440.webp",
+          "width": 1440,
+          "type": "webp"
+        }
+      ]
     }
   ]
 }

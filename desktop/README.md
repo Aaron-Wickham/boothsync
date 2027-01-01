@@ -315,6 +315,8 @@ trackers from other sites, and a strict content security policy).
   update check reads (the link, the version, the size, the notes as a list, `items`). The .dmg's
   SHA-256 is in it too (`sha256`), but not on the page: it ends the release's notes on GitHub, in both repos. The app itself never downloads the .dmg, so
   it never checks it: it only opens the download page.
+- **Event pictures** (`shots/event-*.jpg`): taken by hand from the demo copy made into an event; no release retakes
+  them, and the last ones stay on the page.
 - **Product images** (`shots/*.jpg`), **the drop video** (`shots/drop.mp4`, 12 s of the app playing
   through a drop in Program view, with that stretch of the mixer recording as its sound) and **the set
   strip** (`shots/set.json`, one real set's songs, drops, cuts and analysis time): taken from the real app

@@ -2,6 +2,24 @@
 
 What changed for people using BoothSync, newest first. The same notes are on each [GitHub release](https://github.com/Aaron-Wickham/boothsync-releases/releases) and in the app under Help › What's New.
 
+## 1.0.96 (2027-01-01)
+
+- The website shows how a whole night with several sets works, with pictures.
+
+## 1.0.94 (2027-01-01)
+
+**New: a whole night with several sets**
+
+- Choose New event and drop in the whole night. BoothSync lines everything up once, you mark where each set starts and ends, and each set gets its own project.
+- Two sets can share the minutes where one DJ mixes into the next. Each set keeps only the cameras that filmed it.
+- Finish one set, then use its color, cuts, motion, sound, export and camera settings on the others in one go. Cuts a set already has stay where they are, and one Undo takes the settings off every set.
+- On Projects, an event is one card with its sets inside it.
+- New set and New event are separate buttons, so you can see at the start that you can do either.
+
+**Recordings in several files**
+
+- A mixer recording that your recorder split into several files is joined into one, even when each part is in its own folder, as on a Zoom H5studio.
+
 ## 1.0.91 (2026-12-31)
 
 **New: 360 cameras**
