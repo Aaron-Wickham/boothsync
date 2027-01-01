@@ -154,13 +154,28 @@ def _picture(rec: Recording, project_dir: Path, t: float) -> Picture | None:
     return None
 
 
+def _part(project: Project, rec: Recording) -> tuple[float, float] | None:
+    """What of a recording is the set's (s of the recording): all of it, but in one of an event's sets, whose cameras may
+    have filmed the whole night. None: nothing."""
+    s, sync = project.from_event, project.sync.get(rec.id)
+    if s is None or sync is None or sync.status not in PLACED:
+        return 0.0, rec.duration_s
+    a, b = max(0.0, to_recording(sync, s.zero_s)), min(rec.duration_s, to_recording(sync, s.end_s))
+    return (a, b) if b > a else None
+
+
+def _a_third_in(project: Project, rec: Recording) -> float:
+    a, b = _part(project, rec) or (0.0, rec.duration_s)
+    return a + (b - a) / 3
+
+
 def thumb_source(project: Project, a, project_dir: Path) -> Picture | None:
     """The home's frame, or None without footage to show."""
     rank = {r: i for i, r in enumerate(ROLE_ORDER)}
     cams = sorted(project.cameras, key=lambda c: rank.get(c.role, len(ROLE_ORDER)))
     first_drop = next((d.t for d in (a.drops if a is not None else []) if d.visible), None)
     for cam in cams:
-        for rec in cam.recordings:
+        for rec in sorted(cam.recordings, key=lambda r: _part(project, r) is None):  # one of the neighbors' minutes last
             sync = project.sync.get(rec.id)
             if sync is None or sync.status not in PLACED:
                 continue
@@ -170,7 +185,7 @@ def thumb_source(project: Project, a, project_dir: Path) -> Picture | None:
                 if 0 <= rt < rec.duration_s:
                     t = rt
             if t is None:
-                t = rec.duration_s / 3
+                t = _a_third_in(project, rec)
             pic = _picture(rec, project_dir, t)
             if pic is not None:
                 return pic
@@ -186,8 +201,8 @@ def camera_thumb_source(project: Project, cam_id: str, project_dir: Path) -> Pic
     """One camera's picture for Import: a third of the way into its first recording with a picture
     (synced or not). None without one."""
     cam = next((c for c in project.cameras if c.id == cam_id), None)
-    for rec in cam.recordings if cam else []:
-        pic = _picture(rec, project_dir, rec.duration_s / 3)
+    for rec in sorted(cam.recordings, key=lambda r: _part(project, r) is None) if cam else []:
+        pic = _picture(rec, project_dir, _a_third_in(project, rec))
         if pic is not None:
             return pic
     return None

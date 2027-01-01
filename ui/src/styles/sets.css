@@ -11,7 +11,9 @@
 /* two levels, in turn: the minutes two sets share are seen on both */
 .set-block { position: absolute; top: var(--sp-1); height: var(--set-h); min-width: 2px; border-radius: var(--r-sm); background: var(--surface-4); color: var(--text); overflow: hidden; }
 .set-block[data-level="1"] { top: calc(var(--set-h) + 2 * var(--sp-1)); }
-.set-block[data-selected] { background: var(--accent); color: var(--accent-ink); z-index: 1; }
+.set-block[data-selected] { background: var(--accent); color: var(--accent-ink); }
+/* a set that runs on under later ones covers none of them; its edges stay in reach */
+.set-block[data-selected] > .set-grip { z-index: 1; }
 .set-block-pick { position: absolute; inset: 0; width: 100%; padding: 0 var(--set-grip-w); border: 0; border-radius: inherit; background: none; color: inherit; font: var(--type-control); text-align: left; cursor: pointer; overflow: hidden; }
 .set-block-pick:focus-visible, .set-grip:focus-visible { outline-offset: -2px; }
 .set-block[data-selected] :is(.set-block-pick, .set-grip):focus-visible { outline-color: var(--accent-ink); }

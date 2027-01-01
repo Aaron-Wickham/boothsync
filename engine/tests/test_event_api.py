@@ -9,12 +9,14 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from boothsync import home
 from boothsync.api import event as event_api
 from boothsync.edit.people import PeopleAnalysis, save_people
 from boothsync.edit.video import VideoAnalysis, save_video
 from boothsync.media.probe import probe_file
 from boothsync.project.models import Camera, Clip, Recording, SyncResult
 from boothsync.project.sync_state import master_stamp
+from boothsync.sync.service import to_master
 
 from test_api import client, new_project, project, wait_idle  # noqa: F401
 from test_event import media
@@ -266,6 +268,21 @@ def test_choosing_a_moved_sets_own_music_keeps_its_edges(client, night, tmp_path
     client.put(f"/api/projects/{pid}/master", json={"path": str(now)})
     wait_idle(client, pid)
     assert svc.load(pid).from_event == was.from_event
+
+
+def test_each_sets_picture_is_from_its_own_time(client, night):  # noqa: F811
+    """One camera filmed the whole night: a third of the way into its recording is one and the same set for all."""
+    svc = client.app.state.services
+    _second_set(client, night)
+    for s in view(client, night):
+        p = svc.load(s["project_id"])
+        f, rec = p.from_event, next(r for r in p.cameras[0].recordings)
+        t = home._a_third_in(p, rec)
+        a, b = home._part(p, rec)
+        assert a < t < b and f.zero_s <= to_master(p.sync[rec.id], t) <= f.end_s
+    plain = svc.load(night)
+    rec = plain.cameras[0].recordings[0]
+    assert home._a_third_in(plain, rec) == rec.duration_s / 3
 
 
 def test_a_removed_set_comes_back_as_it_was_or_is_made_afresh(client, night):  # noqa: F811
