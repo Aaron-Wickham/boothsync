@@ -13,7 +13,8 @@ changed here.
   100GOPRO) or one that holds two alike: then after its device ("GoPro 1", "iPhone").
 - The master is the audio file whose name says so (master, mix, set, rec; not in brackets, as in a
   track's "(Extended Mix)") among those at least NAMED_SHARE as long as the longest audio, else the
-  longest audio of at least MASTER_MIN_S. A video's own sound is never the master.
+  longest audio of at least MASTER_MIN_S. A video's own sound is never the master. When its recorder cut it into
+  several files they are all in `parts`, and `path` is the first.
 - A camera from a folder of finished videos (clips, exports, renders, ...) or from files lying beside
   the camera folders starts with `include` false: Import lists it unticked.
 - Every other audio file shorter than TRACK_MAX_S is a track file (the user's own copy of a song
@@ -44,6 +45,7 @@ from boothsync.media import insv
 from boothsync.media.gopro import _VIDEO_EXTS, elsewhere, left_out, main_file, natural_key, parse_gopro_name
 from boothsync.media.probe import CantUse, probe_file
 from boothsync.media.view import STEADY_MIN_S, Views, same_place, views
+from boothsync.music_parts import take_of
 from boothsync.project.models import MediaInfo
 from boothsync.room import RoomFile, group_takes, is_recorder_name, join_parts, read_room_file, take_name
 from boothsync.trackfiles import AUDIO_EXT
@@ -456,6 +458,9 @@ def sort_folder(root: Path, files: list[Path] | None = None) -> dict:
     long = [f for f in sounds if infos[f].duration_s >= MASTER_MIN_S]
     pool = named or [f for f in long if not is_recorder_name(f)] or long
     master = max(pool, key=lambda f: infos[f].duration_s, default=None)
+    # a whole night is cut into files of 2 or 4 GB: the ones that go on from the music, or lead up to it, are the music too
+    parts = take_of(master, sounds) if master else []
+    sounds = [f for f in sounds if f not in parts]
     room = lambda f: infos[f].duration_s >= TRACK_MAX_S or is_recorder_name(f)  # noqa: E731
     tracks = [f for f in sounds if f != master and not room(f)]
     long_left = [f for f in sounds if f != master and room(f)]
@@ -469,7 +474,8 @@ def sort_folder(root: Path, files: list[Path] | None = None) -> dict:
                           else "BoothSync can't use that. Drop videos, sound files or a folder.")
     return {
         "folder": str(root),
-        "master": {"path": str(master), "duration_s": round(infos[master].duration_s, 1)} if master else None,
+        "master": {"path": str(parts[0]), "duration_s": round(sum(infos[f].duration_s for f in parts), 1),
+                   **({"parts": [str(f) for f in parts]} if len(parts) > 1 else {})} if master else None,
         "cameras": cameras,
         "tracks": [str(f) for f in tracks],
         # a long recording beside the music is the room's: a recorder left running (boothsync.room)

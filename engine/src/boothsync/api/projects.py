@@ -15,10 +15,12 @@ from boothsync.api.services import (
     ApiError, Services, find_camera, find_recording, get_services, project_view, require_path,
     disk_refusal,
 )
-from boothsync.jobs.queue import Job
+from boothsync.jobs.failure import classify
+from boothsync.jobs.queue import Job, ProgressFn
 from boothsync.media.ffmpeg import FFmpegError
 from boothsync.media.probe import probe_file
 from boothsync.media.sphere import is_sphere
+from boothsync.music_parts import join
 from boothsync.project.models import (
     AnalysisOverrides, Camera, CameraZoom, ColorProfile, Fps, MediaInfo, Motion, Project, ProjectSummary, Recording, Role, Tracklist,
     View, standard_fps,
@@ -50,6 +52,7 @@ class ProjectPatch(BaseModel):
 
 class MasterBody(BaseModel):
     path: str
+    parts: list[str] = Field(default_factory=list, max_length=400)  # every file of it, in order, when its recorder cut it into several
 
 
 class CameraCreate(BaseModel):
@@ -245,7 +248,7 @@ def project_jobs(project_id: str, svc: Services = Depends(get_services)) -> list
 
 @router.put("/{project_id}/master")
 def set_master(project_id: str, body: MasterBody, svc: Services = Depends(get_services)) -> Project:
-    path = require_path(body.path)
+    path = joined_music(svc, project_id, [require_path(p) for p in body.parts]) if len(body.parts) > 1 else require_path(body.path)
     try:
         info = probe_file(path)
     except FFmpegError as exc:
@@ -262,6 +265,35 @@ def set_master(project_id: str, body: MasterBody, svc: Services = Depends(get_se
     before = current.master_audio
     svc.mutate(project_id, lambda p: use_master(p, info))
     return after_master(project_id, before, svc)
+
+
+def joined_music(svc: Services, project_id: str, parts: list[Path]) -> Path:
+    """The files as one, in the project's folder. A job, so its progress shows, that the request waits for: what comes
+    after the music (the room sound, the tracks) needs it there."""
+    folder = svc.store.project_dir(project_id) / "music"
+    got: list[Path] = []
+    said: list[BaseException] = []
+
+    def run(progress: ProgressFn) -> None:
+        try:
+            got.append(join(parts, folder, progress))
+        except Exception as exc:
+            said.append(exc)
+            raise
+
+    svc.jobs.wait(svc.jobs.submit("join", project_id, None, run, lane="import").id)
+    if got:
+        return got[0]
+    no = disk_refusal(said[0]) if said and isinstance(said[0], OSError) else None
+    if no is not None or (said and classify(said[0]) == "disk_full"):
+        status, code = no or (507, "disk_full")
+        raise ApiError(status, {"error": code, "detail": "There isn't enough space on the project's disk to join the music." if code == "disk_full" else _NOT_JOINED})
+    if said and isinstance(said[0], FFmpegError):
+        raise ApiError(400, {"error": "unreadable_media", "path": str(parts[0]), "detail": said[0].stderr_tail})
+    raise ApiError(409, {"error": "not_joined", "detail": _NOT_JOINED})
+
+
+_NOT_JOINED = "The music's files couldn't be joined. Try again."
 
 
 def use_master(p: Project, info: MediaInfo | None) -> None:

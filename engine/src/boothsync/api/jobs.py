@@ -22,6 +22,7 @@ TITLES = {
     "library": "Indexing your music folder",
     "history": "Importing DJ history",
     "lookup": "Looking up songs online",
+    "join": "Joining the music",
     "split": "Making a set's project",
 }
 

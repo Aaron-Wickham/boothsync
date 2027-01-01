@@ -299,7 +299,8 @@ export const api = {
   /** the display name only: the project's folder on disk keeps its name */
   renameProject: (id: string, name: string) => request<Project>("PATCH", base(id), { name }),
   projectJobs: (id: string) => request<Job[]>("GET", `${base(id)}/jobs`),
-  setMaster: (id: string, path: string) => request<Project>("PUT", `${base(id)}/master`, { path }),
+  /** `parts`: every file of it, when its recorder cut it into several (they are joined first, which can take a minute) */
+  setMaster: (id: string, path: string, parts?: string[]) => request<Project>("PUT", `${base(id)}/master`, parts ? { path, parts } : { path }, parts ? LONG : undefined),
   /** pasted text, or a SoundCloud playlist link (in `text` or `url`) */
   setTracklist: (id: string, body: { text?: string; url?: string }) => request<Tracklist>("PUT", `${base(id)}/tracklist`, body, LONG),
   /** what new projects start from (Settings) */

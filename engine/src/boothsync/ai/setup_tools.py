@@ -58,7 +58,7 @@ def import_media(ctx: Ctx, project_id: str, folder: str | None = None, skip_came
     p = ctx.svc.load(project_id)
     if not any((folder, music, cameras, room_sound, tracks)):
         raise Refused("Give a folder, or the files to add.")
-    cams = []
+    cams, parts = [], None
     for c in cameras or []:
         if not c.get("name") and not c.get("camera_id"):
             raise Refused("Each camera needs a name, or the camera_id of one that is there.")
@@ -67,10 +67,11 @@ def import_media(ctx: Ctx, project_id: str, folder: str | None = None, skip_came
         plan = look_in_folder(ctx, project_id, folder)
         skip = {s.casefold() for s in skip_cameras or ()}
         cams += [{"label": c["label"], "files": c["files"]} for c in plan["cameras"] if c["include"] and c["label"].casefold() not in skip]
-        music = music or (plan["master"]["path"] if plan["master"] and p.master_audio is None else None)
+        if music is None and plan["master"] and p.master_audio is None:
+            music, parts = plan["master"]["path"], plan["master"].get("parts")
         room_sound = room_sound or [f for r in plan["rooms"] for f in r["files"]]
         tracks = tracks or plan["tracks"]
-    got = import_set(ctx.svc, project_id, music=music, cameras=cams, sounds=room_sound, tracks=tracks)
+    got = import_set(ctx.svc, project_id, music=music, music_parts=parts, cameras=cams, sounds=room_sound, tracks=tracks)
     return got | {"next": "Call wait until done, then project_status. undo_last_change doesn't take an import back: take_out does."}
 
 

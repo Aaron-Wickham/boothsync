@@ -11,7 +11,7 @@ def _why(exc: ApiError) -> str:
     return str(exc.body.get("detail") or exc.body.get("path") or exc.body.get("error"))
 
 
-def import_set(svc: Services, pid: str, *, music: str | None = None, cameras: list[dict] | None = None,
+def import_set(svc: Services, pid: str, *, music: str | None = None, music_parts: list[str] | None = None, cameras: list[dict] | None = None,
                sounds: list[str] | None = None, tracks: list[str] | None = None) -> dict:
     """`cameras`: [{label, files}], or {camera_id, files} to add to one that is there. Answers {added, failed}: names, and why for
     each that failed. The files themselves come in as jobs. What can't be added holds nothing else up; a camera made
@@ -27,7 +27,7 @@ def import_set(svc: Services, pid: str, *, music: str | None = None, cameras: li
             failed.append({"what": what, "why": _why(exc)})
 
     if music:
-        attempt("the music", lambda: projects.set_master(pid, projects.MasterBody(path=music), svc))
+        attempt("the music", lambda: projects.set_master(pid, projects.MasterBody(path=music, parts=music_parts or []), svc))
 
     for cam in cameras or []:
         def bring(cam: dict = cam) -> None:

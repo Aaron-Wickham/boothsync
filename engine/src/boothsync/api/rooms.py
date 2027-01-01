@@ -21,11 +21,12 @@ import numpy as np
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from boothsync.api.projects import after_master, use_master
+from boothsync.api.projects import after_master, joined_music, use_master
 from boothsync.api.services import ApiError, Services, get_services, new_here, project_view, require_path
 from boothsync.media.ffmpeg import FFmpegError
 from boothsync.media.audio_clip import clip_samples
 from boothsync.media.probe import probe_file
+from boothsync.music_parts import sources_of, take_of
 from boothsync.project.models import Project, Recording, RoomSound
 from boothsync.api.removed import drop_room
 from boothsync.project.store import NotFound
@@ -159,7 +160,7 @@ def add_sounds(project_id: str, body: SoundsBody, svc: Services = Depends(get_se
     have = {str(Path(f).resolve()) for c in sound_rows(current) for r in c.recordings
             for f in [*r.files, *(x for t in r.tracks for x in t.files)]}
     if current.master_audio is not None:
-        have.add(str(Path(current.master_audio.path).resolve()))
+        have |= {str(Path(f).resolve()) for f in [current.master_audio.path, *sources_of(current.master_audio.path)]}
     fresh = [f for f in files if str(f.path.resolve()) not in have]
     if not fresh:
         raise ApiError(400, {"error": "already_added", "detail": f"{files[0].path.name} is in this project already."})
@@ -167,12 +168,14 @@ def add_sounds(project_id: str, body: SoundsBody, svc: Services = Depends(get_se
     music: RoomFile | None = None
     if current.master_audio is None and body.room_id is None:
         music = pick_music(fresh)
-        fresh = [f for f in fresh if f is not music]
+    whole = take_of(music.path, [f.path for f in fresh]) if music is not None else []
+    fresh = [f for f in fresh if f.path not in whole]
+    song = joined_music(svc, project_id, whole) if len(whole) > 1 else music.path if music is not None else None
     takes = group_takes(join_parts(fresh))
 
     def add(p: Project) -> tuple[list[str], list[str], list[str], list[str]]:
         if music is not None and p.master_audio is None:
-            use_master(p, probe_file(music.path))
+            use_master(p, probe_file(song))
         known = {r.id: r for c in sound_rows(p) for r in c.recordings}
         rooms, recs, more, redo = [], [], [], []
         for tracks in takes:

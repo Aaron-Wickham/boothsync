@@ -32,7 +32,7 @@ class NeedsSpace(Exception):
 # -- the music -------------------------------------------------------------------
 
 
-def _kind(src: Path) -> tuple[str, list[str]]:
+def lossless(src: Path) -> tuple[str, list[str]]:
     """(extension, how ffmpeg writes it) for a file that loses nothing of `src`."""
     audio = next(s for s in run_ffprobe(src)["streams"] if s.get("codec_type") == "audio")
     codec = str(audio.get("codec_name", ""))
@@ -49,7 +49,7 @@ def cut_music(src: Path, info: MediaInfo, a: float, b: float, dest_stem: Path,
     """[a, b] of the music as a file of its own, sample for sample, and where it really starts (on a sample)."""
     sr = info.audio_sample_rate or 48000
     first, last = round(a * sr), round(b * sr)
-    ext, how = _kind(src)
+    ext, how = lossless(src)
     final = dest_stem.with_name(dest_stem.name + ext)
     final.parent.mkdir(parents=True, exist_ok=True)
     part = final.with_name(f".{uuid.uuid4().hex[:8]}{ext}.part")

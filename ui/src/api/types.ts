@@ -437,7 +437,7 @@ export interface Tracklist {
   complete: boolean;
 }
 
-export type JobKind = "split" | "probe" | "proxy" | "sync" | "import" | "place" | "analyze" | "video" | "people" | "follow" | "tracks" | "render" | "history" | "library" | "lookup";
+export type JobKind = "split" | "join" | "probe" | "proxy" | "sync" | "import" | "place" | "analyze" | "video" | "people" | "follow" | "tracks" | "render" | "history" | "library" | "lookup";
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
 /** Why a job failed, when that is known. "restarted" is this window's own (lib/useProject): the engine came back without the job. */
@@ -1428,7 +1428,8 @@ export interface ClipsExportResult {
 /** A dropped set folder, sorted by the engine (boothsync.setfolder): Import shows it, then adds it. */
 export interface FolderPlan {
   folder: string;
-  master: { path: string; duration_s: number } | null;
+  /** `parts`: every file of the music, in order, when its recorder cut it into several */
+  master: { path: string; duration_s: number; parts?: string[] } | null;
   cameras: { label: string; device: string; files: string[]; clips: number; duration_s: number; include: boolean }[];
   tracks: string[];
   /** long sound files beside the music: the room, recorded. One per take, however many files its recorder wrote */

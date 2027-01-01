@@ -151,7 +151,7 @@ export default function SetFolderDrop({
     const done = { master: added.master, tracks: added.tracks, cams: { ...added.cams }, rooms: { ...added.rooms } };
     if (useMaster && plan.master && !done.master) {
       try {
-        await api.setMaster(project.id, plan.master.path);
+        await (plan.master.parts ? api.setMaster(project.id, plan.master.path, plan.master.parts) : api.setMaster(project.id, plan.master.path));
         done.master = true;
       } catch (e) {
         failed.push(`the music (${describeError(e, "", { plainOnly: true })})`.replace(" ()", ""));
@@ -291,8 +291,11 @@ export default function SetFolderDrop({
                 <label className="check">
                   <input type="checkbox" checked={useMaster} disabled={added.master || starting} onChange={(e) => setUseMaster(e.target.checked)} />
                   <span className="set-plan-kind">Music</span>{" "}
-                  <span>{baseName(plan.master.path)}</span>{" "}
-                  <span className="muted mono">{formatDuration(plan.master.duration_s)}</span>
+                  <span title={plan.master.parts?.map(baseName).join(", ")}>{baseName(plan.master.path)}</span>{" "}
+                  <span className="muted">
+                    {plan.master.parts && `${plural(plan.master.parts.length, "file")} · `}
+                    <span className="mono">{formatDuration(plan.master.duration_s)}</span>
+                  </span>
                   {added.master && addedMark}
                 </label>
               </li>
