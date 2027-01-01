@@ -349,6 +349,15 @@ test("a step past its limit is ended with everything it started, and the run goe
   assert.notEqual(spawnSync("pgrep", ["-f", "sleep 64.7"]).status, 0, "nothing left behind");
 });
 
+test("a step past its limit starts nothing more while it is being ended, however slowly that goes", () => {
+  // a pause after every signal: the time a busy Mac can leave between ending a command and ending its shell
+  const r = sh(`
+    kill() { builtin kill "$@"; local code=$?; sleep 0.3; return $code; }
+    limited 1 bash -c 'bash -c "sleep 68.7; echo inner went on"; echo "went on"'; echo "status $?"`);
+  assert.equal(r.out, "status 124", r.err);
+  assert.notEqual(spawnSync("pgrep", ["-f", "sleep 68.7"]).status, 0, "nothing left behind");
+});
+
 test("the watch over the whole run still ends one that is inside a limited step", () => {
   const r = sh(`
     trap 'echo "told"; exit 3' TERM

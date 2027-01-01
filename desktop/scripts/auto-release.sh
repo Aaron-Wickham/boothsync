@@ -110,12 +110,16 @@ lock_live() {
   [[ ! "$at" =~ ^[0-9]+$ ]] || (( $2 - at <= $3 ))
 }
 
-# end_tree <pid> <signal> [<pid to spare>]: a process and everything it started, the youngest first
+# end_tree <pid> <signal> [<pid to spare>]: a process and everything it started, the youngest first. Each is stopped
+# before what it started is ended: a shell whose command was just ended would go on to its next one. The signal
+# waits while it is stopped, and is the first thing it gets when it continues.
 end_tree() {
   local child
   if [[ "$1" == "${3:-}" ]]; then return 0; fi
+  kill -STOP "$1" 2>/dev/null || true
   for child in $(pgrep -P "$1"); do end_tree "$child" "$2" "${3:-}"; done
   kill "-$2" "$1" 2>/dev/null || true
+  kill -CONT "$1" 2>/dev/null || true
 }
 
 # watch_run <pid> <seconds>: end that run when it is still going after that long. It is told first (its TERM trap
