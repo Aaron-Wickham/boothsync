@@ -17,7 +17,7 @@ import type {
   Span,
 } from "../api/types";
 import { runningPct } from "./jobs";
-import { formatClock, formatDuration } from "./timecode";
+import { formatClock, formatDuration, formatPlace } from "./timecode";
 import { timeToX, type View } from "./timeline";
 
 /** Hit-testing radius for markers: half of `--hit-min`. Markers sit ~13 px apart at fit zoom. */
@@ -209,7 +209,7 @@ export const needsCheck = (d: EffectiveDrop) => d.off_downbeat || (!d.confirmed 
 /** "6:50.0": to the tenth. */
 export const fmtTime = formatClock;
 /** "6:50", seconds floored: for lists. */
-export const fmtShort = (t: number) => formatDuration(Math.floor(t + EPS));
+export const fmtShort = formatPlace;
 /** A length: "2:31", or "1:15:12" from an hour up. */
 export const fmtMinSec = formatDuration;
 export const fmtRange = (a: number, b: number) => `${formatClock(a)} – ${formatClock(b)}`;

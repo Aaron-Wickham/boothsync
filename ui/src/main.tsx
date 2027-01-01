@@ -12,6 +12,7 @@ import "./styles/tokens.css";
 import "./styles/app.css";
 import "./styles/ui.css";
 import "./styles/sync.css";
+import "./styles/sets.css";
 import "./styles/panels.css";
 import "./styles/clips.css";
 import "./styles/export.css";

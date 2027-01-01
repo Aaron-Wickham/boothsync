@@ -16,27 +16,35 @@ const STEPS = [
   { id: "export", label: "Export", path: "export" },
 ] as const;
 
+/** An event is split into sets, and each set has the steps above in a project of its own. */
+const EVENT_STEPS = [STEPS[0], STEPS[1], { id: "sets", label: "Sets", path: "sets" }] as const;
+
+const stepsOf = (event: boolean) => (event ? EVENT_STEPS : STEPS);
+
 /** Each step's path under /p/:id/, in order: ⌥1–8 go to them. */
 export const STEP_PATHS: string[] = STEPS.map((s) => s.path);
 
+/** The same for an event. */
+export const EVENT_STEP_PATHS: string[] = EVENT_STEPS.map((s) => s.path);
+
 /** Each step's name on screen, by its id. */
-export const STEP_LABEL: Record<string, string> = Object.fromEntries(STEPS.map((s) => [s.id, s.label]));
+export const STEP_LABEL: Record<string, string> = Object.fromEntries([...STEPS, EVENT_STEPS[2]].map((s) => [s.id, s.label]));
 
 /** The name of the step an address (/p/:id/…) is on. */
 export function stepLabel(pathname: string): string | undefined {
-  return STEPS.find((s) => s.path === pathname.split("/")[3])?.label;
+  return STEP_LABEL[pathname.split("/")[3]];
 }
 
 function currentStep(projectId: string, pathname: string): string | null {
   const base = `/p/${projectId}/`;
   if (!pathname.startsWith(base)) return null;
   const slug = pathname.slice(base.length).split("/")[0];
-  if (slug === "import" || slug === "sync") return slug;
+  if (slug === "import" || slug === "sync" || slug === "sets") return slug;
   return stepOfPath(pathname);
 }
 
 /**
- * The eight-step bar. Import is done when Continue would be enabled, Sync when every usable (online,
+ * The eight-step bar, or an event's three steps (Sets is done once every set has its project). Import is done when Continue would be enabled, Sync when every usable (online,
  * not failed) recording is synced and nothing needs the user. The engine says the rest (`useEngineSteps`) until the Timeline,
  * once loaded, reports it live (`status`): Drops is done when nothing needs a check and carries the to-check count, Cuts, Motion and Colour once an edit exists, Export once the
  * video is saved (or a Premiere project written) and still matches the edit, Clips once every clip is exported since it last changed. The step you are on is current and keeps its check when it is done.
@@ -56,9 +64,10 @@ export function projectSteps(projectId: string, project: Project, jobs: Job[], p
     colour: !!status.hasEdit,
     export: !!status.exportDone,
     clips: !!status.clipsDone,
+    sets: !!project.event?.sets.length && project.event.sets.every((s) => s.project_id),
   };
   const todo = status.dropsProgress?.todo ?? 0;
-  return STEPS.map((s) => {
+  return stepsOf(!!project.event).map((s) => {
     const step: TrailStep = {
       id: s.id,
       label: s.label,

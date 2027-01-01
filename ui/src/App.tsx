@@ -8,6 +8,7 @@ import { stepOfSearch, TIMELINE_STEPS, useTimelineStep } from "./lib/timelineSte
 import AnglesScreen from "./screens/AnglesScreen";
 import ImportScreen from "./screens/ImportScreen";
 import ProjectsHome from "./screens/ProjectsHome";
+import SetsScreen from "./screens/SetsScreen";
 import SyncReview from "./screens/SyncReview";
 import TimelineScreen from "./screens/TimelineScreen";
 import { CrashBoundary, StoppedPage } from "./shell/Crash";
@@ -82,6 +83,7 @@ export default function App() {
               <Route path="import" element={<ImportScreen />} />
               <Route path="import/angles/:camId" element={<AnglesScreen />} />
               <Route path="sync" element={<SyncReview />} />
+              <Route path="sets" element={<SetsScreen />} />
               <Route element={<TimelineLayout />}>
                 {TIMELINE_STEPS.map((step) => (
                   <Route key={step} path={step} element={null} />

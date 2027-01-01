@@ -13,7 +13,8 @@ import { useEngineEvents, useEngineLost } from "../lib/engine";
 import { describeError } from "../lib/errors";
 import { NAME_LIMIT, normalizePath, projectFolder, truncateMiddle } from "../lib/path";
 import { isTyping } from "../lib/shortcuts";
-import { STEP_LABEL, STEP_PATHS } from "../lib/steps";
+import { lengthWords } from "../lib/lengthWords";
+import { EVENT_STEP_PATHS, STEP_LABEL, STEP_PATHS } from "../lib/steps";
 import { topLayerOpen } from "../ui/layers";
 import HomeRail from "../shell/HomeRail";
 import { Badge } from "../ui/Badge";
@@ -46,13 +47,6 @@ export function ago(iso: string, now = Date.now()): string {
   return new Date(iso).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" });
 }
 
-/** A set's length in words: "42 min", "1 h 5 min". */
-export function lengthWords(seconds: number): string {
-  const min = Math.max(1, Math.round(seconds / 60));
-  const h = Math.floor(min / 60);
-  return h ? [`${h} h`, min % 60 ? `${min % 60} min` : ""].filter(Boolean).join(" ") : `${min} min`;
-}
-
 const lastTouched = (p: ProjectSummary) => p.home?.modified_at ?? p.created_at;
 const thumbUrl = (p: ProjectSummary) => (p.home?.thumb_key ? `/api/projects/${p.id}/thumb?k=${p.home.thumb_key}` : null);
 
@@ -71,15 +65,16 @@ function SetStrip({ home }: { home: ProjectHome }) {
   );
 }
 
-/** How far the project has got: the eight steps, a check on each done one, as the app bar marks them. */
+/** How far the project has got: the eight steps (an event's three), a check on each done one, as the app bar marks them. */
 function StepsDone({ home }: { home: ProjectHome }) {
-  const at = STEP_PATHS.indexOf(home.stage.step);
+  const steps = home.stage.step === "sets" ? EVENT_STEP_PATHS : STEP_PATHS;
+  const at = steps.indexOf(home.stage.step);
   if (at < 0) return null;
   const doneTo = home.stage.key === "exported" ? at + 1 : at;
   const done = (step: string, i: number) => (home.steps ? home.steps.includes(step) : i < doneTo);
   return (
     <ol className="steps-done" aria-label="Steps">
-      {STEP_PATHS.map((step, i) => (
+      {steps.map((step, i) => (
         <li key={step} className={[done(step, i) && "done", i === at && "at"].filter(Boolean).join(" ") || undefined} aria-current={i === at ? "step" : undefined}>
           <Icon name={done(step, i) ? "check" : (step as IconName)} />
           {STEP_LABEL[step]}

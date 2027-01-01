@@ -75,3 +75,18 @@ def test_a_failed_recording_is_skipped_by_import_and_asked_about_by_sync():
 
 def test_an_unknown_project_is_404(client):
     assert client.get("/api/projects/nope/steps").status_code == 404
+
+
+def test_an_event_has_three_steps_and_sets_is_done_once_every_set_has_its_project(client, live):
+    pid = live[0]
+    assert client.put(f"/api/projects/{pid}/event", json={"sure": True}).status_code == 200
+    assert "sets" not in steps(client, pid)["done"]
+    one = {"id": "s1", "name": "Set 1", "start": 0, "end": 20, "cameras": {}}
+    assert client.put(f"/api/projects/{pid}/event/sets", json={"sets": [one]}).status_code == 200
+    s = steps(client, pid)
+    assert s["drops_todo"] is None and not {"sets", "drops", "cuts", "export"} & set(s["done"])
+    store = client.app.state.store
+    p = store.load(pid)
+    p.event.sets[0].project_id = "other"
+    store.save(p)
+    assert "sets" in steps(client, pid)["done"] and home(client, pid)["steps"] == steps(client, pid)["done"]

@@ -2,6 +2,7 @@ import type { Fps, Job, Project, Recording, SyncResult, SyncWindow } from "../ap
 import { latestJob, runningPct } from "./jobs";
 import { placedByClock } from "./reasons";
 import { attentionOrder, type DisplayStatus } from "./status";
+import { shown } from "./setClock";
 import { formatDuration, formatOffset } from "./timecode";
 import { toRecording } from "./syncMap";
 import { leftText } from "./timeLeft";
@@ -309,7 +310,8 @@ function howLong(abs: number): string {
 }
 
 /** Where the camera starts against the music (offset_s < 0: the camera started first). */
-export function startsText(offsetS: number): string {
+export function startsText(at: number): string {
+  const offsetS = shown(at);
   // under 0.05 s it would read "0.0 s": say it plainly
   if (Math.abs(offsetS) < 0.05) return "With the music";
   return `${howLong(Math.abs(offsetS))} ${offsetS < 0 ? "before" : "after"} the music`;
@@ -344,8 +346,8 @@ export function movesPhrase(nudgeS: number, fps: Fps): string {
   return Math.abs(f - n) < 1e-6 ? frames : `about ${frames}`;
 }
 
-/** formatOffset with the unicode minus, as every other signed number on this screen. */
-export const offsetText = (offsetS: number): string => formatOffset(offsetS).replace(/^-/, MINUS);
+/** A place in the music: formatOffset with the unicode minus, as every other signed number on this screen. */
+export const offsetText = (offsetS: number): string => formatOffset(shown(offsetS)).replace(/^-/, MINUS);
 
 /** The numbers behind a result, for the Details disclosure. */
 export function detailsRows(sync: SyncResult, durationS: number, fps: Fps): [string, string][] {

@@ -5,7 +5,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import type { ExportLimits } from "../api/types";
 import type { Edge, FadePlan } from "../lib/exportFades";
-import { clock } from "../lib/exportPanel";
+import { formatPlace as clock } from "../lib/timecode";
 import { usePlayhead, type PlayheadStore } from "../lib/playhead";
 import { timeToX, xToTime, type View } from "../lib/timeline";
 import { useMasterPeaks } from "../lib/useMasterPeaks";

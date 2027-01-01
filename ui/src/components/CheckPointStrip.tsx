@@ -3,6 +3,7 @@ import type { SyncWindow } from "../api/types";
 import { prepare, token } from "../lib/canvas";
 import { residualMark } from "../lib/syncReview";
 import { formatDuration } from "../lib/timecode";
+import { tickLabel } from "../lib/timeline";
 import { useWindowDrag } from "./useWindowDrag";
 
 /** "Spot at 2:10, 4.0 ms above the line, listened": the legend's words (on the line = agrees, faded = listened). */
@@ -187,6 +188,8 @@ interface BarProps {
   bigStep: number;
   /** ← → step, seconds (default 1; one frame for a scrub). */
   step?: number;
+  /** What its left end reads, when that isn't 0:00. */
+  from?: number;
   /** Spoken value; defaults to the whole-second duration. */
   valueText?: string;
   /** Read-only while locked: no clicks or keys move it. */
@@ -195,7 +198,7 @@ interface BarProps {
 }
 
 /** Stand-in for the strip when there are no windows (set by hand): click or drag anywhere along the recording. */
-export function TimeBar({ value, durationS, label, bigStep, step: small = 1, valueText, disabled = false, onPick }: BarProps) {
+export function TimeBar({ value, durationS, label, bigStep, from = 0, step: small = 1, valueText, disabled = false, onPick }: BarProps) {
   const startDrag = useWindowDrag();
   /** Picks the point under the pointer, and follows it until it is let go. Esc goes back to where it was. */
   const onDown = (e: PointerEvent<HTMLDivElement>) => {
@@ -230,9 +233,9 @@ export function TimeBar({ value, durationS, label, bigStep, step: small = 1, val
         <span className="timebar-mark" style={{ left: `${durationS > 0 ? (value / durationS) * 100 : 0}%` }} />
       </div>
       <div className="strip-x mono" aria-hidden="true">
-        <span>0:00</span>
-        <span>{formatDuration(durationS / 2)}</span>
-        <span>{formatDuration(durationS)}</span>
+        <span>{tickLabel(from)}</span>
+        <span>{tickLabel(from + durationS / 2)}</span>
+        <span>{tickLabel(from + durationS)}</span>
       </div>
     </div>
   );

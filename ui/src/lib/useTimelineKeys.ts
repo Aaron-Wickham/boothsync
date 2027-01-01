@@ -6,6 +6,7 @@ import { cutTarget, extendBy, shotSelection, type EditSelection } from "./editSe
 import { usePlayKey } from "./playKey";
 import { clickedControl, controlKeeps, isTyping } from "./shortcuts";
 import { topLayerOpen } from "../ui/layers";
+import { zero } from "./setClock";
 import { nextEdge, signedTimecode } from "./timeline";
 import type { Camera, EditRange, Fps, Shot } from "../api/types";
 import type { ClipStep } from "./useClipStep";
@@ -207,7 +208,7 @@ export function useTimelineKeys(editKeys: EditKeys, { map, edges, maximised, set
           return act(() => to !== null && k.seekTo(to));
         }
         case "Home":
-          return act(() => k.seekTo(e.shiftKey ? 0 : live.current.extent.start));
+          return act(() => k.seekTo(e.shiftKey ? zero() : live.current.extent.start));
         case "End":
           return act(() => k.seekTo(e.shiftKey ? live.current.masterDuration : live.current.extent.end));
         case "=":

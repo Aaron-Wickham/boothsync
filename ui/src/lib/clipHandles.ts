@@ -5,6 +5,7 @@
 import type { Grid } from "../api/types";
 import { plural } from "./editPanel";
 import { mmss } from "./clipsStep";
+import { shown } from "./setClock";
 import type { View } from "./timeline";
 
 export type ClipEdge = "start" | "end";
@@ -132,9 +133,10 @@ export const dropAtLabel = (dropT: number, clipStart: number) => `Drop at ${mmss
 
 /** "3:22.1": a handle's time on the master, to a tenth. */
 export function tenths(t: number): string {
-  const d = Math.max(0, Math.round(t * 10));
+  const at = Math.round(shown(t) * 10);
+  const d = Math.abs(at);
   const s = Math.floor(d / 10);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}.${d % 10}`;
+  return `${at < 0 ? "\u2212" : ""}${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}.${d % 10}`;
 }
 
 /** All an open clip's timeline covers: the clip and a little of the set either side, inside the set. */

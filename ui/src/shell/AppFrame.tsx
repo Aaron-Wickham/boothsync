@@ -9,7 +9,7 @@ import { useJobStats } from "../lib/jobs";
 import { useSteadyStats } from "../components/useSteadyStats";
 import { isTyping } from "../lib/shortcuts";
 import { HelpContext, type HelpContextValue, type HelpTour } from "../lib/help";
-import { STEP_PATHS } from "../lib/steps";
+import { EVENT_STEP_PATHS, STEP_PATHS } from "../lib/steps";
 import { useDocumentTitle } from "../lib/title";
 import { useNoSwipeBack } from "../lib/useNoSwipeBack";
 import { useExports } from "../lib/useExports";
@@ -27,6 +27,7 @@ import { layerCount } from "../ui/layers";
 
 const NO_JOBS: Job[] = [];
 const noop = () => {};
+const noRefetch = async () => {};
 
 interface Props {
   /** Set on /p/:id/* routes. */
@@ -62,8 +63,8 @@ export default function AppFrame({ projectId, state, children }: Props) {
   // the screen puts its "Next: …" button here (shell/NextStep)
   const [nextSlot, setNextSlot] = useState<HTMLElement | null>(null);
   useAppMenu({ projectId, project, pathname, tour });
-  const open = useRef({ jobs: false, help: false });
-  open.current = { jobs: jobsOpen, help: helpOpen };
+  const open = useRef({ jobs: false, help: false, event: false });
+  open.current = { jobs: jobsOpen, help: helpOpen, event: !!state?.project?.event };
 
   const closeJobs = useCallback(() => {
     setJobsOpen(false);
@@ -91,7 +92,8 @@ export default function AppFrame({ projectId, state, children }: Props) {
         const n = /^Digit([1-8])$/.exec(e.code)?.[1];
         if (n && projectId) {
           e.preventDefault();
-          navigate(`/p/${projectId}/${STEP_PATHS[Number(n) - 1]}`);
+          const path = (open.current.event ? EVENT_STEP_PATHS : STEP_PATHS)[Number(n) - 1];
+          if (path) navigate(`/p/${projectId}/${path}`);
         }
         return;
       }
@@ -131,7 +133,7 @@ export default function AppFrame({ projectId, state, children }: Props) {
             <Link to="/" className="brand brand-mark" aria-label="BoothSync, all projects" title="All projects">
               <Logo variant="mark" height={20} />
             </Link>
-            {project ? <ProjectMenu project={project} /> : state?.loading !== false && <span className="skeleton name-skel" aria-hidden="true" />}
+            {project ? <ProjectMenu project={project} onChanged={state?.refetch ?? noRefetch} /> : state?.loading !== false && <span className="skeleton name-skel" aria-hidden="true" />}
           </>
         ) : (
           <Link to="/" className="brand">

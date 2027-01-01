@@ -43,6 +43,8 @@ interface Props {
   history?: TransportHistory;
   /** what the View menu holds (TransportExtras: ShowSwitches, ResetRows; Workspace: LayoutChoices) */
   menu?: ReactNode;
+  /** the step's own button, last in the bar (Sets: New set here) */
+  end?: ReactNode;
 }
 
 /** "29.97", "30", "23.976" */
@@ -98,6 +100,7 @@ export default function Transport(p: Props) {
         )}
       </div>
       {p.menu && <ViewMenu>{p.menu}</ViewMenu>}
+      {p.end}
       {/* a passing state floats over the picture's foot: it never moves the bar, the picture or the timeline */}
       {(p.blocked || p.note) && (
         <span className="transport-note" role={p.blocked && p.onRetryLoad ? "alert" : "status"}>

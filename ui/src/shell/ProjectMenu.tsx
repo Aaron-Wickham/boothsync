@@ -1,14 +1,16 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "../ui/Icon";
 import { useNavigate } from "react-router-dom";
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
+import ConfirmDialog from "../components/ConfirmDialog";
 import type { Project, ProjectSummary } from "../api/types";
 import { desktop } from "../lib/desktop";
 import { useFitProjectName } from "../lib/fitProjectName";
 import { openPath } from "../lib/openPath";
 import { describeError } from "../lib/errors";
 import { NAME_LIMIT } from "../lib/path";
-import { ago, lengthWords, RemoveProjectDialog } from "../screens/ProjectsHome";
+import { lengthWords } from "../lib/lengthWords";
+import { ago, RemoveProjectDialog } from "../screens/ProjectsHome";
 import { useLayer } from "../ui/layers";
 import { Popover } from "../ui/Popover";
 
@@ -39,7 +41,7 @@ function Pic({ p, small }: { p: ProjectSummary | undefined; small?: boolean }) {
  * Rename, Show in Finder and Remove from BoothSync…, which asks first), up to three recent others (one click to open), All projects and
  * New project. Not a pick-one list. The project list loads each time the card opens.
  */
-export default function ProjectMenu({ project }: { project: Project }) {
+export default function ProjectMenu({ project, onChanged }: { project: Project; /** the project is another kind now: read it again */ onChanged: () => Promise<unknown> }) {
   const navigate = useNavigate();
   const anchor = useRef<HTMLButtonElement>(null);
   const cardId = useId();
@@ -50,6 +52,8 @@ export default function ProjectMenu({ project }: { project: Project }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [splitting, setSplitting] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [shownName, setShownName] = useState(project.name);
   useEffect(() => setShownName(project.name), [project.name]);
   useFitProjectName(anchor, shownName);
@@ -112,6 +116,24 @@ export default function ProjectMenu({ project }: { project: Project }) {
     } finally {
       sending.current = false;
       setSaving(false);
+    }
+  }
+  /** One project becomes a whole event; the project's own change brings its steps (ProjectShell). */
+  async function split(sure = false) {
+    setSplitting(true);
+    setError(null);
+    try {
+      await api.makeEvent(project.id, sure);
+      setAsking(false);
+      await onChanged();
+      go(`/p/${project.id}/sets`);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "has_edits") {
+        close();
+        setAsking(true);
+      } else setError(describeError(e, "Couldn't split it. Try again."));
+    } finally {
+      setSplitting(false);
     }
   }
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -179,6 +201,11 @@ export default function ProjectMenu({ project }: { project: Project }) {
                       Show in Finder
                     </button>
                   )}
+                  {project.master_audio && !project.event && !project.from_event && (
+                    <button type="button" className="btn ghost sm" disabled={splitting} title="For a whole event: make a project for each set" onClick={() => void split()}>
+                      Split into sets
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn danger sm"
@@ -231,6 +258,11 @@ export default function ProjectMenu({ project }: { project: Project }) {
           </div>
         </div>
       </Popover>
+      {asking && (
+        <ConfirmDialog title="Split this into sets?" confirmLabel="Split into sets" tone="default" busy={splitting} busyLabel="Splitting…" error={error} onConfirm={() => void split(true)} onCancel={() => setAsking(false)}>
+          Its cuts and clips stay in this project. The new sets start without them.
+        </ConfirmDialog>
+      )}
       {removing && (
         <RemoveProjectDialog
           project={{ id: project.id, name: shownName }}

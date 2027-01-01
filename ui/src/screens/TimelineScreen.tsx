@@ -92,6 +92,7 @@ import { stepRows } from "../lib/stepRows";
 import { summaryCounts } from "../lib/syncReview";
 import { NO_BEATS, SNAP_KEY, snapAt } from "../lib/snap";
 import { readStored, writeNow } from "../lib/storage";
+import { DEFAULT_FPS } from "../lib/timecode";
 import { cameraCountKey, coverageEdges, gateText, laneData, panBy, sliderToSpan, spanToSlider, timelineExtent, type View } from "../lib/timeline";
 import { musicOfflineText } from "../lib/missing";
 import { useMasterPeaks } from "../lib/useMasterPeaks";
@@ -115,7 +116,6 @@ import { VideoDivider } from "../components/timeline/VideoDivider";
 import { NothingYet } from "../components/timeline/NothingYet";
 import { ShotMenus, useShotMenu } from "../components/timeline/ShotMenus";
 
-const DEFAULT_FPS = { num: 30, den: 1 };
 const NO_SHOTS: never[] = [];
 const NO_SPANS: [number, number][] = [];
 

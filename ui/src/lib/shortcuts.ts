@@ -56,7 +56,22 @@ export const SYNC_SHORTCUTS: Shortcut[] = [
   { keys: "Z ⇧Z", action: "Span: 4 s, 1 s, ¼ s (in More tools)" },
   { keys: "B", action: "Beats or waveform view (in More tools)" },
   { keys: "M", action: "Line up by hand" },
-  { keys: "⌘↵", action: "Next: Drops" },
+  { keys: "⌘↵", action: "Next step" },
+];
+
+/** The Sets step of an event (lib/useSetsKeys). */
+export const SETS_SHORTCUTS: Shortcut[] = [
+  { keys: "S", action: "New set at the playhead" },
+  { keys: "Space", action: "Play or pause" },
+  { keys: "J K L", action: "Back 5 s, pause, play" },
+  { keys: "← →", action: "One frame back or forward" },
+  { keys: "⇧← ⇧→", action: "5 frames back or forward" },
+  { keys: "↑ ↓", action: "Previous or next edge" },
+  { keys: "← →", action: "On a set's edge: move it 0.1 s (⇧ 1 s)" },
+  { keys: "= −", action: "Zoom in or out" },
+  { keys: "\\", action: "Fit the whole night" },
+  { keys: "⌫", action: "Delete the open set" },
+  { keys: "⌘Z ⇧⌘Z", action: "Undo or redo" },
 ];
 
 /** The Timeline's keys that work on every step: transport, zoom, undo and ⇧C. */
@@ -211,7 +226,7 @@ export function shortcutGroups(pathname: string): ShortcutGroup[] {
       { ...tail, more: true },
     ];
   }
-  const own = pathname === "/" ? HOME_SHORTCUTS : pathname.endsWith("/import") ? IMPORT_SHORTCUTS : pathname.endsWith("/sync") ? SYNC_SHORTCUTS : [];
+  const own = pathname === "/" ? HOME_SHORTCUTS : pathname.endsWith("/import") ? IMPORT_SHORTCUTS : pathname.endsWith("/sync") ? SYNC_SHORTCUTS : pathname.endsWith("/sets") ? SETS_SHORTCUTS : [];
   return [...(own.length ? [{ title: "This screen", items: own }] : []), tail];
 }
 

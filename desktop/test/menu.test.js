@@ -127,3 +127,13 @@ test("on a Mac the menu bar takes a key the page let through: an item the page a
   find("File", "Export…").click({}, null, { triggeredByAccelerator: true }); // ⌘E is the menu's own key
   assert.deepEqual(got, ["view.program", "file.export"]);
 });
+
+test("a whole event has three steps, plays and zooms on Sets, and has no songs or export of its own", () => {
+  const menu = buildMenu({ ...base, state: { projectId: "e", event: true, screen: "sets" }, send() {} });
+  const of = (label) => menu.find((m) => m.label === label).submenu;
+  const named = (label, name) => of(label).find((i) => i.label === name);
+  assert.deepEqual(of("Go").slice(0, 4).map((i) => [i.label, i.checked]), [["Import", false], ["Sync", false], ["Sets", true], [undefined, undefined]]);
+  assert.equal(named("Go", "Sets").accelerator, "Alt+3");
+  for (const [m, name] of [["File", "Export…"], ["File", "Re-run Music Analysis"], ["File", "Copy YouTube Chapters"]]) assert.equal(named(m, name).enabled, false, name);
+  for (const [m, name] of [["Playback", "Play / Pause"], ["Playback", "Forward 1 Frame"], ["View", "Zoom In"], ["View", "Zoom to Fit"], ["File", "Add Camera"]]) assert.equal(named(m, name).enabled, true, name);
+});

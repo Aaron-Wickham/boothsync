@@ -359,14 +359,43 @@ export interface EventSets {
   sets: EventSet[];
 }
 
+/** A set as the Sets step shows it (engine api/event.py event_view). */
+export interface EventSetView extends EventSet {
+  /** removed: its project was taken off the list */
+  state: "none" | "making" | "made" | "removed" | "failed";
+  /** the cameras it gets */
+  on: string[];
+  not_ready: string | null;
+  filmed_s: Record<string, number>;
+  /** while it is being made */
+  progress: number | null;
+  /** why it couldn't be made */
+  error: string | null;
+  error_code: JobErrorCode | null;
+}
+
+export interface EventView {
+  sets: EventSetView[];
+}
+
+/** One set as it is sent to be saved. */
+export type EventSetIn = Pick<EventSet, "id" | "name" | "start" | "end" | "cameras">;
+
+/** `copy_ok`: the previews may be copied; `sure`: cameras that need a look may come along as they are. */
+export interface MakeSetsBody {
+  copy_ok?: boolean;
+  sure?: boolean;
+}
+
 export interface FromEvent {
   event_id: string;
   event_name: string;
   set_id: string;
   /** its place in the night, from 0 */
   order: number;
-  /** where 0:00 is in the project's own music (s) */
+  /** where the set starts (its 0:00) and ends in the project's own music (s) */
   zero_s: number;
+  end_s: number;
 }
 
 export interface Track {
@@ -796,6 +825,8 @@ export interface AnalysisData {
   song_maybes?: number[];
   /** the tracklist and the songs disagree on how many there are: what to do about it */
   tracklist_note?: string | null;
+  /** one of an event's sets: where its clock starts (s); null for a project of its own */
+  zero_s?: number | null;
 }
 
 export type AnalysisStatus = "pending" | "running" | "failed" | "stale" | "ready";

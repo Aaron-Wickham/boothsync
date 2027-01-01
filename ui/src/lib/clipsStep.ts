@@ -8,11 +8,11 @@ import { plural } from "./editPanel";
 import { CHANGE_TIMEOUT_COPY } from "./errors";
 import type { ErrorWords } from "./exportPanel";
 import { runningPct } from "./jobs";
-import { formatDuration } from "./timecode";
+import { formatDuration, formatPlace } from "./timecode";
 import type { RenderState } from "./useRenders";
 import type { DotKind } from "../ui/StatusDot";
 
-/** m:ss, whole seconds floored as the engine's `mmss`; h:mm:ss from an hour up, like every time in the app. */
+/** A length: m:ss, whole seconds floored as the engine's `mmss`; h:mm:ss from an hour up, like every time in the app. */
 export const mmss = (t: number): string => formatDuration(Math.floor(t + 1e-6));
 
 /** "0:42": a clip's length on its tile (its bars are in the open clip). */
@@ -34,7 +34,7 @@ export function tileName(name: string): { song: string; part: string } {
 export function clipAutoName(c: Clip): string {
   if (c.auto_name) return c.name;
   if (c.source === "drop" && c.song_label && c.drop_n !== null) return `${c.song_label} · Drop ${c.drop_n}`;
-  if (c.source === "drop" && c.drop_t !== null) return `Drop at ${formatDuration(Math.floor(c.drop_t))}`;
+  if (c.source === "drop" && c.drop_t !== null) return `Drop at ${formatPlace(c.drop_t)}`;
   return c.name;
 }
 

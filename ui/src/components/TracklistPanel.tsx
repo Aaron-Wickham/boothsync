@@ -13,6 +13,8 @@ import { useToast } from "../ui/Toast";
 import ConfirmDialog from "./ConfirmDialog";
 import { heardOf, SureMark, useMusicSettings, useMusicSources, useTrackMatches } from "./TracklistPanelMusic";
 import { alignmentDetail, alignmentLine } from "../lib/musicWords";
+import { zero } from "../lib/setClock";
+import { formatPlace } from "../lib/timecode";
 
 /** The tracks shown before "+{n} more". */
 const SHOWN = 12;
@@ -29,14 +31,8 @@ export function trackName(t: Tracklist["tracks"][number]): string {
   }
   return `${t.artist} – ${title}`;
 }
-/** "12:34", or "1:02:03" past an hour: the way tracklists write times. */
-const fmt = (s: number) => {
-  const t = Math.max(0, Math.floor(s));
-  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = String(t % 60).padStart(2, "0");
-  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
-};
 /** The list as editable text: one track per line, with its time when it has one. */
-const asText = (tl: Tracklist) => tl.tracks.map((t) => `${t.t != null ? `${fmt(t.t)} ` : ""}${trackName(t)}`).join("\n");
+const asText = (tl: Tracklist) => tl.tracks.map((t) => `${t.t != null ? `${formatPlace(Math.max(zero(), t.t))} ` : ""}${trackName(t)}`).join("\n");
 
 /**
  * Import's optional Tracklist card: paste what was played (or a SoundCloud playlist link) and the
@@ -328,7 +324,7 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
                   aria-describedby={heard ? heardId : undefined}
                   title={heard ? undefined : missing ? "Not found in the set" : t.found_by === "file" ? "Placed by its file" : mapped != null ? "Where the song map starts this song" : undefined}
                 >
-                  <span className="t-data muted tl-time">{at != null ? fmt(at) : "–"}</span>
+                  <span className="t-data muted tl-time">{at != null ? formatPlace(at) : "–"}</span>
                   <span className="tl-name" title={heard ? undefined : trackName(t)}>{trackName(t)}</span>
                   {!missing && <SureMark match={match} />}
                   {heard && (

@@ -19,7 +19,8 @@ vi.mock("../lib/engine", async (orig) => {
 
 import { api, openProjectFolder, removeProject } from "../api/client";
 import { ToastProvider } from "../ui/Toast";
-import ProjectsHome, { ago, lengthWords } from "./ProjectsHome";
+import { lengthWords } from "../lib/lengthWords";
+import ProjectsHome, { ago } from "./ProjectsHome";
 
 const listProjects = vi.mocked(api.listProjects);
 const createProject = vi.mocked(api.createProject);
