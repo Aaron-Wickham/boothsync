@@ -45,7 +45,7 @@ button.set-card-pick::after { content: ""; position: absolute; inset: calc(-1 * 
 .set-delete { margin-left: calc(-1 * var(--sp-3)); } /* its word lines up with the rows over it */
 /* on the open card's own gray, a field and a button need the next ones */
 .set-card .input { background: var(--bg); }
-.set-ends > .btn { background: var(--surface-4); }
+.set-ends > .btn, .set-over > .btn { background: var(--surface-4); }
 .set-ends { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--sp-2); font: var(--type-control); }
 .set-ends[data-locked] { grid-template-columns: auto 1fr; }
 .set-camera { display: flex; width: 100%; padding: var(--sp-1) 0; text-align: left; cursor: pointer; }

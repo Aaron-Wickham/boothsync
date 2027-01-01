@@ -9,6 +9,8 @@ import { describeError } from "./errors";
 
 /** Long enough to read two lines and press Undo (ms). */
 const SHOWN_MS = 12_000;
+/** A message that stays until the work it names is done (ms). */
+const WORKING_MS = 3_600_000;
 const changedSince = (e: unknown) => e instanceof ApiError && e.code === "changed_since";
 
 /** Use a set's settings on the other sets of its event, and take back what it was given itself. */
@@ -21,6 +23,7 @@ export function useCarry(project: Pick<Project, "id" | "name" | "from_event">) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [used, setUsed] = useState(0);
+  const missed = useRef<string | null>(null);
   const now = useRef(id);
   now.current = id;
   useEffect(() => {
@@ -33,8 +36,15 @@ export function useCarry(project: Pick<Project, "id" | "name" | "from_event">) {
   const load = useCallback(async () => {
     if (!isSet) return;
     const v = await api.getCarry(id).catch(() => null);
-    if (now.current === id) setView(v);
-  }, [id, isSet]);
+    if (now.current !== id) return;
+    setView(v);
+    if (!v && missed.current !== id) {
+      missed.current = id; // said once
+      toast("Couldn't look up this event's other sets.", { action: { label: "Try again", onClick: () => void again.current() } });
+    }
+  }, [id, isSet, toast]);
+  const again = useRef(load);
+  again.current = load;
 
   const open = useCallback(() => {
     setError(null);
@@ -43,14 +53,18 @@ export function useCarry(project: Pick<Project, "id" | "name" | "from_event">) {
 
   const takeBack = async (sets: CarryResult["done"]) => {
     const kept: string[] = [];
+    const over = toast(`Undoing ${plural(sets.length, "set")}…`, { ms: WORKING_MS });
     for (const s of sets) await api.undoCarry(s.id).catch((e) => kept.push(changedSince(e) ? `${s.name} was changed since. Undo it from its own menu.` : `Couldn't undo it in ${s.name}. ${describeError(e, "Try again from its own menu.")}`));
+    over();
     if (kept.length < sets.length) toast(`${name}'s settings are off ${plural(sets.length - kept.length, "set")}`);
     kept.forEach((k) => toast(k, { ms: SHOWN_MS }));
     if (now.current === id) setUsed(0);
   };
   const recut = async (sets: CarryResult["done"]) => {
     const failed: { name: string; gone: boolean }[] = []; // gone: undone before its turn
+    const over = toast(`Re-cutting ${plural(sets.length, "set")}…`, { ms: WORKING_MS });
     for (const s of sets) await api.recutCarried(s.id).catch((e) => failed.push({ name: s.name, gone: e instanceof ApiError && e.code === "nothing_to_recut" }));
+    over();
     if (failed.length < sets.length) toast(`${plural(sets.length - failed.length, "set")} re-cut`);
     failed.filter((f) => !f.gone).forEach((f) => toast(`Couldn't re-cut ${f.name}. Open it and try there.`, { ms: SHOWN_MS }));
   };

@@ -46,6 +46,7 @@ describe("which cameras a set gets", () => {
     expect(missing(first, lanes, 9000)).toBeNull();
     expect(missing({ ...first, name: " " }, lanes, 9000)).toBe("name this set");
     expect(missing({ ...first, cameras: { booth: false, crowd: false } }, lanes, 9000)).toBe("turn on a camera");
+    expect(missing(first, [late], 9000)).toBe("no camera was recording");
     expect(missing(first, lanes, 4000)).toBe("keep it inside the music");
   });
 });

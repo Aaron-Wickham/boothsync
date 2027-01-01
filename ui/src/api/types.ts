@@ -428,8 +428,8 @@ export interface FromEvent {
   end_s: number;
   /** where the project's music starts on the event's (s); null: it is other music */
   from_s: number | null;
-  /** recording id -> how often its place was decided by hand before the set was made */
-  revs: Record<string, number>;
+  /** recording id -> the place it came with (offset, nudge, drift) */
+  placed: Record<string, [number, number, number]>;
   /** where the set is in the music cut for it, while other music is in its place */
   cut?: { path: string; zero_s: number; end_s: number; from_s: number | null } | null;
 }

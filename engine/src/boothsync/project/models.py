@@ -1073,7 +1073,8 @@ class FromEvent(BaseModel):
     zero_s: Seconds  # where the set starts, its 0:00, in the project's own music, which has some spare minutes each side
     end_s: Seconds  # where it ends there
     from_s: Seconds | None = None  # where the project's music starts on the event's; None: it is other music
-    revs: dict[str, int] = Field(default_factory=dict)  # recording id -> the SyncResult.decision_rev it came with: a higher one was moved here
+    # recording id -> the place it came with (offset_s, nudge_s, drift_ppm): at another one, by hand, it was moved here
+    placed: dict[str, tuple[float, float, float]] = Field(default_factory=dict)
     cut: SetMusic | None = Field(default=None, exclude_if=lambda v: v is None)
 
 

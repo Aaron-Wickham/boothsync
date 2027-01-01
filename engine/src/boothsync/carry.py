@@ -20,7 +20,7 @@ from boothsync.edit.models import Edit
 from boothsync.event import PLACED
 from boothsync.event_split import shifted
 from boothsync.look_files import FOLDER, table_path
-from boothsync.project.models import Camera, EditSettings, Framing, KindOverride, Project, ProjectGrade, RoomSound
+from boothsync.project.models import Camera, EditSettings, Framing, FromEvent, KindOverride, Project, ProjectGrade, RoomSound, SyncResult
 from boothsync.project.sync_state import current_result
 from boothsync.sync.review import review_camera
 
@@ -121,9 +121,15 @@ def _export(src: Project, out: Project) -> None:
     out.clip_video = src.clip_video.model_copy(deep=True) if src.clip_video is not None else None
 
 
+def _as_it_came(s: FromEvent, rid: str, res: SyncResult) -> bool:
+    """Still at the place the whole night gave it: accepting it there is no move."""
+    came = s.placed.get(rid)
+    return came is not None and all(abs(x - y) <= 1e-6 for x, y in zip(came, (res.offset_s, res.nudge_s, res.drift_ppm)))
+
+
 def _placed_by_hand(src: Project, out: Project) -> None:
     """Each move made by hand in the set (not one the whole night came with), for the same recording, at the same moment
-    of the night."""
+    of the night. One that was only accepted where it was is accepted in the other set too, if it still waits there."""
     a, b = src.from_event, out.from_event
     if a is None or b is None or a.from_s is None or b.from_s is None or out.master_audio is None:  # None: it has other music by now
         return
@@ -131,7 +137,9 @@ def _placed_by_hand(src: Project, out: Project) -> None:
         moved = False
         for r in row.recordings:
             theirs, mine = current_result(src, r.id), current_result(out, r.id)
-            if theirs is None or theirs.status not in PLACED or theirs.decision_rev <= a.revs.get(r.id, 0):
+            if theirs is None or theirs.status not in PLACED or theirs.decision_rev == 0:
+                continue
+            if _as_it_came(a, r.id, theirs) and (mine is None or mine.status != "needs_review" or not _as_it_came(b, r.id, mine)):
                 continue
             new = shifted(theirs, b.from_s - a.from_s, out.master_audio)
             if mine is None or (mine.status, mine.drift_ppm, mine.nudge_s) != (new.status, new.drift_ppm, new.nudge_s) or abs(mine.offset_s - new.offset_s) > 1e-6:

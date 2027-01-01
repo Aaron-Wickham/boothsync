@@ -8,6 +8,8 @@ export const MIN_SET_S = 10;
 const ON_FROM = 0.1;
 /** a camera that missed less than this of a set filmed it all */
 const ALL_BUT_S = 60;
+/** more than any handover: two sets that share this much are one whose end was never set */
+const LONG_SHARE_S = 20 * 60;
 
 export type Edge = "start" | "end";
 type Span = Pick<EventSetView, "start" | "end">;
@@ -38,11 +40,17 @@ export function cameraOn(lane: LaneInfo, s: EventSetView): boolean {
   return got > 0 && (s.cameras[lane.camera.id] ?? got >= ON_FROM * (s.end - s.start));
 }
 
+/** Why nobody can say yet what the camera filmed; null when all of it is lined up. */
+function unplacedText(lane: LaneInfo): string | null {
+  if (!lane.unsynced.length) return null;
+  return lane.unsynced.some((r) => lane.unsyncedStatus[r.id] === "running") ? "Syncing…" : "Not synced yet";
+}
+
 /** What a camera's switch says under its name; null when it filmed the whole set. */
 export function filmedText(lane: LaneInfo, s: Span): string | null {
   const got = filmedS(lane, s);
   const all = s.end - s.start;
-  if (got <= 0) return "Wasn't recording";
+  if (got <= 0) return unplacedText(lane) ?? "Wasn't recording";
   return all - got <= ALL_BUT_S ? null : `Filmed ${lengthWords(got)} of ${lengthWords(all)}`;
 }
 
@@ -50,7 +58,18 @@ export function filmedText(lane: LaneInfo, s: Span): string | null {
 export function missing(s: EventSetView, lanes: LaneInfo[], duration: number): string | null {
   if (!s.name.trim()) return "name this set";
   if (s.start < 0 || s.end > duration + 0.05) return "keep it inside the music"; // shorter music since
-  return lanes.some((l) => cameraOn(l, s)) ? null : "turn on a camera";
+  if (lanes.some((l) => cameraOn(l, s))) return null;
+  if (lanes.some((l) => filmedS(l, s) > 0)) return "turn on a camera";
+  return lanes.some((l) => l.unsynced.length) ? NOT_SYNCED : "no camera was recording";
+}
+/** `missing`, when only Sync can help */
+export const NOT_SYNCED = "no camera is synced yet";
+
+/** The set after this one and the time they share, when that is far more than a handover. */
+export function longShare(s: EventSetView, sets: EventSetView[]): { next: EventSetView; s: number } | null {
+  const next = inOrder(sets).find((x) => x.id !== s.id && x.start - s.start >= MIN_SET_S);
+  const both = next ? Math.min(s.end, next.end) - next.start : 0;
+  return next && both > LONG_SHARE_S ? { next, s: both } : null;
 }
 
 export const inOrder = (sets: EventSetView[]) => [...sets].sort((a, b) => a.start - b.start || a.end - b.end);

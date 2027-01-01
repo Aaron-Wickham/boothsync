@@ -205,6 +205,69 @@ def test_a_made_set_keeps_its_edges_here(client, night):  # noqa: F811
     assert client.delete(f"/api/projects/{night}/event").status_code == 409
 
 
+def _second_set(client, night) -> str:  # noqa: F811
+    put(client, night)
+    make(client, night)
+    return view(client, night)[1]["project_id"]
+
+
+def test_a_typed_tracklist_stays_at_the_sets_own_times_with_other_music(client, night, tmp_path):  # noqa: F811
+    svc, pid = client.app.state.services, _second_set(client, night)
+    own = svc.load(pid).master_audio.path
+    client.put(f"/api/projects/{pid}/tracklist", json={"text": "0:00 A - One\n0:10 B - Two"})
+
+    def typed() -> list[float]:
+        p = svc.load(pid)
+        return [t.t - p.from_event.zero_s for t in p.tracklist.tracks]
+
+    assert svc.load(pid).from_event.zero_s > 0 and typed() == [0, 10]
+    sf.write(tmp_path / "mastered.wav", np.random.default_rng(2).uniform(-0.5, 0.5, SR * 22), SR)
+    for music in (str(tmp_path / "mastered.wav"), own):
+        assert client.put(f"/api/projects/{pid}/master", json={"path": music}).status_code == 200
+        wait_idle(client, pid)
+        assert typed() == [0, 10]
+
+
+def _moved(client, pid) -> Path:  # noqa: F811
+    was = folder(client, pid)
+    return Path(shutil.move(was, was.with_name("Somewhere else")))
+
+
+def test_a_sets_folder_that_is_moved_brings_its_music(client, night, tmp_path):  # noqa: F811
+    svc, pid = client.app.state.services, _second_set(client, night)
+    was = svc.load(pid)
+    here = _moved(client, pid)
+    assert client.post("/api/projects/open", json={"folder": str(here)}).status_code == 200
+    wait_idle(client, pid)
+    p = svc.load(pid)
+    assert not p.master_offline and Path(p.master_audio.path).parent == here / "music"
+    assert p.from_event == was.from_event
+    assert {r: (x.status, x.offset_s) for r, x in p.sync.items()} == {r: (x.status, x.offset_s) for r, x in was.sync.items()}
+
+
+def test_a_moved_set_with_other_music_still_knows_its_own(client, night, tmp_path):  # noqa: F811
+    svc, pid = client.app.state.services, _second_set(client, night)
+    was = svc.load(pid).from_event
+    name = Path(svc.load(pid).master_audio.path).name
+    sf.write(tmp_path / "mastered.wav", np.random.default_rng(2).uniform(-0.5, 0.5, SR * 22), SR)
+    client.put(f"/api/projects/{pid}/master", json={"path": str(tmp_path / "mastered.wav")})
+    wait_idle(client, pid)
+    here = _moved(client, pid)
+    client.post("/api/projects/open", json={"folder": str(here)})
+    client.put(f"/api/projects/{pid}/master", json={"path": str(here / "music" / name)})
+    wait_idle(client, pid)
+    assert svc.load(pid).from_event == was
+
+
+def test_choosing_a_moved_sets_own_music_keeps_its_edges(client, night, tmp_path):  # noqa: F811
+    svc, pid = client.app.state.services, _second_set(client, night)
+    was = svc.load(pid)
+    now = Path(shutil.move(was.master_audio.path, tmp_path / Path(was.master_audio.path).name))
+    client.put(f"/api/projects/{pid}/master", json={"path": str(now)})
+    wait_idle(client, pid)
+    assert svc.load(pid).from_event == was.from_event
+
+
 def test_a_removed_set_comes_back_as_it_was_or_is_made_afresh(client, night):  # noqa: F811
     svc = client.app.state.services
     put(client, night, [SETS[0]])

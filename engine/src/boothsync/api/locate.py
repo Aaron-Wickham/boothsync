@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
@@ -10,6 +11,8 @@ from boothsync import locate
 from boothsync.api.edit import get_edit_service
 from boothsync.api.edit_service import EditService
 from boothsync.api.services import ApiError, Services, find_recording, get_services, project_view, require_path
+from boothsync.media.ffmpeg import FFmpegError
+from boothsync.media.probe import probe_file
 from boothsync.media.sphere import files_of
 from boothsync.project.models import Project
 
@@ -84,6 +87,23 @@ def locate_files(project_id: str, body: LocateBody, svc: Services = Depends(get_
                   **({"by": x.by} if x.why == "in_use" else {"length_s": x.length_s, "was_s": w.info.duration_s} if x.why == "different" else {})}
                  for w in want if (x := got.left.get(w.path)) is not None and any(str(f) in heard for f in files_of(w.path, w.info.lenses)) for r in w.recs],
     }
+
+
+def bring_music(svc: Services, es: EditService, project_id: str) -> None:
+    """Music made in the project's own folder (a set's piece, a recorder's parts as one) comes along when the folder is
+    moved or renamed, as its previews do. Left as it is, and asked for on the screen, when it can't be read."""
+    p = svc.load(project_id)
+    here = svc.store.project_dir(project_id) / "music"
+    try:
+        if p.from_event is not None and (cut := p.from_event.cut) is not None and not Path(cut.path).exists() and (now := here / Path(cut.path).name).is_file():
+            svc.mutate(project_id, lambda p: setattr(p.from_event.cut, "path", str(now)))
+        if p.master_audio is None or not p.master_offline or not (now := here / Path(p.master_audio.path).name).is_file():
+            return
+        info = probe_file(now)
+        if locate.same_samples(info, p.master_audio):
+            _point_at(svc, es, project_id, locate.Answer(found={p.master_audio.path: (str(now), info)}))
+    except (FFmpegError, OSError):
+        log.info("could not bring the music of %s along", project_id, exc_info=True)
 
 
 def _point_at(svc: Services, es: EditService, project_id: str, got: locate.Answer) -> None:

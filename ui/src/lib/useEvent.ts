@@ -138,7 +138,8 @@ export function useEvent(projectId: string, onError: (e: unknown) => void) {
 
   const undo = useCallback(() => step("undo"), [step]);
   const redo = useCallback(() => step("redo"), [step]);
-  return { sets, failed: failed && sets === null, reload: load, change, make, putBack, makeAgain, history: { undoLabel: stacks.undo.at(-1)?.label ?? null, redoLabel: stacks.redo.at(-1)?.label ?? null, undo, redo } };
+  // `steps`: another object after everything done, taken back or made here
+  return { sets, failed: failed && sets === null, reload: load, change, make, putBack, makeAgain, steps: stacks, history: { undoLabel: stacks.undo.at(-1)?.label ?? null, redoLabel: stacks.redo.at(-1)?.label ?? null, undo, redo } };
 }
 
 export type EventHook = ReturnType<typeof useEvent>;

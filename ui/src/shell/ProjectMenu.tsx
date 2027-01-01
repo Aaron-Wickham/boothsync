@@ -276,6 +276,7 @@ export default function ProjectMenu({ project, onChanged }: { project: Project; 
       {removing && (
         <RemoveProjectDialog
           project={{ id: project.id, name: shownName }}
+          sets={project.event?.sets.filter((s) => s.project_id).length}
           onClose={() => setRemoving(false)}
           onRemoved={() => {
             setRemoving(false);

@@ -267,7 +267,7 @@ def _next_name(a: str, b: str) -> bool:
     return m is not None
 
 
-def _full(size: int) -> bool:
+def is_full(size: int) -> bool:
     """Whether a file is as big as recorders let one get."""
     return any(abs(size - s) <= SPLIT_NEAR * s for s in SPLIT_SIZES)
 
@@ -282,7 +282,7 @@ def follows(a: RoomFile, b: RoomFile) -> bool:
         gap = (b.clock - a.clock) / a.info.audio_sample_rate - a.info.duration_s
         day = 86400.0
         return abs((gap + day / 2) % day - day / 2) <= CLOCK_NEAR_S
-    return _full(a.size) and _next_name(a.path.name, b.path.name)
+    return is_full(a.size) and _next_name(a.path.name, b.path.name)
 
 
 def join_parts(files: list[RoomFile]) -> list[list[RoomFile]]:

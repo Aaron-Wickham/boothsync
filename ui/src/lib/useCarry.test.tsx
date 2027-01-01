@@ -55,7 +55,7 @@ test("what is switched off isn't sent, and nothing at all can't be", async () =>
   const d = within(await opened());
   fireEvent.click(d.getByRole("button", { name: "Marisol" }));
   for (const s of d.getAllByRole("switch")) fireEvent.click(s);
-  expect(d.getByRole("button", { name: "Apply to 1 set" })).toBeDisabled();
+  expect(d.getByRole("button", { name: "Pick a setting" })).toBeDisabled();
   fireEvent.click(d.getByRole("switch", { name: "Color" }));
   fireEvent.click(d.getByRole("switch", { name: "Cameras" }));
   await act(async () => fireEvent.click(d.getByRole("button", { name: "Apply to 1 set" })));
@@ -69,7 +69,8 @@ test("it says what it did, re-cuts what kept its cuts, and one Undo takes it off
     done: [{ id: "m", name: "Marisol", kept_cuts: true }, { id: "c", name: "Closer", kept_cuts: false }],
     failed: [{ id: "x", name: "Away", detail: "Its drive isn't connected." }],
   });
-  const recut = vi.spyOn(api, "recutCarried").mockResolvedValue({ ok: true });
+  let recutDone = () => {};
+  const recut = vi.spyOn(api, "recutCarried").mockReturnValue(new Promise((r) => (recutDone = () => r({ ok: true }))));
   const undo = vi.spyOn(api, "undoCarry").mockImplementation((id) => (id === "m" ? Promise.reject(new ApiError(409, "changed_since", "changed_since")) : Promise.resolve({ ok: true })));
   const d = within(await opened());
   await act(async () => fireEvent.click(d.getByRole("button", { name: "Apply to 2 sets" })));
@@ -78,6 +79,10 @@ test("it says what it did, re-cuts what kept its cuts, and one Undo takes it off
   expect(screen.getByText("Marisol kept its cuts")).toBeInTheDocument();
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Re-cut" })));
   expect(recut.mock.calls).toEqual([["m"]]);
+  expect(screen.getByText("Re-cutting 1 set…")).toBeInTheDocument();
+  await act(async () => recutDone());
+  expect(screen.queryByText("Re-cutting 1 set…")).toBeNull();
+  expect(screen.getByText("1 set re-cut")).toBeInTheDocument();
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Undo" })));
   expect(undo.mock.calls.map((c) => c[0])).toEqual(["m", "c"]);
   expect(screen.getByText("Browny's settings are off 1 set")).toBeInTheDocument();
@@ -105,6 +110,22 @@ test("undo in the set itself asks when something was changed since", async () =>
   expect(undo.mock.calls).toEqual([["b", false], ["b", true]]);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.getByText("Settings are back as they were")).toBeInTheDocument();
+});
+
+test("other sets that can't be looked up are said once, with another try", async () => {
+  vi.mocked(api.getCarry).mockRejectedValue(new Error("no"));
+  render(
+    <ToastProvider>
+      <Harness />
+    </ToastProvider>,
+  );
+  await act(async () => fireEvent.click(screen.getByText("load")));
+  await act(async () => fireEvent.click(screen.getByText("load")));
+  expect(screen.getAllByText("Couldn't look up this event's other sets.")).toHaveLength(1);
+  vi.mocked(api.getCarry).mockResolvedValue(view);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
+  fireEvent.click(screen.getByText("open"));
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
 });
 
 test("a set of its own asks for nothing", async () => {

@@ -144,10 +144,35 @@ def test_cameras_and_moves_made_by_hand(first, other):
     assert c.carry(first, other, ["cameras"]).sync["b0"].offset_s == pytest.approx(33.0 - 4000)
 
 
+def _came(p, rid):
+    r = p.sync[rid]
+    p.from_event.placed = {rid: (r.offset_s, r.nudge_s, r.drift_ppm)}
+
+
+def test_accepting_a_camera_where_it_was_moves_it_nowhere(first, other):
+    for p in (first, other):
+        p.sync["a0"].status, p.sync["a0"].nudge_s, p.sync["a0"].decision_rev = "needs_review", 0.0, 0
+        _came(p, "a0")
+    first.sync["a0"].status, first.sync["a0"].decision_rev = "ok", 1
+    new = c.carry(first, other, ["cameras"]).sync["a0"]
+    assert (new.status, new.nudge_s) == ("ok", 0.0)  # it waited for the same answer there
+    other.sync["a0"].status, other.sync["a0"].nudge_s, other.sync["a0"].decision_rev = "manual", 0.2, 1
+    assert c.carry(first, other, ["cameras"]).sync["a0"].nudge_s == 0.2  # the other set's own fix stays
+
+
+def test_a_move_after_syncing_again_goes_along(first, other):
+    """Syncing again starts the count of decisions over."""
+    first.sync["a0"].decision_rev = 1
+    _came(first, "a0")
+    first.sync["a0"].nudge_s += 0.3
+    assert c.carry(first, other, ["cameras"]).sync["a0"].nudge_s == first.sync["a0"].nudge_s
+
+
 def test_only_moves_made_in_the_set_go_along(first, other):
     """Both came with a nudge of 80 ms, made on the whole night."""
     for p in (first, other):
-        p.sync["a0"].nudge_s, p.sync["a0"].decision_rev, p.from_event.revs = 0.08, 1, {"a0": 1}
+        p.sync["a0"].nudge_s, p.sync["a0"].decision_rev = 0.08, 1
+        _came(p, "a0")
     other.sync["a0"].nudge_s, other.sync["a0"].decision_rev = 0.12, 2
     assert c.carry(first, other, ["cameras"]).sync["a0"].nudge_s == 0.12  # never moved in the first: the other's stays
     first.sync["a0"].nudge_s, first.sync["a0"].decision_rev = 0.0, 2

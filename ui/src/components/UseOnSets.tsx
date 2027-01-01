@@ -56,8 +56,8 @@ export function UseOnSets({ sets, onApply, onClose, error }: Props) {
           <Button disabled={busy} onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={busy || !to.length || !groups.length} onClick={() => void apply()}>
-            {busy ? "Applying…" : to.length ? `Apply to ${plural(to.length, "set")}` : "Pick a set"}
+          <Button variant="primary" disabled={!to.length || !groups.length} busy={busy} busyLabel="Applying…" onClick={() => void apply()}>
+            {!to.length ? "Pick a set" : groups.length ? `Apply to ${plural(to.length, "set")}` : "Pick a setting"}
           </Button>
         </>
       }

@@ -31,7 +31,7 @@ def create_project(ctx: Ctx, name: str, folder: str | None = None) -> dict:
 @tool("open_project", "Open a project folder", "Puts a project folder that isn't in BoothSync's list back on it.",
       {"folder": text("The project folder's full path.")}, ("folder",))
 def open_project(ctx: Ctx, folder: str) -> dict:
-    p = projects.open_project(projects.OpenBody(folder=folder), ctx.svc)
+    p = projects.open_project(projects.OpenBody(folder=folder), ctx.svc, ctx.es)
     return {"project_id": p.id, "name": p.name}
 
 
