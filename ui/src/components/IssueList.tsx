@@ -5,7 +5,7 @@
  */
 import { Link } from "react-router-dom";
 import type { Issue } from "../api/types";
-import { formatDuration } from "../lib/timecode";
+import { formatPlace } from "../lib/timecode";
 import { Section } from "../ui/Section";
 
 export function issuesTitle(n: number): string {
@@ -20,7 +20,7 @@ export function IssueList({ issues, onJump }: { issues: Issue[] | undefined; onJ
         {issues.map((x, i) => (
           <li key={`${x.kind}-${x.t}-${i}`}>
             <button type="button" className="issue-row" onClick={() => onJump(x.t)}>
-              <span className="t-data issue-time">{formatDuration(Math.floor(x.t))}</span> <span className="issue-text">{x.text}</span>
+              <span className="t-data issue-time">{formatPlace(x.t)}</span> <span className="issue-text">{x.text}</span>
             </button>
           </li>
         ))}

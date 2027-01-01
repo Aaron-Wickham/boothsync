@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { posterUrl } from "../api/client";
-import { clock } from "../lib/exportPanel";
+import { clockAt } from "../lib/exportPanel";
 import { Button } from "../ui/Button";
 import { Section } from "../ui/Section";
 import { useToast } from "../ui/Toast";
@@ -47,7 +47,7 @@ export function PosterSection({ projectId, clipId, t, span, now, onPick, onSave,
     if (!(await onPick(Math.round(at * 1000) / 1000))) toast("Couldn't use this frame. Try again.");
   };
   return (
-    <Section title="Poster" className="poster" lazy={!!picture} value={t === null ? "None" : `At ${clock(t)}`} tip={clipId ? "The clip's cover, saved beside its video" : "The picture for YouTube's thumbnail, saved beside the export"}>
+    <Section title="Poster" className="poster" lazy={!!picture} value={t === null ? "None" : `At ${clockAt(t)}`} tip={clipId ? "The clip's cover, saved beside its video" : "The picture for YouTube's thumbnail, saved beside the export"}>
       {picture}
       {src &&
         (failed === src ? (
@@ -55,7 +55,7 @@ export function PosterSection({ projectId, clipId, t, span, now, onPick, onSave,
             No picture here now. Is the camera's drive connected?
           </p>
         ) : (
-          <img className={clipId ? "poster-picture upright" : "poster-picture"} src={src} alt={`Poster at ${clock(t!)}`} onError={() => setFailed(src)} />
+          <img className={clipId ? "poster-picture upright" : "poster-picture"} src={src} alt={`Poster at ${clockAt(t!)}`} onError={() => setFailed(src)} />
         ))}
       <div className="btn-row">
         <Button disabled={disabled} title="The picture at the playhead" onClick={() => void use()}>

@@ -6,7 +6,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const script = fs.readFileSync(path.join(__dirname, "..", "scripts", "capture-site.js"), "utf8");
-const steps = [...fs.readFileSync(path.join(__dirname, "..", "..", "ui", "src", "lib", "steps.ts"), "utf8").matchAll(/id: "(\w+)", label: "\w+", path:/g)].map((m) => m[1]);
+const all = fs.readFileSync(path.join(__dirname, "..", "..", "ui", "src", "lib", "steps.ts"), "utf8");
+// a set's own steps: an event's Sets step is listed after them
+const steps = [...all.slice(0, all.indexOf("EVENT_STEPS")).matchAll(/id: "(\w+)", label: "\w+", path:/g)].map((m) => m[1]);
 
 test("the graphics chip stays on: without it log footage has no color and the scopes are empty", () => {
   assert.ok(!/^\s*app\.disableHardwareAcceleration/m.test(script));

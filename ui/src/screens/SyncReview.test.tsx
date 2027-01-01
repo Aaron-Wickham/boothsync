@@ -2166,7 +2166,7 @@ describe("Sync inspector: listen, nudge, accept, undo", () => {
       ["Z ⇧Z", "Span: 4 s, 1 s, ¼ s (in More tools)"],
       ["B", "Beats or waveform view (in More tools)"],
       ["M", "Line up by hand"],
-      ["⌘↵", "Next: Drops"],
+      ["⌘↵", "Next step"],
     ]);
   });
 

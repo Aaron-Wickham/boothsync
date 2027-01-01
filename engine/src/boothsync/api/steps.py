@@ -1,4 +1,4 @@
-"""Which of a project's eight steps are done, by the rules every screen shows: the app bar before the
+"""Which of a project's eight steps (an event's three) are done, by the rules every screen shows: the app bar before the
 Timeline has loaded (Import and Sync never load it) and the Projects home's card.
 
 The Timeline works the same facts out from what it has on screen (ui `lib/steps.ts`, `lib/readiness.ts`);
@@ -26,6 +26,7 @@ from boothsync.room import own_rows
 router = APIRouter(prefix="/api/projects/{project_id}/steps")
 
 STEPS = ("import", "sync", "drops", "cuts", "motion", "colour", "clips", "export")
+EVENT_STEPS = ("import", "sync", "sets")
 
 
 def _failed(jobs: list[Job]) -> tuple[set[str], set[str]]:
@@ -63,7 +64,7 @@ def footage_steps(project: Project, jobs: list[Job]) -> dict[str, bool]:
 def _edit_steps(es: EditService, pid: str) -> dict:
     c = es.context(pid)
     project = c.project
-    todo = None if c.a is None else sum(1 for d in c.a.drops if d.visible and not d.confirmed)
+    todo = None if c.a is None else sum(1 for d in c.shown.drops if d.visible and not d.confirmed)
     has_edit = read_edit(c.project_dir)[0] is not None
     edit, _ = es._read(c)
     fresh = (edit is not None and c.a is not None and not c.blocked and edit.inputs_hash == c.hash
@@ -104,13 +105,18 @@ def steps_view(es: EditService, pid: str) -> dict:
     """{done: [step, ...], drops_todo: n or None (no song map yet)}. The later steps are kept until a file
     they come from changes, so the Projects home stays fast."""
     svc = es.svc
+    project = svc.load(pid)
+    footage = footage_steps(project, svc.jobs.list(pid))
+    if project.event is not None:  # no edit of its own: its sets have theirs
+        facts = {**footage, "sets": bool(project.event.sets) and all(s.project_id for s in project.event.sets)}
+        return {"done": [s for s in EVENT_STEPS if facts[s]], "drops_todo": None}
     pdir = svc.store.project_dir(pid)
     kept: dict[str, tuple] = es.__dict__.setdefault("_steps_kept", {})
     stamp = _stamp(pdir)
     hit = kept.get(pid)
     if hit is None or hit[0] != stamp:
         hit = kept[pid] = (stamp, _edit_steps(es, pid))
-    facts = {**footage_steps(svc.load(pid), svc.jobs.list(pid)), **hit[1]}
+    facts = {**footage, **hit[1]}
     return {"done": [s for s in STEPS if facts[s]], "drops_todo": facts["drops_todo"]}
 
 

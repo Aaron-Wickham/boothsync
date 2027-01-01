@@ -18,7 +18,7 @@ import CamChip from "./CamChip";
 import { roleLabel, spanTime } from "./Lane";
 import RecSuffix from "./RecSuffix";
 import { panAtEdge, useWindowDrag } from "./useWindowDrag";
-import { OutsideMaster } from "./Timeline";
+import { OutsideMaster } from "./TimelineRuler";
 
 /** Shot label widths (UX spec, "Width rules"). */
 const LABEL_MIN_PX = 72;

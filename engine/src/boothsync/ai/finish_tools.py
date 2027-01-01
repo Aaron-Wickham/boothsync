@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from boothsync.ai.read_tools import LIGHT, clips_said, color_said, save_progress
-from boothsync.ai.toolbox import PROJECT, Ctx, Refused, analysis, find_camera_of, find_clip, many, num, text, thing, tool, yes
+from boothsync.ai.toolbox import PROJECT, Ctx, Refused, analysis, find_camera_of, find_clip, many, moment, num, text, thing, tool, yes
 from boothsync.analysis.effective import snap_downbeat
 from boothsync.api import auto_colour, clips as clips_api, colour, export_features
 from boothsync.api.services import ApiError
@@ -12,8 +12,8 @@ from boothsync.project.grading import Grade
 from boothsync.project.models import Project
 
 LEVEL = {
-    "camera_id": text("Only this camera."), "section_at": num("Only the section of the music at this time (seconds on the set).", 0),
-    "cut_at": num("Only the cut at this time.", 0),
+    "camera_id": text("Only this camera."), "section_at": moment("Only the section of the music at this time (seconds on the set)."),
+    "cut_at": moment("Only the cut at this time."),
 }
 
 
@@ -73,7 +73,7 @@ def set_look(ctx: Ctx, project_id: str, look: str | None = None, strength: int |
       "`light_at` changes one stretch of room light only (color_state `room_light`): what is added there on top of the camera's own, for `camera_id`, or for every camera without it. Auto grade writes over it when it is run again.",
       {"project_id": PROJECT, "exposure": num("In stops.", -3, 3), "saturation": num("100 is as filmed.", 0, 200),
        **{k: num("0 is as filmed.", -100, 100) for k in LIGHT if k not in ("exposure", "saturation")}, "reset": yes("Put every Light setting back first."), **LEVEL,
-       "light_at": num("Only the stretch of room light at this time (seconds on the set). With camera_id: only that camera.", 0)}, ("project_id",))
+       "light_at": moment("Only the stretch of room light at this time (seconds on the set). With camera_id: only that camera.")}, ("project_id",))
 def set_light(ctx: Ctx, project_id: str, camera_id: str | None = None, section_at: float | None = None, cut_at: float | None = None, reset: bool = False,
               light_at: float | None = None, **light: float) -> dict:
     if not light and not reset:
@@ -132,8 +132,8 @@ SECONDS = num("How long each is, 15 to 60. BoothSync uses whole bars, so it come
 @tool("add_clips", "Add clips",
       "Adds clips to the project: one for every drop, for the drops you name, or for stretches of the set. Clips take the set's cuts and color until you give one its own. "
       "For clips close to a minute use seconds 60.",
-      {"project_id": PROJECT, "every_drop": yes("A clip for each drop that has none."), "drops": many("Times of the drops, from list_drops_and_songs.", num("Seconds on the set.", 0)),
-       "stretches": many("Parts of the set.", thing("From when to when.", {"start": num("Seconds on the set.", 0), "end": num("Seconds on the set.", 0), "name": text("The clip's name.")}, ("start", "end"))),
+      {"project_id": PROJECT, "every_drop": yes("A clip for each drop that has none."), "drops": many("Times of the drops, from list_drops_and_songs.", moment("Seconds on the set.")),
+       "stretches": many("Parts of the set.", thing("From when to when.", {"start": moment("Seconds on the set."), "end": moment("Seconds on the set."), "name": text("The clip's name.")}, ("start", "end"))),
        "seconds": SECONDS}, ("project_id",))
 def add_clips(ctx: Ctx, project_id: str, every_drop: bool = False, drops: list[float] | None = None, stretches: list[dict] | None = None, seconds: float | None = None) -> dict:
     long = {} if seconds is None else {"seconds": seconds}
@@ -158,8 +158,8 @@ def set_clip_length(ctx: Ctx, project_id: str, seconds: float, clip_ids: list[st
 @tool("change_clip", "Change or remove a clip",
       "One clip's name, where it starts and ends, its fade out and its poster; or `remove` takes it off the list (a saved video stays where it is). "
       "Start and end go to the nearest bar line, 15 to 60 seconds apart; give one and the other stays. The clips' sound is one setting for all: set_sound.",
-      {"project_id": PROJECT, "clip_id": text("The clip's id."), "name": text("Its new name. Empty: the automatic one."), "start": num("Its new start, seconds on the set.", 0), "end": num("Its new end.", 0),
-       "fade_out": num("Seconds it fades out for, 0 to 4 in steps of 0.5.", 0, 4), "poster_at": num("The moment its poster shows, seconds on the set.", 0), "automatic_poster": yes("BoothSync picks the poster again."),
+      {"project_id": PROJECT, "clip_id": text("The clip's id."), "name": text("Its new name. Empty: the automatic one."), "start": moment("Its new start, seconds on the set."), "end": moment("Its new end."),
+       "fade_out": num("Seconds it fades out for, 0 to 4 in steps of 0.5.", 0, 4), "poster_at": moment("The moment its poster shows, seconds on the set."), "automatic_poster": yes("BoothSync picks the poster again."),
        "remove": yes("Take it off the list.")}, ("project_id", "clip_id"))
 def change_clip(ctx: Ctx, project_id: str, clip_id: str, name: str | None = None, start: float | None = None, end: float | None = None, fade_out: float | None = None,
                 poster_at: float | None = None, automatic_poster: bool = False, remove: bool = False) -> dict:
@@ -180,7 +180,7 @@ def change_clip(ctx: Ctx, project_id: str, clip_id: str, name: str | None = None
         start, end = None if start is None else bar(start), None if end is None else bar(end)
         first, last = clip.start if start is None else start, clip.end if end is None else end
         if first < 0 or last > a.duration_s + 0.01:
-            raise Refused(f"The music's recording runs from 0 to {round(a.duration_s, 1)}.")
+            raise Refused(f"The music's recording runs from {ctx.sec(0):g} to {ctx.sec(a.duration_s)}.")
     if remove == (bool(ops) or moves):
         raise Refused("Remove the clip, or say what to change: one of the two.")
     if remove:

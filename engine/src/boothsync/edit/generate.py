@@ -93,6 +93,7 @@ from boothsync.edit.models import (
     ShotFlag,
 )
 from boothsync.project.models import EditSettings
+from boothsync.set_clock import clock
 
 HOLD_MAX = 3  # a ratio hold keeps a shot at most this many times the rate where it is held
 DEFICIT_GAIN = 4.0
@@ -152,9 +153,6 @@ def role_rank(role: str) -> int:
     return ROLE_ORDER.get(role, ROLE_ORDER["other"])
 
 
-def _mmss(t: float) -> str:
-    s = int(max(0.0, t))
-    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
 def targets(ratios: dict[str, int], camera_ids: list[str]) -> dict[str, float]:
@@ -1212,6 +1210,9 @@ class _Gen:
         b = int(np.searchsorted(bt, self.t1, "left"))
         return bool(np.asarray(tr.usable)[a:b].any())
 
+    def said(self, t: float) -> str:
+        return clock(t, self.a.zero_s or 0.0)
+
     def covered_drops(self, shots: list[Shot]) -> list[EditNote]:
         """A note for each drop cut (a forced candidate) that falls inside a locked shot: the lock is
         kept whole, so the drop gets no cut until it is unlocked."""
@@ -1223,7 +1224,7 @@ class _Gen:
             x = next((x for x in locked if x.start + _EPS < c.t < x.end - _EPS), None)
             if x is not None:
                 out.append(EditNote(code="lock_covers_drop",
-                                    text=NOTE_LOCK_COVERS_DROP.format(t0=_mmss(x.start), t=_mmss(c.t))))
+                                    text=NOTE_LOCK_COVERS_DROP.format(t0=self.said(x.start), t=self.said(c.t))))
         return out
 
     def notes(self, shots: list[Shot]) -> list[EditNote]:
@@ -1235,9 +1236,9 @@ class _Gen:
             notes.append(EditNote(code="no_cuts", text=NOTE_NO_CUTS))
         for code, cam, t0, t1 in self.gaps(shots):
             if code == "no_footage":
-                text = NOTE_NO_FOOTAGE.format(t0=_mmss(t0), t1=_mmss(t1))
+                text = NOTE_NO_FOOTAGE.format(t0=self.said(t0), t1=self.said(t1))
             else:
-                text = NOTE_NO_CUT_POINT.format(camera=cam, t0=_mmss(t0), t1=_mmss(t1))
+                text = NOTE_NO_CUT_POINT.format(camera=cam, t0=self.said(t0), t1=self.said(t1))
             notes.append(EditNote(code=code, text=text, camera_id=cam))
         held: list[tuple[float, float]] = []  # where a frame holds (boothsync.edit.picture), merged across shots
         for x in shots:
@@ -1246,7 +1247,7 @@ class _Gen:
                     held[-1] = (held[-1][0], x.end)
                 else:
                     held.append((x.start, x.end))
-        notes += [EditNote(code="held_frame", text=NOTE_HELD_FRAME.format(t0=_mmss(a), t1=_mmss(b))) for a, b in held]
+        notes += [EditNote(code="held_frame", text=NOTE_HELD_FRAME.format(t0=self.said(a), t1=self.said(b))) for a, b in held]
         for c in self.ids:
             if c in self.zero_used:
                 notes.append(EditNote(code="zero_only", text=NOTE_ZERO_ONLY, camera_id=c))

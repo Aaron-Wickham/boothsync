@@ -6,7 +6,7 @@ import { textWidth } from "../lib/songMap";
 import { timeToX, type View } from "../lib/timeline";
 
 /** Every word a row can hold where the playhead stands: names, sections, cuts, a row's message, the export's and a clip's chips, a clip's "Drop at 0:14". */
-const ROW_TEXT = ".tl-tracks :is(.export-music-label, .song-name, .song-num, .song-bpm, .part-label, .lane-note, .cam-chip, .shot-label, .block-name, .block-off, .export-chip, .clip-chip, .clip-drop-label), .tl-head-msg";
+const ROW_TEXT = ".tl-tracks :is(.export-music-label, .song-name, .song-num, .song-bpm, .part-label, .lane-note, .cam-chip, .shot-label, .block-name, .block-off, .export-chip, .clip-chip, .clip-drop-label, .set-num), .tl-head-msg";
 /** the snap label's gap from the line, and its padding both sides (px; `.tl-snap-label`) */
 const LABEL_GAP_PX = 12;
 const LABEL_PAD_PX = 20;

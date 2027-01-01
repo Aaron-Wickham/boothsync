@@ -38,6 +38,7 @@ from boothsync.export.fades import KEY_STEP_S, fade_keys, rise
 from boothsync.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Lumetri, Param, rate_of
 from boothsync.export.xmeml import write_xmeml
 from boothsync.project.models import Clip, Project
+from boothsync.set_clock import within_set
 from boothsync.aim import aim_item, held_still, turns_name
 from boothsync.edit.picture import run_spans
 
@@ -94,7 +95,7 @@ def clip_sequence(project: Project, clip: Clip, edit: Edit, a: EffectiveAnalysis
     lights = lights_of(edit.shots, b.frame, duration)
     white = flash_items(lights, media, stills, *frame)
     return ExportSequence(
-        name=clip_views([clip], a)[0].name, width=frame[0], height=frame[1], rate=rate_of(fps),
+        name=clip_views([clip], within_set(a))[0].name, width=frame[0], height=frame[1], rate=rate_of(fps),
         duration=duration, video=[video, white] if white else [video], audio=audio, media=media.all(), markers=markers,
         transitions=flash_transitions(edit.shots, b.frame, duration), lights=lights,
     )

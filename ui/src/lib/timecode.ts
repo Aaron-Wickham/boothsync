@@ -1,4 +1,5 @@
 import type { Fps } from "../api/types";
+import { shown } from "./setClock";
 
 /**
  * Drop-frame timecode `HH:MM:SS;FF` for 30000/1001 and 60000/1001 (what Premiere shows and the
@@ -60,11 +61,18 @@ export function parseOffset(text: string): number | null {
   return m[1] === "-" ? -secs : secs;
 }
 
-/** `M:SS.d` (`H:MM:SS.d` from an hour): a place in the music, to the tenth. */
-export function formatClock(seconds: number): string {
+/** `M:SS.d` (`H:MM:SS.d` from an hour): a place in the music on the set's clock (lib/setClock), to the tenth. */
+export function formatClock(t: number): string {
+  const seconds = shown(t);
   const tenths = Math.round(Math.abs(seconds) * 10);
   const s = Math.floor(tenths / 10);
   return `${seconds < 0 && tenths > 0 ? "\u2212" : ""}${formatDuration(s)}.${tenths % 10}`;
+}
+
+/** `M:SS`, floored: a place in the music, for lists and sentences. */
+export function formatPlace(t: number): string {
+  const s = Math.floor(shown(t) + 1e-6);
+  return s < 0 ? `\u2212${formatDuration(-s)}` : formatDuration(s);
 }
 
 /** `M:SS` (or `H:MM:SS` from an hour) rounded to the second: for summaries where milliseconds are noise. */
@@ -75,3 +83,6 @@ export function formatDuration(seconds: number): string {
   const sec = String(t % 60).padStart(2, "0");
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }
+
+/** A project's frame rate before it has one. */
+export const DEFAULT_FPS: Fps = { num: 30, den: 1 };

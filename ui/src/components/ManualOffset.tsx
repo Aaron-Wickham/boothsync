@@ -1,8 +1,10 @@
 import { useEffect, useId, useState, type ReactNode, type RefObject } from "react";
 import type { Fps } from "../api/types";
 import { describeError } from "../lib/errors";
+import { shown, typed } from "../lib/setClock";
 import { frameS as frameOf, offsetFromMarks, startsText } from "../lib/syncReview";
-import { formatOffset, formatStart, formatTimecode, parseOffset } from "../lib/timecode";
+import { formatOffset, formatStart, parseOffset } from "../lib/timecode";
+import { signedTimecode } from "../lib/timeline";
 import { Disclosure } from "../ui/Panel";
 import { TimeBar } from "./CheckPointStrip";
 import { Icon } from "../ui/Icon";
@@ -20,6 +22,12 @@ const starts = (offsetS: number) => startsText(offsetS).replace(/^With/, "with")
 /** "18:42.300", or "1:02:42.300" past an hour: to the millisecond, so a one-frame step shows. */
 export const plainTime = (t: number) => formatOffset(t).replace(/^0:0?(?=\d)/, "");
 
+/** What is typed, in seconds of the music; null when it isn't a time. */
+const onMusic = (text: string): number | null => {
+  const t = parseOffset(text);
+  return t === null ? null : typed(t);
+};
+
 interface TypedProps {
   replacesFit: boolean;
   current: number | null;
@@ -34,15 +42,15 @@ function TypedOffset({ replacesFit, current, disabled, inputRef, onSubmit, savin
   const inputId = useId();
   const helpId = useId();
   const errId = useId();
-  const [text, setText] = useState(current === null ? "" : formatStart(current));
+  const [text, setText] = useState(current === null ? "" : formatStart(shown(current)));
   const [formatError, setFormatError] = useState(false);
   useEffect(() => {
-    setText(current === null ? "" : formatStart(current));
+    setText(current === null ? "" : formatStart(shown(current)));
   }, [current]);
 
   const submit = () => {
     // the field shows tenths: left as it was, it means the start time already saved, to the millisecond
-    const t = current !== null && text.trim() === formatStart(current) ? current : parseOffset(text);
+    const t = current !== null && text.trim() === formatStart(shown(current)) ? current : onMusic(text);
     if (t === null) {
       setFormatError(true);
       inputRef.current?.focus();
@@ -209,13 +217,13 @@ export default function LineUpByHand(props: Props) {
             Music<span className="sr-only">: move the music to where you hear it</span>
           </h3>
           {props.masterView}
-          <TimeBar value={masterT} durationS={props.masterDurationS} label="Music time" step={frame} bigStep={BIG_STEP_S} valueText={plainTime(masterT)} disabled={disabled} onPick={props.onMasterT} />
+          <TimeBar value={masterT} durationS={props.masterDurationS} label="Music time" from={shown(0)} step={frame} bigStep={BIG_STEP_S} valueText={plainTime(shown(masterT))} disabled={disabled} onPick={props.onMasterT} />
           {/* the timecode never breaks in two: when the half is narrow it drops whole under the button */}
           <div className="row wrap">
             <button type="button" className="btn" aria-pressed={props.playing} title="Space" disabled={!props.canPlay} onClick={props.onPlay}>
               <Icon name={props.playing ? "stop" : "play"} /> {props.playing ? "Stop" : "Play from here"}
             </button>
-            <span className="t-caption nowrap" title={`Timecode ${formatTimecode(Math.max(0, masterT), fps)}`}>{`Music ${plainTime(masterT)}`}</span>
+            <span className="t-caption nowrap" title={`Timecode ${signedTimecode(shown(masterT), fps)}`}>{`Music ${plainTime(shown(masterT))}`}</span>
             {props.playReason && <span className="muted">{props.playReason}</span>}
           </div>
           {props.playError && (
@@ -265,7 +273,7 @@ export default function LineUpByHand(props: Props) {
             setSaveError(null);
           }}
         >
-          {confirming.typed ? `${formatStart(confirming.t, true)}. ${REPLACE_COPY}` : `The ${thing} will start ${starts(confirming.t)}. ${REPLACE_COPY}`}
+          {confirming.typed ? `${formatStart(shown(confirming.t), true)}. ${REPLACE_COPY}` : `The ${thing} will start ${starts(confirming.t)}. ${REPLACE_COPY}`}
         </ConfirmDialog>
       )}
     </div>

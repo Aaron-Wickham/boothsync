@@ -178,9 +178,9 @@ def test_what_a_build_reports_becomes_an_export_warning(client, live, clock, mon
 
 def test_hear_it_goes_to_the_first_drop_that_is_shown():
     d = lambda t, visible: SimpleNamespace(t=t, visible=visible)  # noqa: E731
-    a = SimpleNamespace(drops=[d(10.0, False), d(50.0, True), d(30.0, True)], songs=[], music_span=(0.0, 100.0))
+    a = SimpleNamespace(drops=[d(10.0, False), d(50.0, True), d(30.0, True)], songs=[], music_span=(0.0, 100.0), zero_s=None)
     assert export_api.crowd_moment(a) == (30.0, "Drop 1")  # not the hidden one at 10 s, nor the list's first
-    a = SimpleNamespace(drops=[d(10.0, False)], songs=[], music_span=(0.0, 100.0))
+    a = SimpleNamespace(drops=[d(10.0, False)], songs=[], music_span=(0.0, 100.0), zero_s=None)
     assert export_api.crowd_moment(a) == (50.0, None)  # only a possible drop: the middle of the music
 
 

@@ -11,6 +11,8 @@ const STEPS = [
   ["import", "Import", "Alt+1"], ["sync", "Sync", "Alt+2"], ["drops", "Drops", "Alt+3"], ["cuts", "Cuts", "Alt+4"],
   ["motion", "Motion", "Alt+5"], ["colour", "Color", "Alt+6"], ["clips", "Clips", "Alt+7"], ["export", "Export", "Alt+8"],
 ];
+// a whole event: each of its sets has the steps above in a project of its own
+const EVENT_STEPS = [STEPS[0], STEPS[1], ["sets", "Sets", "Alt+3"]];
 const TIMELINE = new Set(["drops", "cuts", "motion", "colour", "clips", "export"]);
 // the steps whose tour opens as soon as you are there: the Clips tour is an open clip's, not the list's
 const TOURS = STEPS.filter(([id]) => id !== "clips");
@@ -47,6 +49,8 @@ function cameraLabel(name, n) {
 function buildMenu(o) {
   const s = o.state || {};
   const project = !!s.projectId;
+  const work = project && !s.event; // what a set has and the whole event doesn't: songs, cuts, an export
+  const sets = project && s.screen === "sets"; // it plays and zooms as the timeline does
   const list = project && o.clips === "list"; // the clips' cards: nothing to play, zoom or step through
   const clip = project && o.clips === "clip"; // one clip: its own edit, apart from the full set's
   const page = project && s.screen === "export"; // Export has no timeline: only Play / Pause
@@ -94,14 +98,14 @@ function buildMenu(o) {
         { type: "separator" },
         item("Choose Music…", "file.master", { ...key("Shift+M"), enabled: project }),
         item("Add Camera", "file.camera", { ...key("Shift+A"), enabled: project }),
-        item("Add Track Files…", "file.trackFiles", { enabled: project }),
-        item("Tracklist from SoundCloud…", "file.soundcloud", { enabled: project }),
-        item("Re-run Music Analysis", "file.reanalyze", { enabled: project }),
+        item("Add Track Files…", "file.trackFiles", { enabled: work }),
+        item("Tracklist from SoundCloud…", "file.soundcloud", { enabled: work }),
+        item("Re-run Music Analysis", "file.reanalyze", { enabled: work }),
         { type: "separator" },
-        item("Export…", "file.export", { accelerator: "CmdOrCtrl+E", enabled: project }),
-        item("Copy YouTube Chapters", "file.chapters", { accelerator: "CmdOrCtrl+Shift+C", enabled: project }),
+        item("Export…", "file.export", { accelerator: "CmdOrCtrl+E", enabled: work }),
+        item("Copy YouTube Chapters", "file.chapters", { accelerator: "CmdOrCtrl+Shift+C", enabled: work }),
         { label: "Show Project in Finder", enabled: project, click: () => o.reveal("project") },
-        { label: "Show Exports in Finder", enabled: project, click: () => o.reveal("exports") },
+        { label: "Show Exports in Finder", enabled: work, click: () => o.reveal("exports") },
         { type: "separator" },
         { role: "close" },
       ],
@@ -129,9 +133,9 @@ function buildMenu(o) {
         item("Program", "view.program", { ...key("P"), type: "checkbox", checked: !!s.program, enabled: setEdit }),
         item("Effects in Preview", "view.effects", { ...key("Shift+E"), type: "checkbox", checked: !!s.effects, enabled: edit }),
         { type: "separator" },
-        item("Zoom In", "view.zoomIn", { ...key("="), enabled: timeline }),
-        item("Zoom Out", "view.zoomOut", { ...key("-"), enabled: timeline }),
-        item("Zoom to Fit", "view.zoomFit", { ...key("\\"), enabled: timeline }),
+        item("Zoom In", "view.zoomIn", { ...key("="), enabled: timeline || sets }),
+        item("Zoom Out", "view.zoomOut", { ...key("-"), enabled: timeline || sets }),
+        item("Zoom to Fit", "view.zoomFit", { ...key("\\"), enabled: timeline || sets }),
         { type: "separator" },
         item("Show Possible Drops", "view.suggested", { type: "checkbox", checked: !!s.showSuggested, enabled: timeline }),
         item("Show Beat Warnings", "view.warnings", { type: "checkbox", checked: !!s.showWarnings, enabled: timeline }),
@@ -144,7 +148,7 @@ function buildMenu(o) {
     {
       label: "Go",
       submenu: [
-        ...STEPS.map(([id, label, accel]) => item(label, "go.step", { arg: id, ...key(accel), enabled: project, type: "checkbox", checked: s.screen === id })),
+        ...(s.event ? EVENT_STEPS : STEPS).map(([id, label, accel]) => item(label, "go.step", { arg: id, ...key(accel), enabled: project, type: "checkbox", checked: s.screen === id })),
         { type: "separator" },
         item("Next Thing to Check", "go.check", { ...key("Shift+N"), enabled: set }),
         item("Previous Drop", "go.prevDrop", { ...key("["), enabled: set }),
@@ -158,14 +162,14 @@ function buildMenu(o) {
     {
       label: "Playback",
       submenu: [
-        item("Play / Pause", "play.toggle", { ...key("Space"), enabled: timeline || page }),
+        item("Play / Pause", "play.toggle", { ...key("Space"), enabled: timeline || page || sets }),
         item("Play from 2 Bars Before", "play.preroll", { ...key("A"), enabled: timeline && !!sel }),
-        item("Back 5 Seconds", "play.back5", { ...key("J"), enabled: timeline }),
-        item("Back 1 Frame", "play.frameBack", { ...key("Left"), enabled: timeline }),
-        item("Forward 1 Frame", "play.frameFwd", { ...key("Right"), enabled: timeline }),
+        item("Back 5 Seconds", "play.back5", { ...key("J"), enabled: timeline || sets }),
+        item("Back 1 Frame", "play.frameBack", { ...key("Left"), enabled: timeline || sets }),
+        item("Forward 1 Frame", "play.frameFwd", { ...key("Right"), enabled: timeline || sets }),
         { type: "separator" },
-        item("Go to Start of Music", "play.start", { ...key("Shift+Home"), enabled: timeline }),
-        item("Go to End of Music", "play.end", { ...key("Shift+End"), enabled: timeline }),
+        item("Go to Start of Music", "play.start", { ...key("Shift+Home"), enabled: timeline || sets }),
+        item("Go to End of Music", "play.end", { ...key("Shift+End"), enabled: timeline || sets }),
         item("Speak Timecode", "play.timecode", { ...key("T"), enabled: timeline }),
       ],
     },
@@ -208,7 +212,7 @@ function buildMenu(o) {
         {
           label: "Show Tour",
           enabled: project,
-          submenu: TOURS.map(([id, label]) => item(label, "help.tourStep", { arg: id })),
+          submenu: TOURS.filter(([id]) => work || id === "import" || id === "sync").map(([id, label]) => item(label, "help.tourStep", { arg: id })),
         },
         { type: "separator" },
         { label: "What's New", click: () => o.whatsNew() },

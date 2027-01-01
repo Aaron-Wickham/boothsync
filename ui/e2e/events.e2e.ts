@@ -1,0 +1,88 @@
+import type { EditView, EventView, Job, Project } from "../src/api/types";
+import { expectAlike, exported, filmedAt } from "./pictures";
+import { expect, goTo, seek, test } from "./studio";
+
+test("a whole night becomes a project for each DJ", async ({ page, studio }) => {
+  const { night } = studio;
+  const event = await studio.makeEvent("Warehouse 014");
+  const saved = async () => (await studio.ask<EventView>(`/projects/${event}/event`)).sets;
+  const panel = page.getByRole("region", { name: "Sets" });
+
+  await test.step("the sets are marked where they start, and one is pulled over its neighbor", async () => {
+    await page.goto(`${studio.url}/p/${event}/drops`);
+    await expect(page).toHaveURL(/\/sets$/); // a whole night has no songs of its own
+    await expect(panel.getByText("Play to where the first set starts, then press New set here.")).toBeVisible();
+    // from the last to the first: each ends where the next one starts
+    for (const s of [...night.sets].reverse()) {
+      await seek(page, s.start);
+      await page.keyboard.press("s");
+      await panel.getByRole("textbox", { name: "Set name" }).fill(s.name);
+      await page.keyboard.press("Enter");
+      await expect.poll(async () => (await saved()).map((x) => x.name)).toContain(s.name);
+    }
+    for (const [i, s] of night.sets.entries()) {
+      const grip = page.getByRole("slider", { name: `${s.name}, end` });
+      const ruler = (await page.getByRole("slider", { name: "Playhead" }).boundingBox())!;
+      const box = (await grip.boundingBox())!;
+      const [from, to] = await page.getByRole("slider", { name: "Playhead" }).evaluate((e) => [Number(e.getAttribute("aria-valuemin")), Number(e.getAttribute("aria-valuemax"))]);
+      const was = (await saved())[i].end;
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + ((s.end - was) / (to - from)) * ruler.width, y, { steps: 4 });
+      await page.mouse.up();
+      await expect.poll(async () => Math.abs((await saved())[i].end - s.end), { message: `${s.name} ends at ${s.end} s` }).toBeLessThan(1.5);
+    }
+    const sets = await saved();
+    expect(sets.map((s) => s.name)).toEqual(night.sets.map((s) => s.name));
+    expect(sets[1].start, "the handover is in both").toBeLessThan(sets[0].end - 5);
+  });
+
+  await test.step("the camera that began late is off for the first set, and the one that stopped is on", async () => {
+    await panel.getByRole("button", { name: /^1\. Opener/ }).click();
+    await expect(panel.getByRole("switch", { name: /^Roamer/ })).toHaveAttribute("aria-checked", "false");
+    await expect(panel.getByRole("switch", { name: /^Crowd/ })).toHaveAttribute("aria-checked", "true");
+  });
+
+  await test.step("each set gets its project", async () => {
+    await panel.getByRole("button", { name: "Make 3 projects" }).click();
+    await expect(panel.getByRole("link", { name: /^Open / })).toHaveCount(3, { timeout: 60_000 });
+  });
+
+  await test.step("every set shows what its cameras filmed, and only its own drops", async () => {
+    for (const s of await saved()) {
+      const id = s.project_id!;
+      await expect
+        .poll(async () => (await studio.ask<Job[]>(`/projects/${id}/jobs`)).map((j) => `${j.kind} ${j.status}`), { message: `${s.name} is analyzed`, timeout: 120_000 })
+        .toEqual(["analyze done"]);
+      const p = await studio.project(id);
+      expect(p.cameras.map((c) => c.label)).toEqual(["Booth", "Crowd", "Decks", "Roamer"].slice(0, s.name === "Opener" ? 3 : 4));
+      const zero = p.from_event!.zero_s;
+      const a = await studio.analysis(id);
+      expect(a.drops.length).toBeGreaterThan(0);
+      for (const d of a.drops) expect(d.t >= zero && d.t < p.from_event!.end_s, `a drop of ${s.name} at ${d.t}`).toBe(true);
+      const { edit } = await studio.ask<EditView>(`/projects/${id}/edit/generate`, "POST", {});
+      const inNight = (t: number) => t - zero + s.start;
+      const seen = new Set<string>();
+      for (const shot of edit!.shots) {
+        if (!shot.camera_id || shot.effects.length || seen.has(shot.camera_id) || shot.start < zero || shot.end > p.from_event!.end_s) continue;
+        const label = p.cameras.find((c) => c.id === shot.camera_id)!.label;
+        const take = night.cameras.find((c) => c.label === label && inNight(shot.start) >= c.offset_s && inNight(shot.start) < c.offset_s + c.seconds)!;
+        const t = Math.ceil(inNight(shot.start) + 0.3 - take.offset_s) + 0.5 + take.offset_s - s.start + zero;
+        if (t > shot.end - 0.3) continue;
+        seen.add(shot.camera_id);
+        expectAlike(await exported(page, studio, id, t), filmedAt(night, p, shot.camera_id, inNight(t)), `${s.name}, ${label} at ${t - zero} s`);
+      }
+      expect(seen.size, `cameras of ${s.name} that were looked at`).toBeGreaterThan(1);
+    }
+  });
+
+  await test.step("a set opens where it starts, at 0:00", async () => {
+    await panel.getByRole("link", { name: "Open Closer" }).click();
+    await goTo(page, "Cuts");
+    const closer = (await saved())[2];
+    const p = await studio.ask<Project>(`/projects/${closer.project_id}`);
+    await expect(page.getByRole("slider", { name: "Playhead" })).toHaveAttribute("aria-valuetext", /^0:00|^00:00:00/);
+    expect(Number(await page.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"))).toBeCloseTo(p.from_event!.zero_s, 1);
+  });
+});

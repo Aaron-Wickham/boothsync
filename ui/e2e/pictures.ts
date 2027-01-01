@@ -90,7 +90,8 @@ export interface Moment {
 
 /** What the camera filmed at `t` of the set, from what the set was made with. */
 export function filmedAt(set: MadeSet, project: Project, camera: string, t: number): Rgb[] {
-  const made = set.cameras.find((c) => c.label === project.cameras.find((x) => x.id === camera)!.label)!;
+  const label = project.cameras.find((x) => x.id === camera)!.label;
+  const made = set.cameras.find((c) => c.label === label && t >= c.offset_s && t < c.offset_s + c.seconds)!; // one that stopped has two files
   const second = Math.floor(t - made.offset_s);
   const count = Array.from({ length: set.grid.cols }, (_, k): Rgb => {
     const v = set.grid.cell[(second >> k) & 1];

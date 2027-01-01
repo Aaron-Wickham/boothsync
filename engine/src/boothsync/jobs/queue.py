@@ -38,7 +38,7 @@ class JobCancelled(Exception):
 
 
 JobKind = Literal["probe", "proxy", "sync", "import", "place", "analyze", "video", "people", "follow", "tracks", "render",
-                  "library", "history", "lookup"]
+                  "library", "history", "lookup", "split", "join"]
 
 
 class Job(BaseModel):

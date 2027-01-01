@@ -17,6 +17,7 @@ import { useEdit } from "./useEdit";
 import { useProgramFx } from "./useProgramEffects";
 import { PlaybackController, type Follower, type FollowerVideo } from "./playback";
 import { useOpenClipId, type TimelineStep } from "./timelineStep";
+import { zero } from "./setClock";
 import { clampView, followView, minSpan, panBy, zoomAt, type LaneInfo, type View } from "./timeline";
 import { musicOfflineText } from "./missing";
 import { audioAdapter, mediaAdapter, release } from "./mediaAdapters";
@@ -129,7 +130,7 @@ export function useTimelinePlayback({ project, step, lanes, extent, master, mast
   /** what the timeline covers: the clip and a little either side of it, else the whole set */
   const range = useMemo<View>(() => (openStart !== null && openEnd !== null ? clipBounds({ start: openStart, end: openEnd }, extent) : extent), [openStart, openEnd, extent]);
   /** 0:00 on the ruler and the transport: the clip's start (on a frame), else the set's */
-  const clockFrom = openStart === null ? 0 : Math.round(openStart / frame) * frame;
+  const clockFrom = Math.round((openStart ?? zero()) / frame) * frame;
 
   // ---- view: null = fit the whole set, or the whole clip ----
   const [widthPx, setWidthPx] = useState(0);

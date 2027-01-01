@@ -12,7 +12,9 @@ import { desktop } from "./desktop";
 export interface MenuState {
   projectId?: string | null;
   projectName?: string | null;
-  /** import | sync | drops | cuts | motion | export | clips | home | settings */
+  /** the project is a whole event (steps: Import, Sync, Sets) */
+  event?: boolean;
+  /** import | sync | sets | drops | cuts | motion | export | clips | home | settings */
   screen?: string | null;
   hasEdit?: boolean;
   /** drop | possible | song | boundary | part | range | unsure | contested | cut | null */

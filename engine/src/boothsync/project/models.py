@@ -1033,6 +1033,49 @@ class Tracklist(BaseModel):
         return len(self.tracks) > 1 and not self.timed and any(t.t is not None for t in self.tracks)
 
 
+class EventSet(BaseModel):
+    """One DJ's set in a night that was recorded in one go (boothsync.event). Times are seconds of the event's music, and
+    two sets may share some. It is saved as it is being marked, so it may not be ready to be made yet."""
+
+    id: FileId
+    name: str
+    start: Seconds
+    end: Seconds
+    # cameras the user turned on or off, by id; the others are on when they filmed enough of it (event.cameras_on)
+    cameras: dict[str, bool] = Field(default_factory=dict)
+    project_id: str | None = None  # the project made from it
+    folder: str | None = None  # where that was made: what Put back opens once it is off the list
+
+
+class Event(BaseModel):
+    """A project that holds a whole night: it is imported and synced, then split into a project for each set."""
+
+    sets: list[EventSet] = Field(default_factory=list)
+
+
+class SetMusic(BaseModel):
+    """Where a set is in the music that was cut for it, kept while other music is in its place."""
+
+    path: str
+    zero_s: Seconds
+    end_s: Seconds
+    from_s: Seconds | None
+
+
+class FromEvent(BaseModel):
+    """Where a set's project came from: how the sets of one night find each other."""
+
+    event_id: str
+    event_name: str
+    set_id: str
+    order: int  # its place in the night, from 0
+    zero_s: Seconds  # where the set starts, its 0:00, in the project's own music, which has some spare minutes each side
+    end_s: Seconds  # where it ends there
+    from_s: Seconds | None = None  # where the project's music starts on the event's; None: it is other music
+    revs: dict[str, int] = Field(default_factory=dict)  # recording id -> the SyncResult.decision_rev it came with: a higher one was moved here
+    cut: SetMusic | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
 class Project(BaseModel):
     schema_version: Literal[1] = 1
     id: str
@@ -1064,6 +1107,9 @@ class Project(BaseModel):
     room_sounds: list[RoomSound] = Field(default_factory=list, exclude_if=lambda v: not v)
     # warnings the user said are fine, by the key the app gives each (ui/src/lib/checks.ts); a drop's yes is in the overrides
     checked: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
+    event: Event | None = Field(default=None, exclude_if=lambda v: v is None)  # it is a whole event, not a set
+    from_event: FromEvent | None = Field(default=None, exclude_if=lambda v: v is None)  # it is a set made from one
+    one_set: bool = Field(default=False, exclude_if=lambda v: not v)  # the user said its long music is one set
 
     @model_validator(mode="before")
     @classmethod

@@ -37,6 +37,7 @@ from boothsync.analysis import learning
 from boothsync.analysis.store import is_current
 from boothsync.api.services import ApiError, Services, get_services, require_path
 from boothsync.jobs.queue import Job, ProgressFn
+from boothsync.set_clock import within_set, zero_of
 from boothsync.tracklist import keep_waveforms
 
 log = logging.getLogger(__name__)
@@ -128,7 +129,7 @@ def _effective(svc: Services, project_id: str):
     stored = svc.stored_analysis(project_id)
     if stored is None or project.master_audio is None or not is_current(stored, project.master_audio):
         raise svc.no_analysis(project, "")
-    return project, stored, svc.effective(project_id, stored, project.analysis_overrides, project.tracklist)
+    return project, stored, within_set(svc.effective(project_id, stored, project))
 
 
 @router.get("/api/projects/{project_id}/music/drops")
@@ -217,7 +218,8 @@ def import_history(project_id: str, body: HistoryBody, svc: Services = Depends(g
         if h.timed and current and stored.grid.beats:
             anchors += history_import.audio_anchors(h, Path(p.master_audio.path), [b.t for b in stored.grid.beats],
                                                     lambda f, m: progress(0.1 + 0.8 * f, m))
-        al = history_import.align(h, anchors, stored.music_span[0] if current else 0.0)
+        start = zero_of(p) if p.from_event is not None else stored.music_span[0] if current else 0.0
+        al = history_import.align(h, anchors, start)
         tl = history_import.to_tracklist(h, al, stored.duration_s if current else None)
         before = p.tracklist
 

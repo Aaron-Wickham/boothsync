@@ -1368,7 +1368,7 @@ def test_changing_the_edit_reads_the_kept_song_map_and_never_changes_it(client, 
     assert calls == []
     svc = client.app.state.services
     p, stored = svc.load(pid), svc.stored_analysis(pid)
-    kept = svc.effective(pid, stored, p.analysis_overrides, p.tracklist)
+    kept = svc.effective(pid, stored, p)
     assert calls == [] and kept.model_dump() == effective_analysis(stored, p.analysis_overrides, p.tracklist).model_dump()
 
 

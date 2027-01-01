@@ -1,8 +1,9 @@
 import { useContext, useMemo, useState, type ReactNode } from "react";
-import { Link, Outlet, useLocation, useParams } from "react-router-dom";
+import { Link, Navigate, Outlet, useLocation, useParams } from "react-router-dom";
 import ImportSkeleton from "../components/ImportSkeleton";
 import SyncSkeleton from "../components/SyncSkeleton";
 import TimelineSkeleton from "../components/TimelineSkeleton";
+import { useSetClock } from "../lib/useSetClock";
 import { useEngineLost } from "../lib/engine";
 import { TimelineStatusProvider } from "../lib/timelineStatus";
 import { LeftAtContext } from "../lib/leftAt";
@@ -34,14 +35,19 @@ export default function ProjectShell() {
   const { pathname } = useLocation();
   const onImport = pathname.endsWith("/import");
   const onSync = pathname.endsWith("/sync");
+  const onSets = pathname.endsWith("/sets");
   const onTimeline = stepOfPath(pathname) !== null;
   const { project, jobs, jobStatuses, loading, notFound, offline, offlineFolder, error, refetch, upsertJob } = state;
+  useSetClock(project?.from_event?.zero_s ?? 0);
 
   // built from the fields, not from `state`: `state` is a new object on every progress tick
   const core = useMemo<ProjectCoreValue | null>(
     () => (project ? { project, jobs: jobStatuses, jobStatuses, loading, notFound, offline, offlineFolder, error, refetch, upsertJob, readOnly: lost } : null),
     [project, jobStatuses, loading, notFound, offline, offlineFolder, error, refetch, upsertJob, lost],
   );
+
+  // an event's last step is Sets, and only an event has it: an address for the other kind goes to its own
+  const elsewhere = project && (project.event ? onTimeline && "sets" : onSets && "drops");
 
   // the screen's element is kept while nothing it depends on changed, so the shell rendering for a
   // progress tick (the app bar's job count) doesn't reach down into it
@@ -66,7 +72,7 @@ export default function ProjectShell() {
               {/* put away while its drive is gone, not taken down: its undo history is there when the drive is back */}
               <main className="workspace" style={offline ? { display: "none" } : undefined}>
                 <CrashBoundary where={stepLabel(pathname)} resetKey={pathname}>
-                  <Outlet />
+                  {elsewhere ? <Navigate to={`/p/${id}/${elsewhere}`} replace /> : <Outlet />}
                 </CrashBoundary>
               </main>
             </NextStepWhile>
@@ -96,11 +102,11 @@ export default function ProjectShell() {
         </span>
         {onImport && <ImportSkeleton />}
         {onSync && <SyncSkeleton />}
-        {onTimeline && <TimelineSkeleton />}
+        {(onTimeline || onSets) && <TimelineSkeleton />}
         <SlowNote />
       </main>
     );
-  }, [core, offline, offlineFolder, notFound, error, lost, refetch, pathname, onImport, onSync, onTimeline]);
+  }, [core, offline, offlineFolder, notFound, error, lost, refetch, pathname, onImport, onSync, onSets, onTimeline, elsewhere, id]);
 
   const [leftAt] = useState(() => new Map<string, number>());
 

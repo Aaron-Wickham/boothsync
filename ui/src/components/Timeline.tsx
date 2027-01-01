@@ -1,20 +1,15 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import PlayheadLine from "./PlayheadLine";
 import { usePlayheadSelect, type PlayheadStore } from "../lib/playhead";
 import type { AnalysisData, Fps, Grid } from "../api/types";
 import type { SnapHit } from "../lib/snap";
 import SnapGrid from "./SnapGrid";
 import { peakScale, prepare, token } from "../lib/canvas";
-import { beatLines, textWidth } from "../lib/songMap";
+import { shown } from "../lib/setClock";
+import { beatLines } from "../lib/songMap";
 import {
-  frameTicks,
   signedTimecode,
-  smallTicks,
-  tickLabel,
-  tickStep,
-  tickTimes,
   timeToX,
-  wheelPixels,
   xToTime,
   type LaneInfo,
   type View,
@@ -27,6 +22,8 @@ import { useCanvasSize } from "./CheckPointStrip";
 import { CameraProblemsHead, CameraProblemsRow } from "./CameraProblems";
 import Lane, { autoHeadW, LaneHead, UseLine, type CamChipInfo, type CameraUse } from "./Lane";
 import { FoldButton, TrackHead } from "./TrackHead";
+import { OutsideMaster, TimelineRuler } from "./TimelineRuler";
+import { useTimelineWheel } from "./useTimelineWheel";
 import { panAtEdge, useWindowDrag } from "./useWindowDrag";
 import { Divider } from "../ui/Divider";
 import type { RoomRow } from "../lib/useRoomSound";
@@ -51,7 +48,6 @@ export interface SongMapSlots {
 }
 
 /** the room a time keeps from the ruler's left end (px) */
-const TICK_EDGE_PX = 4;
 /** What a scrub lands on while Snap is on (lib/snap). */
 export interface TimelineSnap {
   data: AnalysisData;
@@ -126,10 +122,6 @@ interface Props {
   onFollow?: (() => void) | null;
 }
 
-/** Pinch (ctrl + wheel) deltas are small; a ⌘/⌥ + wheel is a mouse wheel. */
-const PINCH_ZOOM = 0.01;
-const WHEEL_ZOOM = 0.002;
-
 interface WaveProps {
   span: MasterPeaks | null;
   view: View;
@@ -203,19 +195,6 @@ export function MasterWave({ span, view, widthPx, dim, grid, gridDim }: WaveProp
   );
 }
 
-/** Veils over the parts of a row before master 0 and after the master's end (camera pre-roll and tail). */
-export function OutsideMaster({ view, widthPx, masterDuration }: { view: View; widthPx: number; masterDuration: number }) {
-  if (widthPx <= 0) return null;
-  const x0 = Math.min(widthPx, Math.max(0, timeToX(0, view, widthPx)));
-  const x1 = Math.min(widthPx, Math.max(0, timeToX(masterDuration, view, widthPx)));
-  return (
-    <>
-      {x0 > 0 && <span className="outside-master" style={{ left: 0, width: `${x0}px` }} aria-hidden="true" />}
-      {x1 < widthPx && <span className="outside-master" style={{ left: `${x1}px`, width: `${widthPx - x1}px` }} aria-hidden="true" />}
-    </>
-  );
-}
-
 /**
  * While playing with the view left behind (he panned away), a pill at the edge the playhead left through: it points
  * that way, and brings the view back to the playhead and follows it again.
@@ -234,24 +213,6 @@ function PlayheadPill({ playhead, view, onFollow }: { playhead: PlayheadStore; v
   );
 }
 
-/** The ruler's slider value follows the playhead without rendering the ruler: written straight to its attributes. */
-function usePlayheadAria(ref: RefObject<HTMLElement | null>, playhead: PlayheadStore, playing: boolean, fps: Fps, from: number) {
-  useLayoutEffect(() => {
-    const write = () => {
-      const el = ref.current;
-      if (!el) return;
-      const t = playhead.get();
-      const ariaT = playing ? Math.floor(t) : t;
-      const now = String(Math.round(ariaT * 1000) / 1000);
-      if (el.getAttribute("aria-valuenow") === now) return;
-      el.setAttribute("aria-valuenow", now);
-      el.setAttribute("aria-valuetext", signedTimecode(ariaT - from, fps));
-    };
-    write();
-    return playhead.subscribe(write);
-  }, [ref, playhead, playing, fps, from]);
-}
-
 /** Ruler, master lane and one lane per camera under a shared playhead. Click or drag anywhere on the tracks seeks. */
 function Timeline(props: Props) {
   const { projectId, lanes, view, extent, widthPx, onWidth, playhead, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, songRows = true, room, edit, light = null, checks = null, clockFrom = 0, rows, snap = null, overlay, dragGuide, sizing, onFollow, cameraUse = null, musicSpan = null, masterNote } = props;
@@ -263,7 +224,6 @@ function Timeline(props: Props) {
   const [shownH, setShownH] = useState(0);
   const rootSize = useCanvasSize(root);
   useLayoutEffect(() => setShownH(root.current?.clientHeight ?? 0), [rootSize]);
-  usePlayheadAria(ruler, playhead, playing, fps, clockFrom);
   const live = useRef(props);
   live.current = props;
 
@@ -271,42 +231,7 @@ function Timeline(props: Props) {
     if (tracks.current) onWidth(tracks.current.clientWidth);
   }, [size, onWidth]);
 
-  // Zoom needs a modifier (pinch is ctrl + wheel on a trackpad), so a plain wheel still scrolls the rows.
-  // The listener sits on the whole timeline (heads, ruler and tracks), and any sideways part of a swipe is taken here,
-  // so a two-finger swipe over the timeline pans it and never becomes the browser's Back gesture.
-  useEffect(() => {
-    const el = root.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      // a dialog or menu opened from the timeline (they render inside it) scrolls itself, never the timeline behind
-      if (e.target instanceof Element && e.target.closest(".overlay, .menu, .popover")) return;
-      const p = live.current;
-      const box = tracks.current;
-      if (p.widthPx <= 0 || !box) return;
-      const dx = wheelPixels(e.deltaX, e.deltaMode, p.widthPx);
-      const dy = wheelPixels(e.deltaY, e.deltaMode, p.widthPx);
-      const secPerPx = (p.view.end - p.view.start) / p.widthPx;
-      if (e.altKey && !e.ctrlKey && !e.metaKey && p.sizing) {
-        // ⌥ + scroll: every row taller or shorter
-        e.preventDefault();
-        if (dy) p.sizing.scaleBy(Math.exp(-dy * WHEEL_ZOOM));
-      } else if (e.ctrlKey || e.metaKey || e.altKey) {
-        e.preventDefault();
-        // over the heads, zoom around the tracks' nearest edge
-        const x = Math.min(p.widthPx, Math.max(0, e.clientX - box.getBoundingClientRect().left));
-        p.onZoomAt(Math.exp(-dy * (e.ctrlKey ? PINCH_ZOOM : WHEEL_ZOOM)), xToTime(x, p.view, p.widthPx));
-      } else if (e.shiftKey || Math.abs(dx) > Math.abs(dy)) {
-        e.preventDefault();
-        p.onPan((e.shiftKey && !dx ? dy : dx) * secPerPx);
-      } else if (dx !== 0) {
-        // mostly vertical with a little sideways drift: scroll the rows ourselves, without the drift
-        e.preventDefault();
-        el.scrollTop += dy;
-      }
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, []);
+  useTimelineWheel(root, tracks, live);
 
   const startDrag = useWindowDrag();
   /** a scrub that snaps is under way: the playhead says what it landed on */
@@ -360,28 +285,6 @@ function Timeline(props: Props) {
     });
   };
 
-  // ticks and their words count from clockFrom
-  const own = { start: view.start - clockFrom, end: view.end - clockFrom };
-  const frames = frameTicks(own, widthPx, fps);
-  const step = widthPx > 0 && !frames?.labels.length ? tickStep(view.end - view.start, widthPx) : 0;
-  const ticks = step ? tickTimes(own, step) : [];
-  const small = step ? smallTicks(own, step) : [];
-  // a time stands centered over its tick, whole or not at all: moved in at the left end, left out at the right one
-  const tick = (t: number, text: string) => {
-    const x = timeToX(t, own, widthPx);
-    const half = textWidth(text) / 2;
-    const atEdge = x < half + TICK_EDGE_PX;
-    return (
-      <Fragment key={`t${t}`}>
-        <span className="tick" style={{ left: `${x}px` }} aria-hidden="true" />
-        {x + half <= widthPx && (
-          <span className={atEdge ? "tick-time at-edge" : "tick-time"} style={{ left: `${atEdge ? TICK_EDGE_PX : x}px` }}>
-            {text}
-          </span>
-        )}
-      </Fragment>
-    );
-  };
   const guideX = widthPx > 0 && dragGuide != null ? timeToX(dragGuide, view, widthPx) : -1;
 
   const headW = sizing?.sizes.headW ?? autoHeadW(lanes);
@@ -485,24 +388,7 @@ function Timeline(props: Props) {
         )}
       </div>
       <div ref={tracks} className="tl-tracks" data-testid="tracks" onPointerDown={onPointerDown}>
-        <div
-          ref={ruler}
-          className="tl-ruler"
-          data-testid="ruler"
-          // eslint-disable-next-line jsx-a11y/role-has-required-aria-props -- usePlayheadAria writes its value, without rendering the ruler
-          role="slider"
-          tabIndex={0}
-          aria-label="Playhead"
-          aria-valuemin={Math.round(extent.start * 1000) / 1000}
-          aria-valuemax={Math.round(extent.end * 1000) / 1000}
-        >
-          <OutsideMaster view={view} widthPx={widthPx} masterDuration={masterDuration} />
-          {[...(frames?.lines ?? []), ...small].map((t) => (
-            <span key={`s${t}`} className="tick small" style={{ left: `${timeToX(t, own, widthPx)}px` }} aria-hidden="true" />
-          ))}
-          {frames?.labels.map((l) => tick(l.t, l.text))}
-          {ticks.map((t) => tick(t, tickLabel(t)))}
-        </div>
+        <TimelineRuler ref={ruler} view={view} extent={extent} widthPx={widthPx} playhead={playhead} playing={playing} fps={fps} masterDuration={masterDuration} clockFrom={clockFrom} />
         {/* pinned under the ruler however far the rows are scrolled */}
         <div className="tl-pins">{onFollow && playing && dragGuide == null && <PlayheadPill playhead={playhead} view={view} onFollow={onFollow} />}</div>
         {checks && (
@@ -590,7 +476,7 @@ function Timeline(props: Props) {
         {overlay}
         {guideX >= 0 && guideX <= widthPx && (
           <div className={guideX > widthPx - 110 ? "tl-drag-guide to-left" : "tl-drag-guide"} data-testid="drag-guide" style={{ left: `${guideX}px` }} aria-hidden="true">
-            <span className="tl-drag-guide-time mono">{signedTimecode(dragGuide ?? 0, fps)}</span>
+            <span className="tl-drag-guide-time mono">{signedTimecode(shown(dragGuide ?? 0), fps)}</span>
           </div>
         )}
         <PlayheadLine playhead={playhead} view={view} widthPx={widthPx} playing={playing} landed={scrubbing && snap ? snap.at : null} />

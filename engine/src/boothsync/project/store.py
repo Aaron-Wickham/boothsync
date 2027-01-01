@@ -266,6 +266,35 @@ def _sync_summary(p: Project) -> SyncSummary:
     return SyncSummary(ok=ok, review=review, manual_required=manual_required, pending=pending)
 
 
+def _blank(project_id: str, name: str) -> Project:
+    start = load_defaults()  # a Look's settings and effects only: ratios and part overrides never carry over
+    return Project(id=project_id, name=name, created_at=datetime.now(timezone.utc),
+                   edit_settings=EditSettings(**{k: getattr(start, k) for k in LOOK_KEYS}), effect_settings=start.effects)
+
+
+_MAKING = ".boothsync-making"  # in a folder `create_from` is still filling
+_filling: set[Path] = set()  # those this process is filling now
+
+
+def _new_folder(parent: Path, base: str) -> Path:
+    """A new folder in `parent` called `base`, or "base 2" and so on. One that was left half filled (its drive went away,
+    BoothSync was closed) has BoothSync's own mark and no project in it: it is emptied and used again."""
+    with _create_lock:
+        n = 1
+        while True:
+            folder = parent / (base if n == 1 else f"{base} {n}")
+            n += 1
+            if folder not in _filling and (folder / _MAKING).is_file() and not (folder / "project.json").exists():
+                shutil.rmtree(folder)
+            try:
+                folder.mkdir()
+            except FileExistsError:
+                continue
+            _filling.add(folder)
+            (folder / _MAKING).touch()
+            return folder
+
+
 class ProjectStore:
     """Projects live in their own folder; the registry at app_dir()/projects.json maps id -> folder."""
 
@@ -326,26 +355,49 @@ class ProjectStore:
             raise ProjectExistsError(folder)
         if folder.exists():
             folder = parent / f"{base}-{project_id}"
-        start = load_defaults()  # a Look's settings and effects only: ratios and part overrides never carry over
-        project = Project(id=project_id, name=name, created_at=datetime.now(timezone.utc),
-                          edit_settings=EditSettings(**{k: getattr(start, k) for k in LOOK_KEYS}), effect_settings=start.effects)
+        project = _blank(project_id, name)
         folder.mkdir(parents=True, exist_ok=False)
         try:
             for sub in SUBDIRS:
                 (folder / sub).mkdir(exist_ok=True)
             _write_project(folder, project)
-            with _registry_lock:
-                registry = self._registry()
-                registry[project_id] = {
-                    "folder": str(folder),
-                    "name": name,
-                    "created_at": project.created_at.isoformat(),
-                }
-                _write_registry(registry)
+            self._list(project, folder)
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)  # made just above: there is nothing else in it
             raise
         return project
+
+    def _list(self, project: Project, folder: Path) -> None:
+        with _registry_lock:
+            registry = self._registry()
+            registry[project.id] = {"folder": str(folder), "name": project.name, "created_at": project.created_at.isoformat()}
+            _write_registry(registry)
+
+    def create_from(self, name: str, parent: Path, fill: Callable[[Project, Path], Project]) -> tuple[Project, Path]:
+        """A project that starts with something in it: `fill(a new project, its folder)` puts its files there and gives
+        the project to save. In `<parent>/<name>`, or "<name> 2" and so on where that is taken: never in a folder that
+        was there. It is on the list once it is whole; when anything fails, nothing of it is left behind."""
+        project = _blank(uuid.uuid4().hex[:12], name)
+        folder = _new_folder(Path(parent), folder_name(name) or project.id)
+        try:
+            for sub in SUBDIRS:
+                (folder / sub).mkdir()
+            project = fill(project, folder)
+            _write_project(folder, project)
+            (folder / _MAKING).unlink()
+            self._list(project, folder)
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)  # made just above: there is nothing else in it
+            raise
+        finally:
+            with _create_lock:
+                _filling.discard(folder)
+        return project, folder
+
+    def unmake(self, project_id: str, folder: Path) -> None:
+        """Take back a project `create_from` has just made, before anyone has seen it."""
+        self.forget(project_id)
+        shutil.rmtree(folder, ignore_errors=True)
 
     def rename_in_registry(self, project_id: str, name: str) -> None:
         """The registry's display name for a project (its folder on disk keeps its name)."""

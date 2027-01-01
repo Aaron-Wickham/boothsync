@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
 import { api, isAborted, videoApi } from "../api/client";
 import type { Framing, FramingCheck, FramingMoment } from "../api/types";
 import { useDialogFocus } from "../lib/dialog";
-import { clock } from "../lib/exportPanel";
+import { clockAt } from "../lib/exportPanel";
 import { useAbortScope } from "../lib/useAbortScope";
 import { useDialogUndo } from "../lib/useDialogUndo";
 import { useSettingSteps } from "../lib/settingSteps";
@@ -180,7 +180,7 @@ export function CheckFraming({ projectId, onClose }: { projectId: string; onClos
                 options={cam.moments.map((m, i) => ({
                   value: i,
                   name: m.song,
-                  caption: clock(m.t),
+                  caption: clockAt(m.t),
                   picture: (
                     <>
                       <img src={videoApi.frameUrl(projectId, { which: "set", t: m.t, w: 320, whole: true, v: "framing" })} alt="" loading="lazy" style={{ aspectRatio: `${m.src_w} / ${m.src_h}` }} />
@@ -239,7 +239,7 @@ function Window({ projectId, label, moment, follows, onMove }: { projectId: stri
       {!frame.shown && !(frame.failed && !frame.next) && <span className="skeleton all-frame-wait" style={style} role="status" aria-label="Drawing the frame" />}
       <div className="all-frame" hidden={!frame.shown} style={style}>
         {[frame.shown, frame.next].map(
-          (src, i) => src && <img key={src} src={src} hidden={i === 1} alt={`${label} at ${clock(moment.t)}`} onLoad={() => frame.loaded(src)} onError={() => frame.broken(src)} />,
+          (src, i) => src && <img key={src} src={src} hidden={i === 1} alt={`${label} at ${clockAt(moment.t)}`} onLoad={() => frame.loaded(src)} onError={() => frame.broken(src)} />,
         )}
         <div
           className={why ? "framing-window off" : "framing-window"}

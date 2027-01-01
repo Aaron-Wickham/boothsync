@@ -32,6 +32,7 @@ from boothsync.media.as_filmed import as_whole, unsqueezed
 from boothsync.media.ffmpeg import AS_JPEG, FFmpegError, lut_filter, read_args, run_ffmpeg
 from boothsync.media.sphere import small_view, view_of
 from boothsync.project.models import MediaInfo, Project, Recording, View
+from boothsync.set_clock import within_set
 from boothsync.sync.service import to_recording
 
 PLACED = {"ok", "manual", "needs_review"}
@@ -47,12 +48,14 @@ def _mtime(p: Path) -> float | None:
         return None
 
 
-def _latest_export(project_dir: Path) -> float | None:
-    d = project_dir / "exports"
+def _latest_export(project: Project, project_dir: Path) -> float | None:
+    """When the set was last saved, as a video or for an editor."""
+    d, s = project_dir / "exports", project.export_settings
     try:
         times = [e.stat().st_mtime for e in d.iterdir() if e.suffix.lower() == ".xml"]
     except OSError:
-        return None
+        times = []
+    times += [x.at.timestamp() for x in (s.last_video, s.last_export, s.last_editor) if x is not None]
     return max(times) if times else None
 
 
@@ -72,6 +75,11 @@ def stage(project: Project, a, edit_mtime: float | None, export_mtime: float | N
         return s("syncing", f"Syncing {len(recs) - pending} of {len(recs)}", "running", "sync")
     if listen:
         return s("listen", f"{listen} {'needs' if listen == 1 else 'need'} a look", "review", "sync")
+    if project.event is not None:
+        n, made = len(project.event.sets), sum(1 for x in project.event.sets if x.project_id)
+        if n and made == n:
+            return s("sets", f"{n} {'set' if n == 1 else 'sets'} made", "muted", "sets")
+        return s("sets", f"{made} of {n} sets made" if made else "Ready to split", "ok", "sets")
     if a is None:
         return s("analysing", "Analyzing music", "running", "drops")
     # as the Drops screen counts: the shown drops not yet confirmed (open suggestions are optional)
@@ -89,9 +97,9 @@ def overview(project: Project, project_dir: Path, stored: StoredAnalysis | None)
     """The home's extra fields for one project (see the module docstring)."""
     a = None
     if stored is not None and project.master_audio is not None and is_current(stored, project.master_audio):
-        a = effective_analysis(stored, project.analysis_overrides, project.tracklist)
+        a = within_set(effective_analysis(stored, project.analysis_overrides, project.tracklist, of_set=project.from_event))
     edit_mtime = _mtime(edit_store.edit_path(project_dir))
-    export_mtime = _latest_export(project_dir)
+    export_mtime = _latest_export(project, project_dir)
     times = [t for t in (_mtime(project_dir / "project.json"), edit_mtime, export_mtime) if t is not None]
     out: dict = {
         "modified_at": datetime.fromtimestamp(max(times), timezone.utc).isoformat() if times else None,

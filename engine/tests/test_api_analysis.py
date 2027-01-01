@@ -581,9 +581,9 @@ def test_a_song_map_edit_builds_the_sections_once_in_the_service(client, media, 
     calls = []
     real = services_mod.effective_analysis
 
-    def counted(stored, ov, tracklist=None):
+    def counted(stored, ov, tracklist=None, **kw):
         calls.append(1)
-        return real(stored, ov, tracklist)
+        return real(stored, ov, tracklist, **kw)
 
     monkeypatch.setattr(services_mod, "effective_analysis", counted)
     assert analysis(client, pid)["status"] == "ready"

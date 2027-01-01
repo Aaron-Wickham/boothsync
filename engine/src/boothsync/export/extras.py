@@ -9,6 +9,7 @@ from boothsync.export.common import Builder, MediaTable, Piece, apply_colour, so
 from boothsync.export.room_file import until
 from boothsync.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Marker, Param
 from boothsync.project.models import Fps, Project
+from boothsync.set_clock import within_set
 from boothsync.sync.service import to_recording
 from boothsync.aim import aim_item
 
@@ -81,7 +82,7 @@ def song_sequences(seq: ExportSequence, a, start: float, fps: Fps) -> list[Expor
     app shows; a song before frame 0 or after the end is left out."""
     out = []
     to_frame = (lambda t: round((t - start) * fps.value))
-    for n, song in enumerate(sorted(a.songs, key=lambda s: s.start), start=1):
+    for n, song in enumerate(sorted(within_set(a).songs, key=lambda s: s.start), start=1):
         f0, f1 = max(0, to_frame(song.start)), min(seq.duration, to_frame(song.end))
         if f1 - f0 < 1:
             continue

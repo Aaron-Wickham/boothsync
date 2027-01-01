@@ -78,9 +78,8 @@ function longCuts(shots: Shot[]): Check[] {
 }
 
 /** One line a camera, at the first cut that enlarges it too far. Keep the picture sharp holds every zoom back by itself. */
-function softZooms(edit: EditView, name: (id: string) => string): Check[] {
+function softZooms(edit: EditView, shots: Shot[], name: (id: string) => string): Check[] {
   if (edit.effects.keep_sharp !== false || !edit.motion) return [];
-  const shots = edit.edit?.shots ?? [];
   return edit.motion.cameras.flatMap((c) => {
     if (c.sharp_zoom_pct === null) return [];
     const most = (1 + Math.max(0, c.sharp_zoom_pct) / 100) * SOFT;
@@ -105,14 +104,19 @@ function unsynced(lanes: readonly LaneInfo[], from: number): Check[] {
 export function findChecks({ project, data, edit, flat, ownFiles, lanes }: CheckSources): Check[] {
   const name = (id: string) => project.cameras.find((c) => c.id === id)?.label ?? "A camera";
   const here = new Set(project.cameras.map((c) => c.id));
+  // an event's set has its neighbours' minutes around it: what is there isn't the set's to check
+  const own = data?.zero_s != null ? data.music_span : null;
+  const mine = <T extends { start: number; end: number }>(xs: readonly T[]) => (own ? xs.filter((x) => x.end > own[0] && x.start < own[1]) : [...xs]);
+  const shots = mine(edit?.edit?.shots ?? []);
   const out: Check[] = [
     ...(data ? [...drops(data), ...songs(data)] : []),
     ...flat.filter((f) => here.has(f.camera_id)).map((f): Check => ({ kind: "colour", key: `colour:${f.camera_id}:${f.color}`, t: f.t, text: `${name(f.camera_id)} loses detail in strong ${f.color} light`, cameraId: f.camera_id, ownFile: ownFiles.has(f.camera_id) })),
-    ...longCuts(edit?.edit?.shots ?? []),
-    ...(edit ? softZooms(edit, name) : []),
+    ...longCuts(shots),
+    ...(edit ? softZooms(edit, shots, name) : []),
     ...unsynced(lanes, data?.grid_stats?.music_start ?? 0),
   ];
-  return out.sort((x, y) => x.t - y.t);
+  // one that began with the neighbour shows where the set starts
+  return (own ? out.map((c) => ({ ...c, t: Math.min(own[1], Math.max(own[0], c.t)) })) : out).sort((x, y) => x.t - y.t);
 }
 
 /** Went through already: a drop by its yes, everything else by "It's fine". */

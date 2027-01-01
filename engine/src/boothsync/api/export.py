@@ -76,6 +76,7 @@ from boothsync.export.graded_clips import GradedClip, has_360, make as make_grad
 from boothsync.export.timeline import ClipItem, ExportSequence, Lumetri
 from boothsync.project.sync_state import current_result
 from boothsync.project.models import crowd_offset, ColourMatch, ExportSettings, LastExport, Project, Recording, View
+from boothsync.set_clock import within_set
 from boothsync.aim import path_of
 from boothsync.sync.service import to_master, to_recording
 
@@ -1541,7 +1542,7 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
     c = es.context(project_id)
     es.require_ready(c)
     _master_path(c.project)
-    names = {v.id: v.name for v in clip_views(c.project.clips, c.a)}  # in the bank's order
+    names = {v.id: v.name for v in clip_views(c.project.clips, c.shown)}  # in the bank's order
     if wanted != "all":
         missing = next((i for i in wanted if i not in names), None)
         if missing is not None:
@@ -1712,6 +1713,7 @@ def _wav(mix: np.ndarray, w0: float) -> Response:
 def crowd_moment(a) -> tuple[float, str | None]:
     """Where "Hear it" plays the crowd: the first drop the app shows (and the number it shows for it),
     else the middle of the music."""
+    a = within_set(a)
     named = drop_names(sorted(a.songs, key=lambda x: x.start), a.drops)
     if named:
         drop, name = named[0]

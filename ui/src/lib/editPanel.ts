@@ -1,6 +1,6 @@
 /** Pure helpers for the generator controls, the shot inspector and the part additions (UX spec: Edit panel, Copy). */
 import type { Camera, CameraShare, CutKind, EditNote, EditView, PartOverride, PartRate, PartKind, Project, ShotPlan } from "../api/types";
-import { formatDuration } from "./timecode";
+import { formatPlace } from "./timecode";
 import type { CoverageBlock } from "./timeline";
 
 export const ENERGIES = [
@@ -225,7 +225,7 @@ export function syncedCameras(project: Pick<Project, "cameras" | "sync">): Camer
 
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /** "0:22:41" (a time in a sentence) */
-export const clockWords = (t: number) => formatDuration(Math.floor(t + 1e-6));
+export const clockWords = formatPlace;
 
 
 /** A label inside a sentence: small letters, but DJ stays DJ ("Aim: at the DJ"). */

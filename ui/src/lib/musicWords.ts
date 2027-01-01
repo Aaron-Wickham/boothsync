@@ -3,6 +3,7 @@
  * were lined up, where a track is heard. Pure helpers; the engine decides every value.
  */
 import type { DropShape, EffectiveSong, HistoryAlignment } from "../api/types";
+import { formatPlace } from "./timecode";
 
 /** How a drop was found, in words for its card: "Bass returns", "Kick roll", "Break". */
 export const shapeWord = (s: DropShape | null | undefined): string | null =>
@@ -54,12 +55,8 @@ export function alignmentDetail(a: HistoryAlignment): string {
   return `${agree}${spread}.`;
 }
 
-/** "12:34", or "1:02:03" past an hour. */
-export function clock(s: number): string {
-  const t = Math.max(0, Math.floor(s));
-  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = String(t % 60).padStart(2, "0");
-  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
-}
+/** "12:34", or "1:02:03" past an hour: a place in the music. */
+export const clock = formatPlace;
 
 /** "Heard 4:48–9:57, 12:01–12:30" (null with none). */
 export function heardText(spans: readonly (readonly [number, number])[] | null | undefined): string | null {

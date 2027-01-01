@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import shutil
+from datetime import datetime, timezone
 from types import SimpleNamespace as NS
 
 import pytest
 
 from boothsync import home
-from boothsync.project.models import DropRef
+from boothsync.project.models import DropRef, LastExport, Project
 
 from conftest import make_video
 from test_api import client, media, new_project  # noqa: F401
@@ -228,3 +229,12 @@ def test_frame_cache_keeps_the_newest(client, pictured, monkeypatch):
     for t in ts:
         assert client.get(f"/api/projects/{pid}/frame", params={"t": t}).status_code == 200
     assert len(list((pdir(client, pid) / "analysis" / "thumbs").glob("frame-*.jpg"))) == 2
+
+
+def test_a_saved_video_counts_as_exported(tmp_path):
+    (tmp_path / "exports").mkdir()
+    p = Project(id="p", name="Set", created_at=datetime.now(timezone.utc))
+    assert home._latest_export(p, tmp_path) is None
+    at = datetime(2027, 1, 1, 12, 0)
+    p.export_settings.last_video = LastExport(path="/v.mp4", at=at, fingerprint="f")
+    assert home._latest_export(p, tmp_path) == at.timestamp()

@@ -15,9 +15,9 @@ export interface Sample {
 /** Seconds of work for one second of footage, on the Mac this was measured on: only their proportions matter. */
 const PACE: Partial<Record<JobKind, number>> = { proxy: 0.23, video: 0.015, people: 0.06, follow: 0.06, sync: 0.02, analyze: 0.12, tracks: 0.06, render: 0.5 };
 /** jobs that take seconds whatever they work on */
-const SHORT: Partial<Record<JobKind, number>> = { import: 5, place: 5, probe: 2 };
+const SHORT: Partial<Record<JobKind, number>> = { import: 5, place: 5, probe: 2, split: 20, join: 30 };
 /** The engine's lanes (jobs/queue.py): how many jobs run side by side in each. */
-const LANE: Record<JobKind, string> = { proxy: "default", video: "default", people: "default", follow: "default", render: "default", probe: "default", analyze: "analysis", tracks: "analysis", import: "import", sync: "sync", place: "sync", library: "music", history: "music", lookup: "music" };
+const LANE: Record<JobKind, string> = { proxy: "default", video: "default", people: "default", follow: "default", render: "default", probe: "default", analyze: "analysis", tracks: "analysis", import: "import", sync: "sync", place: "sync", library: "music", history: "music", lookup: "music", split: "import", join: "import" };
 const WORKERS: Record<string, number> = { default: 2, sync: 2, analysis: 1, import: 1, music: 1 };
 
 /** a job must have run this long, or come this far, before its pace says anything */

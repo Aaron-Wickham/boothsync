@@ -333,6 +333,75 @@ export interface Project {
   tracklist?: Tracklist | null;
   /** warnings the user said are fine, by key (lib/checks.ts); absent when there are none */
   checked?: string[];
+  /** it is a whole event, not a set */
+  event?: EventSets;
+  /** it is a set made from an event */
+  from_event?: FromEvent;
+  /** the user said its long music is one set */
+  one_set?: boolean;
+}
+
+/** One DJ's set in an event. Times are seconds of the event's music (engine EventSet). */
+export interface EventSet {
+  id: string;
+  name: string;
+  start: number;
+  end: number;
+  /** cameras the user turned on or off; the others follow how much they filmed */
+  cameras: Record<string, boolean>;
+  project_id: string | null;
+  /** where that project was made */
+  folder: string | null;
+}
+
+/** Engine Event (the browser has an Event of its own). */
+export interface EventSets {
+  sets: EventSet[];
+}
+
+/** A set as the Sets step shows it (engine api/event.py event_view). */
+export interface EventSetView extends EventSet {
+  /** removed: its project was taken off the list */
+  state: "none" | "making" | "made" | "removed" | "failed";
+  /** the cameras it gets */
+  on: string[];
+  not_ready: string | null;
+  filmed_s: Record<string, number>;
+  /** while it is being made */
+  progress: number | null;
+  /** why it couldn't be made */
+  error: string | null;
+  error_code: JobErrorCode | null;
+}
+
+export interface EventView {
+  sets: EventSetView[];
+}
+
+/** One set as it is sent to be saved. */
+export type EventSetIn = Pick<EventSet, "id" | "name" | "start" | "end" | "cameras">;
+
+/** `copy_ok`: the previews may be copied; `sure`: cameras that need a look may come along as they are. */
+export interface MakeSetsBody {
+  copy_ok?: boolean;
+  sure?: boolean;
+}
+
+export interface FromEvent {
+  event_id: string;
+  event_name: string;
+  set_id: string;
+  /** its place in the night, from 0 */
+  order: number;
+  /** where the set starts (its 0:00) and ends in the project's own music (s) */
+  zero_s: number;
+  end_s: number;
+  /** where the project's music starts on the event's (s); null: it is other music */
+  from_s: number | null;
+  /** recording id -> how often its place was decided by hand before the set was made */
+  revs: Record<string, number>;
+  /** where the set is in the music cut for it, while other music is in its place */
+  cut?: { path: string; zero_s: number; end_s: number; from_s: number | null } | null;
 }
 
 export interface Track {
@@ -403,7 +472,7 @@ export interface Tracklist {
   complete: boolean;
 }
 
-export type JobKind = "probe" | "proxy" | "sync" | "import" | "place" | "analyze" | "video" | "people" | "follow" | "tracks" | "render" | "history" | "library" | "lookup";
+export type JobKind = "split" | "join" | "probe" | "proxy" | "sync" | "import" | "place" | "analyze" | "video" | "people" | "follow" | "tracks" | "render" | "history" | "library" | "lookup";
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
 /** Why a job failed, when that is known. "restarted" is this window's own (lib/useProject): the engine came back without the job. */
@@ -762,6 +831,8 @@ export interface AnalysisData {
   song_maybes?: number[];
   /** the tracklist and the songs disagree on how many there are: what to do about it */
   tracklist_note?: string | null;
+  /** one of an event's sets: where its clock starts (s); null for a project of its own */
+  zero_s?: number | null;
 }
 
 export type AnalysisStatus = "pending" | "running" | "failed" | "stale" | "ready";
@@ -1394,7 +1465,8 @@ export interface ClipsExportResult {
 /** A dropped set folder, sorted by the engine (boothsync.setfolder): Import shows it, then adds it. */
 export interface FolderPlan {
   folder: string;
-  master: { path: string; duration_s: number } | null;
+  /** `parts`: every file of the music, in order, when its recorder cut it into several */
+  master: { path: string; duration_s: number; parts?: string[] } | null;
   cameras: { label: string; device: string; files: string[]; clips: number; duration_s: number; include: boolean }[];
   tracks: string[];
   /** long sound files beside the music: the room, recorded. One per take, however many files its recorder wrote */

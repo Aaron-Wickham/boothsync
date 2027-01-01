@@ -22,6 +22,7 @@ import type {
   FramingState,
   Job,
   LocateAnswer,
+  MakeSetsBody,
   MoveTo,
   MotionCatalogue,
   MotionPreset,
@@ -35,6 +36,8 @@ import type {
   ProjectDefaults,
   EditView,
   EngineEvent,
+  EventSetIn,
+  EventView,
   GenerateBody,
   Fps,
   Health,
@@ -299,7 +302,8 @@ export const api = {
   /** the display name only: the project's folder on disk keeps its name */
   renameProject: (id: string, name: string) => request<Project>("PATCH", base(id), { name }),
   projectJobs: (id: string) => request<Job[]>("GET", `${base(id)}/jobs`),
-  setMaster: (id: string, path: string) => request<Project>("PUT", `${base(id)}/master`, { path }),
+  /** `parts`: every file of it, when its recorder cut it into several (they are joined first, which can take a minute) */
+  setMaster: (id: string, path: string, parts?: string[]) => request<Project>("PUT", `${base(id)}/master`, parts ? { path, parts } : { path }, parts ? LONG : undefined),
   /** pasted text, or a SoundCloud playlist link (in `text` or `url`) */
   setTracklist: (id: string, body: { text?: string; url?: string }) => request<Tracklist>("PUT", `${base(id)}/tracklist`, body, LONG),
   /** what new projects start from (Settings) */
@@ -462,6 +466,18 @@ export const api = {
   /** Save this project's Energy and effect settings as what new projects start from. */
   saveDefaultsFromProject: (id: string) => request<ProjectDefaults>("POST", `/api/defaults/from-project/${seg(id)}`),
 
+  /** An event's sets, in the order of the night. 409 not_an_event. */
+  getEvent: (id: string) => request<EventView>("GET", `${base(id)}/event`),
+  /** Makes the project an event. 409 has_edits until `sure`: its cuts and clips don't come along to the sets. */
+  makeEvent: (id: string, sure = false) => request<EventView>("PUT", `${base(id)}/event`, { sure }),
+  /** Back to one set. 409 sets_made. */
+  undoEvent: (id: string) => request<{ ok: boolean }>("DELETE", `${base(id)}/event`),
+  /** Every set at once; one that has a project stays as it was made. */
+  putEventSets: (id: string, sets: EventSetIn[]) => request<EventView>("PUT", `${base(id)}/event/sets`, { sets }),
+  /** A project for each set that has none. 409 not_ready, needs_look (`count`, `left_out`: those in no set), needs_space (`bytes`), still_working. */
+  makeSets: (id: string, body: MakeSetsBody) => request<EventView>("POST", `${base(id)}/event/make`, body, LONG),
+  putBackSet: (id: string, setId: string) => request<EventView>("POST", `${base(id)}/event/sets/${seg(setId)}/put-back`, undefined, LONG),
+  makeSetAgain: (id: string, setId: string, body: MakeSetsBody) => request<EventView>("POST", `${base(id)}/event/sets/${seg(setId)}/make-again`, body, LONG),
   /** The clip bank, sorted by start. */
   getClips: (id: string) => request<{ clips: Clip[]; crowd?: ClipCrowd }>("GET", `${base(id)}/clips`),
   /** The crowd sound every clip gets. */

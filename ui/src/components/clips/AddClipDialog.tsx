@@ -8,7 +8,7 @@ import { dropSpec, existingClip, rangeSpec, specKey, type ClipSpec } from "../..
 import type { ClipSpanTimes } from "../../lib/clipHandles";
 import { dragPick, dropsIn, firstPick, movePick, pickTooShort, songView } from "../../lib/clipPick";
 import { mmss } from "../../lib/clipsStep";
-import { songName } from "../../lib/songMap";
+import { fmtShort, songName } from "../../lib/songMap";
 import { xToTime } from "../../lib/timeline";
 import { useMasterPeaks } from "../../lib/useMasterPeaks";
 import { Button } from "../../ui/Button";
@@ -201,7 +201,7 @@ export function AddClipDialog({ projectId, data, clips, blocked, onAdd, onClose 
                   aria-valuemin={Math.round(view.start)}
                   aria-valuemax={Math.round(view.end)}
                   aria-valuenow={Math.round(part[edge])}
-                  aria-valuetext={`${mmss(part[edge])}, ${len} long`}
+                  aria-valuetext={`${fmtShort(part[edge])}, ${len} long`}
                   onPointerDown={onEdge(edge)}
                   onKeyDown={onEdgeKey(edge)}
                 >
@@ -219,7 +219,7 @@ export function AddClipDialog({ projectId, data, clips, blocked, onAdd, onClose 
               <Button key={d.id} disabled={off || !!have} busy={adding === specKey(spec)} busyLabel="Adding…" title={have ? `In your clips as “${have.name}”` : "Make a clip of this drop"} onClick={() => void add(spec)}>
                 <Icon name={have ? "check" : "drops"} />
                 {`Drop ${i + 1}`}
-                <span className="t-data">{mmss(d.t)}</span>
+                <span className="t-data">{fmtShort(d.t)}</span>
               </Button>
             );
           })}

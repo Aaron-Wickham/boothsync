@@ -36,6 +36,7 @@ from boothsync.edit.video import VideoAnalysis, load_video, video_path
 from boothsync.export.common import not_carried
 from boothsync.project.grading import Grade
 from boothsync.project.models import Clip, ColourLook, EditSettings, EffectSetting, EffectSettings, Project, camera_zoom, framing_for, Aim
+from boothsync.set_clock import clock, within_set, zero_of
 from boothsync.angles import is_360
 
 EPS = 1e-6
@@ -304,9 +305,6 @@ class GenerateBody(BaseModel):
     copy_from_set: bool = Field(False, alias="copy")
 
 
-def _mmss(t: float) -> str:
-    s = int(max(0.0, t))
-    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
 @dataclass
@@ -332,6 +330,11 @@ class Ctx:
     # odd-shaped cameras out), and every recording's bad picture (start-up and stop frames, unusable footage)
     auto: dict[str, tuple[float, float]] = field(default_factory=dict)
     bad: dict[str, list[tuple[float, float]]] = field(default_factory=dict)
+
+    @property
+    def shown(self) -> EffectiveAnalysis | None:
+        """The analysis as it is shown and counted: an event's set without its neighbours' songs and drops."""
+        return within_set(self.a) if self.a is not None else None
 
 
 class EditService:
@@ -383,7 +386,7 @@ class EditService:
         master = project.master_audio
         a = None
         if stored is not None and master is not None and is_current(stored, master):
-            a = svc.effective(pid, stored, project.analysis_overrides, project.tracklist)  # kept: read-only
+            a = svc.effective(pid, stored, project)  # kept: read-only
         videos: dict[str, VideoAnalysis | None] = {}
         if load_videos:
             for cam in project.cameras:
@@ -736,7 +739,7 @@ class EditService:
                 fixed.append(s)
             elif s.locked:
                 notes.append(EditNote(code="lock_dropped", text=(
-                    f"The locked cut at {_mmss(s.start)} lost its camera or footage, so it was unlocked "
+                    f"The locked cut at {clock(s.start, zero_of(c.project))} lost its camera or footage, so it was unlocked "
                     "and cut again. Lock the new cut if you want to keep it.")))
         return fixed, notes
 

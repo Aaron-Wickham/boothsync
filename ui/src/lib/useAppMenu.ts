@@ -77,6 +77,7 @@ export function useAppMenu({ projectId, project, pathname, tour }: { projectId?:
   useMenuState("frame", {
     projectId: projectId ?? null,
     projectName: project?.name ?? null,
+    event: !!project?.event,
     screen,
     cameras: project?.cameras.length ?? 0,
     cameraNames: project?.cameras.map((c) => c.label) ?? [],

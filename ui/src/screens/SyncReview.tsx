@@ -31,6 +31,7 @@ import { Tour, useTour } from "../ui/Tour";
 import { SYNC_TOUR } from "./syncTour";
 import { musicOfflineText } from "../lib/missing";
 import { soundRows } from "../lib/roomSound";
+import { STEP_LABEL } from "../lib/steps";
 import { ALL } from "../lib/syncAll";
 
 export default function SyncReview() {
@@ -226,13 +227,14 @@ export default function SyncReview() {
 
   // ---- continue (soft gate while anything needs you; blocked while syncing or never synced) ----
   const [gateOpen, setGateOpen] = useState(false);
-  const toDrops = useCallback(() => navigate(`/p/${project.id}/drops`), [navigate, project.id]);
+  const after = project.event ? "sets" : "drops";
+  const toNext = useCallback(() => navigate(`/p/${project.id}/${after}`), [navigate, project.id, after]);
   const noRecordings = rows.length === 0;
   const tryContinue = useCallback(() => {
     if (noRecordings || continueMode === "blocked") return;
     if (continueMode === "gate") setGateOpen(true);
-    else toDrops();
-  }, [noRecordings, continueMode, toDrops]);
+    else toNext();
+  }, [noRecordings, continueMode, toNext]);
 
   const rerunWhyId = useId();
 
@@ -307,7 +309,7 @@ export default function SyncReview() {
         {history.said}
       </p>
       <NextStepButton
-        name="Drops"
+        name={STEP_LABEL[after]}
         primary={step.action === "continue"}
         disabled={noRecordings || continueMode === "blocked"}
         reason={noRecordings ? "Add a camera first" : blockedReason}
@@ -420,7 +422,7 @@ export default function SyncReview() {
           tone="default"
           onConfirm={() => {
             setGateOpen(false);
-            toDrops();
+            toNext();
           }}
           onCancel={() => {
             setGateOpen(false);
