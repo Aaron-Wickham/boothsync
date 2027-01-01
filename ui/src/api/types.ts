@@ -276,6 +276,8 @@ export interface ProjectSummary {
   sync_summary: SyncSummary | null;
   /** What the Projects home shows (engine boothsync.home); null when the project can't be read. */
   home?: ProjectHome | null;
+  /** A whole event: its sets, and the project of each, so the Projects home shows them as one. */
+  event?: EventSets | null;
 }
 
 export type HomeTone = "ok" | "review" | "running" | "muted";

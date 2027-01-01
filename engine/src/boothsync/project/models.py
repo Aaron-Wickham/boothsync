@@ -360,6 +360,7 @@ class ProjectSummary(BaseModel):
     sync_summary: SyncSummary | None = None  # None: the project itself can't be read
     # the Projects home's view of it (boothsync.home.overview): stage, set length, songs, drops, strip, picture
     home: dict | None = None
+    event: Event | None = None  # a whole event: its sets, and the project of each, so they show as one
 
 
 class ProjectSettings(BaseModel):

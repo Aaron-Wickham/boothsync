@@ -42,3 +42,8 @@ export function projectFolder(location: string, name: string): string | null {
   if (!base) return null;
   return `${location.replace(/\/+$/, "")}/${base}`;
 }
+
+/** /Users/me/… → ~/… */
+export const homeShort = (p: string) => p.replace(/^\/Users\/[^/]+(?=\/|$)/, "~");
+/** The last part of a folder path: a set or event folder's name becomes the project's. */
+export const folderBase = (p: string) => p.replace(/\/+$/, "").split("/").pop()?.slice(0, NAME_LIMIT) ?? "";

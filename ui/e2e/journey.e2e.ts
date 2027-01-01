@@ -11,10 +11,10 @@ test("a set goes from its files to a saved video", async ({ page, studio }) => {
   await test.step("a new project", async () => {
     await page.goto(studio.url);
     // the first launch has its own way in; with a project there it is the plain button
-    await page.getByRole("button", { name: /^(Start an empty project instead|New project)/ }).first().click();
-    const dialog = page.getByRole("dialog", { name: "New project" });
+    await page.getByRole("button", { name: /^(Start an empty project|New set)/ }).first().click();
+    const dialog = page.getByRole("dialog", { name: "What did you film?" });
     await dialog.getByLabel("Name").fill(NAME);
-    await dialog.getByRole("button", { name: "Create" }).click();
+    await dialog.getByRole("button", { name: "Create set" }).click();
     await page.waitForURL(/\/p\/[^/]+\/import$/);
     id = /\/p\/([^/]+)/.exec(page.url())![1];
     await expect(page.getByRole("heading", { name: "Import", level: 1 })).toBeVisible();

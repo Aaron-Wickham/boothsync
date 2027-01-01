@@ -382,7 +382,7 @@ describe("project menu", () => {
     renderAt();
     await user.click(await projectButton());
     await user.click(within(card()).getByRole("button", { name: "New project" }));
-    expect(await screen.findByRole("dialog", { name: "New project" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "What did you film?" })).toBeInTheDocument();
     expect(where()).toBe("/");
   });
 
@@ -779,7 +779,7 @@ describe("help menu", () => {
     const sheet = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
     expect(sheet.textContent).not.toMatch(/⌥|⇧J/);
     expect(within(sheet).getByText("Show this sheet")).toBeInTheDocument();
-    expect(within(sheet).getByText("New project")).toBeInTheDocument();
+    expect(within(sheet).getByText("New event")).toBeInTheDocument();
   });
 
   it("a screen with no keys of its own shows only Everywhere", async () => {

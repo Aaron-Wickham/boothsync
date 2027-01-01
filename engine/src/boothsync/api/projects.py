@@ -45,6 +45,7 @@ def _name_fits(name: str | None) -> None:
 class NewProject(BaseModel):
     name: str
     folder: str | None = None
+    event: bool = False  # a whole night with several sets, rather than one
 
 
 class ProjectPatch(BaseModel):
@@ -168,7 +169,7 @@ def create_project(body: NewProject, svc: Services = Depends(get_services)) -> P
         raise ApiError(400, {"error": "not_made", "detail": _NOT_MADE["not_made"]})
     folder = Path(body.folder).expanduser() if body.folder else None
     try:
-        return project_view(svc.store.create(body.name, folder))
+        return project_view(svc.store.create(body.name, folder, event=body.event))
     except ProjectExistsError as exc:
         raise ApiError(409, {"error": "project_exists", "folder": str(exc.folder)}) from None
     except OSError as exc:

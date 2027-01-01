@@ -253,6 +253,7 @@ export default function SetFolderDrop({
       Added
     </span>
   );
+  const what = project.event ? "event" : "set";
   const left = plan ? plan.left_out.long_audio + plan.left_out.unreadable + plan.left_out.over_limit : 0;
 
   return (
@@ -270,12 +271,12 @@ export default function SetFolderDrop({
         >
           <Icon name="folderOpen" size={20} className="set-drop-icon" />
           <h2 id={titleId} title="BoothSync finds the music, each camera's footage and any track files, then syncs everything by itself.">
-            {reading ? "Reading the folder…" : "Drop the whole set folder"}
+            {reading ? "Reading the folder…" : `Drop the whole ${what} folder`}
           </h2>
           <p className="sr-only">BoothSync finds the music, each camera's footage and any track files, then syncs everything by itself.</p>
           <div className="row">
             <button type="button" className="btn primary lg" disabled={readOnly || reading} onClick={() => void choose()}>
-              {reading ? "Reading…" : "Choose set folder…"}
+              {reading ? "Reading…" : `Choose ${what} folder…`}
             </button>
           </div>
           <p className="hint">Or add them one by one below.</p>

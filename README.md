@@ -48,7 +48,7 @@ A project walks through eight steps, each a tab in the app:
 | **Clips** | Vertical clips for socials (9:16, 4:5 or 1:1), one made for every drop, best first, framed to follow the DJ. Save one here, or all of them on Export. |
 | **Export** | Pick the full video, the clips, or both, and save them together. The full video has a preset for each platform or every setting by hand (H.264, HEVC or ProRes, up to 8K where the Mac can), a watermark, and the full set in 9:16, 4:5 or 1:1. A queue saves several videos one after another. WAV, M4A and MP3 save the sound alone. For an editor: one Premiere Pro project (FCP7 XML): the multicam cut, the master audio with an optional crowd mix from a room recorder or a camera's mic, color matched between cameras, songs and drops as markers, plus YouTube chapters. **Open in Premiere** hands it straight over. **Resolve / Final Cut** writes an FCPXML. |
 
-A night with several sets, recorded in one go, is imported and synced once, then split into a project for each set on its own **Sets** step: sets can share the minutes they mix in, and each gets the cameras that filmed it.
+A night with several sets, recorded in one go, starts with **New event**. It is imported and synced once, then split into a project for each set on its own **Sets** step: sets can share the minutes they mix in, and each gets the cameras that filmed it.
 
 Under the hood: a Python engine (FastAPI) does the media work, analysis, edit and export; a React UI shows it; an Electron shell makes it a Mac app that starts and stops its own engine. The app gives its engine a new key at every launch, so a website open in your browser can't talk to it.
 
