@@ -396,6 +396,8 @@ export interface FromEvent {
   /** where the set starts (its 0:00) and ends in the project's own music (s) */
   zero_s: number;
   end_s: number;
+  /** where the project's music starts on the event's (s) */
+  from_s: number;
 }
 
 export interface Track {

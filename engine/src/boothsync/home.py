@@ -48,12 +48,14 @@ def _mtime(p: Path) -> float | None:
         return None
 
 
-def _latest_export(project_dir: Path) -> float | None:
-    d = project_dir / "exports"
+def _latest_export(project: Project, project_dir: Path) -> float | None:
+    """When the set was last saved, as a video or for an editor."""
+    d, s = project_dir / "exports", project.export_settings
     try:
         times = [e.stat().st_mtime for e in d.iterdir() if e.suffix.lower() == ".xml"]
     except OSError:
-        return None
+        times = []
+    times += [x.at.timestamp() for x in (s.last_video, s.last_export, s.last_editor) if x is not None]
     return max(times) if times else None
 
 
@@ -97,7 +99,7 @@ def overview(project: Project, project_dir: Path, stored: StoredAnalysis | None)
     if stored is not None and project.master_audio is not None and is_current(stored, project.master_audio):
         a = within_set(effective_analysis(stored, project.analysis_overrides, project.tracklist, of_set=project.from_event))
     edit_mtime = _mtime(edit_store.edit_path(project_dir))
-    export_mtime = _latest_export(project_dir)
+    export_mtime = _latest_export(project, project_dir)
     times = [t for t in (_mtime(project_dir / "project.json"), edit_mtime, export_mtime) if t is not None]
     out: dict = {
         "modified_at": datetime.fromtimestamp(max(times), timezone.utc).isoformat() if times else None,

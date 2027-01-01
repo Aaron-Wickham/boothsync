@@ -111,7 +111,7 @@ def set_project(event: Project, s: EventSet, master: MediaInfo, a: float, base: 
         "sync": {rid: shifted(current_result(event, rid), a, master) for rid in here},
         "vertical_framing": {k: v.model_copy(deep=True) for k, v in event.vertical_framing.items() if k in on},
         "from_event": FromEvent(event_id=event.id, event_name=event.name, set_id=s.id,
-                                order=next((i for i, x in enumerate(sets) if x.id == s.id), 0), zero_s=s.start - a, end_s=s.end - a),
+                                order=next((i for i, x in enumerate(sets) if x.id == s.id), 0), zero_s=s.start - a, end_s=s.end - a, from_s=a),
     })
     for row in [*out.cameras, *out.room_sounds]:  # a clip that overlapped one this set hasn't got no longer does
         out.sync.update(review_camera(row, out.sync))
