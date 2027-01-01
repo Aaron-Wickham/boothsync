@@ -312,14 +312,14 @@ _ON_BEAT = ("start", "beat", "kick", "drop", "lock", "hand", "song")
 def _beats_between(bt: np.ndarray, t0: float, t1: float) -> float:
     if len(bt) < 2:
         return (t1 - t0) / 0.5
-    idx = np.arange(len(bt), dtype=float)
 
     def pos(x: float) -> float:
         if x <= bt[0]:
             return (x - bt[0]) / (bt[1] - bt[0])
         if x >= bt[-1]:
             return len(bt) - 1 + (x - bt[-1]) / (bt[-1] - bt[-2])
-        return float(np.interp(x, bt, idx))
+        i = int(np.searchsorted(bt, x, side="right")) - 1
+        return i + float((x - bt[i]) / (bt[i + 1] - bt[i]))
 
     return pos(t1) - pos(t0)
 

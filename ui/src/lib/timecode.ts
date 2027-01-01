@@ -69,9 +69,10 @@ export function formatClock(t: number): string {
   return `${seconds < 0 && tenths > 0 ? "\u2212" : ""}${formatDuration(s)}.${tenths % 10}`;
 }
 
-/** `M:SS`, floored: a place in the music, for lists and sentences. */
+/** `M:SS`, its fraction dropped: a place in the music, for lists and sentences. */
 export function formatPlace(t: number): string {
-  const s = Math.floor(shown(t) + 1e-6);
+  const at = shown(t);
+  const s = Math.trunc(at + Math.sign(at) * 1e-6); // half a second before the set is 0:00, not −0:01
   return s < 0 ? `\u2212${formatDuration(-s)}` : formatDuration(s);
 }
 
