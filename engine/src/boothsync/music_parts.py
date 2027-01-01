@@ -17,14 +17,14 @@ from boothsync.event_split import lossless
 from boothsync.media.concat import write_concat_list
 from boothsync.media.ffmpeg import FFmpegError, run_ffmpeg, run_ffprobe
 from boothsync.media.probe import probe_file
-from boothsync.room import RoomFile, is_full, join_parts, read_room_file
+from boothsync.room import RoomFile, is_full, join_parts, part_folders, read_room_file
 
 COPIED = ("pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_f32le", "pcm_f64le")  # a WAV holds these as they are
 
 
 def take_of(file: Path, files: list[Path]) -> list[Path]:
     """The parts of the recording `file` is from, in order, out of `files`; itself alone when it was never cut."""
-    near = [f for f in files if f != file and f.parent == file.parent and f.suffix.lower() == file.suffix.lower()]
+    near = [f for f in files if f != file and part_folders(file, f) and f.suffix.lower() == file.suffix.lower()]
     # only a WAV carries a clock to follow; any other file was cut because it was full
     if file.suffix.lower() not in (".wav", ".bwf", ".rf64", ".w64") and not any(is_full(f.stat().st_size) for f in [file, *near]):
         return [file]

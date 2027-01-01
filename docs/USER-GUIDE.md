@@ -52,6 +52,8 @@ When every camera is in time, Import's button reads **Next: Drops** and skips th
 
 When the mixer and the cameras ran all night through more than one set, bring the night in once and split it. Each set becomes a project of its own.
 
+A recorder ends a file at about 2 GB and goes on in the next, sometimes in a new folder. Add them all, or the card's whole folder: BoothSync joins them into one recording.
+
 1. Choose **New event** and drop in the folder with the whole night in it: the long music file and every camera. Cameras that stopped, started late or split their files are fine.
 2. The steps are **Import, Sync, Sets**. BoothSync lines the cameras up once for the whole night.
 3. On **Sets**, play to where the first set starts and press **New set here** (`S`). Do the same for the others. A set ends where the next one starts.
