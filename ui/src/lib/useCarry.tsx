@@ -49,10 +49,10 @@ export function useCarry(project: Pick<Project, "id" | "name" | "from_event">) {
     if (now.current === id) setUsed(0);
   };
   const recut = async (sets: CarryResult["done"]) => {
-    const failed: string[] = [];
-    for (const s of sets) await api.generateEdit(s.id, { keep_seed: true }).catch(() => failed.push(s.name));
+    const failed: { name: string; gone: boolean }[] = []; // gone: undone before its turn
+    for (const s of sets) await api.recutCarried(s.id).catch((e) => failed.push({ name: s.name, gone: e instanceof ApiError && e.code === "nothing_to_recut" }));
     if (failed.length < sets.length) toast(`${plural(sets.length - failed.length, "set")} re-cut`);
-    failed.forEach((f) => toast(`Couldn't re-cut ${f}. Open it and try there.`, { ms: SHOWN_MS }));
+    failed.filter((f) => !f.gone).forEach((f) => toast(`Couldn't re-cut ${f.name}. Open it and try there.`, { ms: SHOWN_MS }));
   };
 
   const apply = async (to: string[], groups: CarryGroup[]) => {

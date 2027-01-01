@@ -362,13 +362,27 @@ class EditService:
                 edit, _ = self._read(c)
                 if edit is not None and c.a is not None and edit.inputs_hash == c.hash:
                     fresh.append(clip)
-            change()
-            for clip in fresh:
-                c = self._ctx(pid, clip)
-                edit, _ = self._read(c)
-                if edit is not None and c.hash and edit.inputs_hash != c.hash:
-                    self._save(pid, c, edit.model_copy(update={"inputs_hash": c.hash}))
+            try:
+                change()
+            finally:  # one that failed half way can have changed it all the same
+                for clip in fresh:
+                    c = self._ctx(pid, clip)
+                    edit, _ = self._read(c)
+                    if edit is not None and c.hash and edit.inputs_hash != c.hash:
+                        self._save(pid, c, edit.model_copy(update={"inputs_hash": c.hash}))
         self.svc.jobs.publish_project_changed(pid)  # a screen that read a clip's edit in between reads it again
+
+    def cuts(self, pid: str) -> Edit | None:
+        """The full set's edit as it is saved."""
+        return self._read(self._ctx(pid, load_videos=False))[0]
+
+    def put_back_cuts(self, pid: str, was: Edit, made: str) -> None:
+        """`was` in place of the full set's edit, when that is still the one with the print `made`."""
+        with self._lock(pid):
+            c = self._ctx(pid, load_videos=False)
+            now, _ = self._read(c)
+            if now is not None and before.cut_print(now) == made:
+                self._save(pid, c, was)
 
     # ------------------------------------------------------------ context
 

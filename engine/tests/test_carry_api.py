@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import shutil
+import threading
 
 import pytest
 
@@ -59,7 +60,7 @@ def set_up(client, pid):  # noqa: F811
         p.effect_settings.drop_in = "flash"
         p.grade.cameras = {"a": Grade(exposure=0.5)}
         p.cameras[0].role, p.cameras[0].motion = "booth", "gimbal"
-        p.sync["a0"] = p.sync["a0"].model_copy(update={"nudge_s": 0.08})
+        p.sync["a0"] = p.sync["a0"].model_copy(update={"nudge_s": 0.08, "decision_rev": 1})
 
     client.app.state.services.mutate(pid, put)
 
@@ -123,6 +124,62 @@ def test_undo_asks_when_something_was_changed_since(client, sets):  # noqa: F811
     assert project(client, other)["cameras"][0]["role"] == "wide"
     assert client.post(f"{at}/carry/undo", json={"sure": True}).status_code == 200
     assert project(client, other)["cameras"][0]["role"] != "wide"
+
+
+def test_undo_takes_back_a_recut_too(client, sets):  # noqa: F811
+    other, at = sets[1], f"/api/projects/{sets[1]}"
+    was = cuts(client, other)
+    set_up(client, sets[0])
+    assert client.post(f"{at}/carry/recut").status_code == 409
+    give(client, sets, ALL)
+    for _ in range(2):
+        assert client.post(f"{at}/carry/recut").status_code == 200
+    assert cuts(client, other)[0] != was[0]
+    assert client.post(f"{at}/carry/undo", json={}).status_code == 200
+    assert cuts(client, other) == was
+    # cuts changed by hand since are somebody's work: they stay
+    give(client, sets, ALL)
+    assert client.post(f"{at}/carry/recut").status_code == 200
+    s = cuts(client, other)[0][3]
+    assert client.patch(f"{at}/edit/shots", json={"ops": [{"op": "lock", "start": s[0], "end": s[1]}]}).status_code == 200
+    mine = cuts(client, other)
+    assert client.post(f"{at}/carry/undo", json={}).status_code == 200
+    assert cuts(client, other) == mine
+
+
+@pytest.mark.parametrize("what", ["record", "project"])
+def test_a_full_disk_leaves_the_set_as_it_was(client, sets, monkeypatch, what):  # noqa: F811
+    other, svc = sets[1], client.app.state.services
+    was, before = cuts(client, other), svc.load(other)
+    set_up(client, sets[0])
+
+    def full(*_a):
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as m:
+        m.setattr(*((carry_api.c, "remember", full) if what == "record" else (svc.store, "save", full)))
+        out = give(client, sets, ALL)
+    assert out["done"] == [] and len(out["failed"]) == 1
+    assert svc.load(other) == before and cuts(client, other) == was
+    assert client.get(f"/api/projects/{other}/carry").json()["undo"] is None
+
+
+def test_light_found_too_late_is_left_out(client, sets, monkeypatch):  # noqa: F811
+    svc, go = client.app.state.services, threading.Event()
+    own = [LightStretch(start=0), LightStretch(start=50)]
+    monkeypatch.setattr(carry_api, "own_lights", lambda *_: [LightStretch(start=0), LightStretch(start=100)])
+
+    def graded(p, lights):
+        p.grade.auto, p.grade.lights = AutoGrade(), lights
+
+    svc.mutate(sets[0], lambda p: graded(p, []))
+    svc.mutate(sets[1], lambda p: graded(p, own))
+    svc.jobs.submit("analyze", sets[0], None, lambda _p: go.wait(20), lane="analysis")  # its lane is busy
+    give(client, sets, ["color"])
+    assert client.post(f"/api/projects/{sets[1]}/carry/undo", json={}).status_code == 200
+    go.set()
+    wait_idle(client, sets[1])
+    assert svc.load(sets[1]).grade.lights == own
 
 
 def test_the_other_sets_of_the_night(client, sets):  # noqa: F811

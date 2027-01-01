@@ -69,7 +69,7 @@ test("it says what it did, re-cuts what kept its cuts, and one Undo takes it off
     done: [{ id: "m", name: "Marisol", kept_cuts: true }, { id: "c", name: "Closer", kept_cuts: false }],
     failed: [{ id: "x", name: "Away", detail: "Its drive isn't connected." }],
   });
-  const recut = vi.spyOn(api, "generateEdit").mockResolvedValue({} as never);
+  const recut = vi.spyOn(api, "recutCarried").mockResolvedValue({ ok: true });
   const undo = vi.spyOn(api, "undoCarry").mockImplementation((id) => (id === "m" ? Promise.reject(new ApiError(409, "changed_since", "changed_since")) : Promise.resolve({ ok: true })));
   const d = within(await opened());
   await act(async () => fireEvent.click(d.getByRole("button", { name: "Apply to 2 sets" })));
@@ -77,7 +77,7 @@ test("it says what it did, re-cuts what kept its cuts, and one Undo takes it off
   expect(screen.getByText("Away wasn't changed. Its drive isn't connected.")).toBeInTheDocument();
   expect(screen.getByText("Marisol kept its cuts")).toBeInTheDocument();
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Re-cut" })));
-  expect(recut.mock.calls).toEqual([["m", { keep_seed: true }]]);
+  expect(recut.mock.calls).toEqual([["m"]]);
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Undo" })));
   expect(undo.mock.calls.map((c) => c[0])).toEqual(["m", "c"]);
   expect(screen.getByText("Browny's settings are off 1 set")).toBeInTheDocument();

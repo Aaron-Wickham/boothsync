@@ -16,6 +16,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from boothsync import angles
+from boothsync.edit.models import Edit
 from boothsync.event import PLACED
 from boothsync.event_split import shifted
 from boothsync.look_files import FOLDER, table_path
@@ -121,16 +122,18 @@ def _export(src: Project, out: Project) -> None:
 
 
 def _placed_by_hand(src: Project, out: Project) -> None:
-    """Each move made by hand, for the same recording, at the same moment of the night."""
-    if src.from_event is None or out.from_event is None or out.master_audio is None:
+    """Each move made by hand in the set (not one the whole night came with), for the same recording, at the same moment
+    of the night."""
+    a, b = src.from_event, out.from_event
+    if a is None or b is None or a.from_s is None or b.from_s is None or out.master_audio is None:  # None: it has other music by now
         return
     for row in (*out.cameras, *out.room_sounds):
         moved = False
         for r in row.recordings:
             theirs, mine = current_result(src, r.id), current_result(out, r.id)
-            if theirs is None or theirs.status not in PLACED or not (theirs.nudge_s or theirs.status == "manual"):
+            if theirs is None or theirs.status not in PLACED or theirs.decision_rev <= a.revs.get(r.id, 0):
                 continue
-            new = shifted(theirs, out.from_event.from_s - src.from_event.from_s, out.master_audio)
+            new = shifted(theirs, b.from_s - a.from_s, out.master_audio)
             if mine is None or (mine.status, mine.drift_ppm, mine.nudge_s) != (new.status, new.drift_ppm, new.nudge_s) or abs(mine.offset_s - new.offset_s) > 1e-6:
                 out.sync[r.id], moved = new, True
         if moved:
@@ -211,6 +214,13 @@ class Change(BaseModel):
     now: Any = None
 
 
+class Recut(BaseModel):
+    """The full set's cuts before they were made again with the copied settings."""
+
+    made: str  # cut_print of the cuts that were made: others by now are somebody's work, and stay
+    before: Edit
+
+
 class Carried(BaseModel):
     """What the last copying changed in a set (<project>/edit/carried.json)."""
 
@@ -218,6 +228,7 @@ class Carried(BaseModel):
     from_name: str
     groups: list[str]
     changes: list[Change]
+    recut: Recut | None = None
 
 
 def _items(x: Any) -> dict[str, Any]:

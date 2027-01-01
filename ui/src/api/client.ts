@@ -485,6 +485,8 @@ export const api = {
   getCarry: (id: string) => request<CarryView>("GET", `${base(id)}/carry`),
   /** Use this set's settings of those groups on other sets of its event. Their cuts stay. */
   carry: (id: string, to: string[], groups: CarryGroup[]) => request<CarryResult>("POST", `${base(id)}/carry`, { to, groups }, LONG),
+  /** Cut this set again with what it was given; `undoCarry` brings its cuts back too. */
+  recutCarried: (id: string) => request<{ ok: true }>("POST", `${base(id)}/carry/recut`, undefined, LONG),
   /** Take back what this set was given. 409 changed_since until `sure`. */
   undoCarry: (id: string, sure = false) => request<{ ok: true }>("POST", `${base(id)}/carry/undo`, { sure }, LONG),
   /** The clip bank, sorted by start. */

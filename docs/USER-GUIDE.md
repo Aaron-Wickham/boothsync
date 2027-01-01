@@ -69,7 +69,7 @@ Once the first set looks right, the rest can start from it. After its full video
 2. Switch off anything you don't want to copy: **Color, Cuts, Motion, Sound, Export, Cameras**.
 3. Press **Apply**.
 
-- Each set keeps its own songs, drops, cuts and clips. To cut a set again with the new style, press **Re-cut** in the message that follows.
+- Each set keeps its own songs, drops, cuts and clips. To cut a set again with the new style, press **Re-cut** in the message that follows. **Undo** brings its old cuts back too.
 - Color and motion do change on cuts a set already has.
 - If the room's light changes during the set, each set finds its own changes.
 - **Undo** in the message takes it off every set. Later, open a set and choose **Undo settings from …** in the menu at its name.

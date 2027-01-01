@@ -52,7 +52,7 @@ def first() -> Project:
     a.recordings[0].color_override = "gp_log"
     p.room_sounds[0].mic_distance_m = 12
     p.vertical_framing = {"a": Framing(mode="fixed", x=0.3, dj=[DjPick(rec_id="a0", t=5, x=0.5)])}
-    p.sync["a0"].nudge_s = 0.08
+    p.sync["a0"].nudge_s, p.sync["a0"].decision_rev = 0.08, 1
     return p
 
 
@@ -140,8 +140,20 @@ def test_cameras_and_moves_made_by_hand(first, other):
     there, here = first.sync["a0"], current_result(new, "a0")
     assert to_master(here, 100.0) == pytest.approx(to_master(there, 100.0) - 4000)  # the same moment of the night
     assert new.sync["b0"] == other.sync["b0"]
-    first.sync["b0"] = first.sync["b0"].model_copy(update={"status": "manual", "offset_s": 33.0})
+    first.sync["b0"] = first.sync["b0"].model_copy(update={"status": "manual", "offset_s": 33.0, "decision_rev": 1})
     assert c.carry(first, other, ["cameras"]).sync["b0"].offset_s == pytest.approx(33.0 - 4000)
+
+
+def test_only_moves_made_in_the_set_go_along(first, other):
+    """Both came with a nudge of 80 ms, made on the whole night."""
+    for p in (first, other):
+        p.sync["a0"].nudge_s, p.sync["a0"].decision_rev, p.from_event.revs = 0.08, 1, {"a0": 1}
+    other.sync["a0"].nudge_s, other.sync["a0"].decision_rev = 0.12, 2
+    assert c.carry(first, other, ["cameras"]).sync["a0"].nudge_s == 0.12  # never moved in the first: the other's stays
+    first.sync["a0"].nudge_s, first.sync["a0"].decision_rev = 0.0, 2
+    assert c.carry(first, other, ["cameras"]).sync["a0"].nudge_s == 0.0  # put back to nothing is a move too
+    first.from_event.from_s = None  # other music: nobody knows where it is in the night
+    assert c.carry(first, other, ["cameras"]).sync["a0"].nudge_s == 0.12
 
 
 def test_neither_is_changed_and_undo_is_exact(first, other):
